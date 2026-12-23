@@ -1,0 +1,23 @@
+import * as S from './shared.js';
+export default k => {
+  const { part, mesh, at, join, onX, ring, bolt, stud, flow, cyl, pin, THREE, rbox } = k, { PI } = Math, P = [], add = (...a) => P.push(part(...a)), L = S.D.L;
+  add('skirt', 'Piston skirt', [mesh(S.skirt(), 'iron')], { explode: [0, 0, 0] });
+  add('crown', 'Piston crown (forged steel)', [mesh(S.crown(), 'forged')], { explode: [0, 1.5, 0] });
+  add('ring1', 'Top compression ring', [mesh(S.pistonRing(1.268, 0.0635), 'polished')], { explode: [0, 4.4, 0] });
+  add('ring2', 'Second compression ring', [mesh(at(S.pistonRing(1.093, 0.0535), [0, 0, 0], [0, 2.094, 0]), 'polished')], { explode: [0, 3.7, 0] });
+  add('ring3', 'Oil scraper ring', [mesh(at(S.pistonRing(0.919, 0.062), [0, 0, 0], [0, 4.189, 0]), 'brass')], { explode: [0, 3.0, 0] });
+  add('bolts', 'Crown bolts and Nord-Lock washers', [mesh(join([-1, 1].map(z => at(bolt(0.13, 0.42), [0, 0.58, z * 0.52], [PI, 0, 0]))), 'steel')], { clip: false, explode: [0, -0.4, 0], label: [0, 0.5, 0.52] });
+  add('rod', 'Connecting rod shaft', [mesh(S.rodShaft(), 'forged')], { explode: [0, -1.9, 0], label: [0, -2.4, 0.3] });
+  add('smallbush', 'Small-end bush', [mesh(onX(ring(0.504, 0.575, 0.92), 0), 'bronze')], { explode: [2.0, -1.9, 0] });
+  add('pin', 'Piston pin (100 mm)', [mesh(S.pistonPin(), 'polished')], { explode: [-2.6, 0, 0] });
+  add('circlip', 'Piston-pin circlips', [mesh(join([-1, 1].map(s => at(onX(ring(0.44, 0.52, 0.05, 40), s * 0.905)))), 'steel')], { explode: [-3.9, 0, 0] });
+  add('rodstuds', 'Rod-shaft studs (M20)', [mesh(S.rodStuds(), 'steel')], { clip: false, explode: [0, -0.9, 0], label: [0.36, -4.5, 1.06] });
+  add('shim', 'Shim plate', [mesh(at(rbox(1.1, 0.07, 2.4, 0.02), [0, -4.895, 0]), 'brass')], { explode: [0, -2.6, 0] });
+  add('bigupper', 'Big end, upper half', [mesh(S.bigEnd(true), 'ductile')], { explode: [0, -3.3, 0] });
+  add('shellupper', 'Big-end bearing, upper shell', [mesh(S.bigEndShell(true), 'bearing')], { explode: [0, -4.3, 0] });
+  add('shelllower', 'Big-end bearing, lower shell', [mesh(S.bigEndShell(false), 'bearing')], { explode: [0, -5.6, 0] });
+  add('biglower', 'Big end, lower half', [mesh(S.bigEnd(false), 'ductile')], { explode: [0, -6.5, 0] });
+  add('bigstuds', 'Big-end studs (M30)', [mesh(S.bigEndStuds(), 'steel')], { clip: false, explode: [0, -8.2, 0], label: [0, -L - 1.0, 1.22] });
+  const flows = [flow('oil', 'lube', [[0, -L + 0.95, 0], [0, -4.6, 0], [0, -0.55, 0]], { n: 10, size: 0.09 }), flow('oilcool', 'lube', [[0, 0.5, 0], [0, 0.95, 0], [0, 1.02, 0.3], [0, 0.98, 0.72], [0, 0.6, 0.55], [0, -0.7, 0.75]], { n: 7, size: 0.07 })];
+  return { parts: P, flows, view: [0.95, 0.3, 1.2], sectionView: [1.5, 0.25, 0.7], section: { n: [-1, 0, 0], through: [0, 0, 0] }, update() { } };
+};

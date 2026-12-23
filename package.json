@@ -1,0 +1,13 @@
+{
+  "name": "himsen-h2132-tutor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive 3D learning and reference app for the HiMSEN H21/32 generating set",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --import ./tools/three-hook.mjs --test tests/",
+    "models": "node --import ./tools/three-hook.mjs tools/check-models.mjs",
+    "offline": "node tools/build-offline.mjs"
+  }
+}

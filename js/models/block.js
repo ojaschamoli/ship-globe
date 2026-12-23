@@ -1,0 +1,21 @@
+import * as S from './shared.js';
+export default k => {
+  const { part, mesh, at, join, onX, onZ, ring, stud, bolt, pin, cap, spring, box, rbox, slab, circleShape, flow, lathe, cyl, THREE } = k, { PI } = Math, P = [], add = (...a) => P.push(part(...a)), { D, X } = S, n = 3, xs = [0, 1, 2].map(i => i * D.pitch);
+  add('block', 'Engine block (cast iron)', [mesh(S.blockGeo(n), 'blue')], { explode: [0, 2.0, 0], label: [-1.9, 6.0, 4.4] });
+  add('caps', 'Main bearing caps, hung from the block', [mesh(join([0, 1, 2, 3].map(i => at(S.mainCap(), [X(i), 0, 0]))), 'ductile')], { explode: [0, -1.6, 0], label: [X(1), -1.7, 0.4] });
+  add('shells', 'Main bearing shells', [mesh(join([0, 1, 2, 3].map(i => onX(ring(1.105, 1.158, 0.84), X(i)))), 'bearing')], { explode: [0, 0.2, 0] });
+  add('studs', 'Bearing cap studs (M39, 1200 bar)', [mesh(join([0, 1, 2, 3].flatMap(i => [-1, 1].map(z => at(stud(0.39, 3.6), [X(i), -1.62, z * 1.58], [PI, 0, 0])))), 'steel')], { clip: false, explode: [0, -3.2, 0], label: [X(2), -2.2, 1.58] });
+  add('sidebolts', 'Side studs (M30, 850 bar)', [mesh(join([0, 1, 2, 3].flatMap(i => [-1, 1].map(z => at(stud(0.3, 1.2), [X(i), -0.8, z * 3.12], [z * PI / 2, 0, 0])))), 'orange')], { clip: false, explode: [0, 0.6, 1.8], label: [X(0), -0.8, 3.4] });
+  add('headstuds', 'Cylinder head studs (M39, 1100 bar)', [mesh(join(xs.flatMap(x => S.STUDS.map(([a, z]) => at(pin(0.195, 6.6, 18), [x + a, 9.4, z])))), 'steel')], { clip: false, explode: [0, 4.6, 0], label: [-1.3, 12.0, 1.32] });
+  add('liners', 'Cylinder liners', [mesh(join(xs.map(x => at(S.liner(), [x, S.TOP, 0]))), 'iron')], { explode: [0, 6.2, 0], label: [0, 9.5, 1.2] });
+  add('cambush', 'Camshaft bearing bores', [mesh(join([0, 1, 2, 3].map(i => at(onX(ring(0.885, 0.975, 0.86), X(i)), [0, S.CAM[0], S.CAM[1]]))), 'bronze')], { explode: [-2.6, 2.0, 0] });
+  add('camdoors', 'Camshaft room covers', [mesh(join(xs.map(x => at(S.door(2.7, 1.9), [x, 5.55, 4.52]))), 'grey')], { explode: [0, 2.0, 2.6], label: [6.6, 5.6, 4.7] });
+  add('doors', 'Crankcase covers', [mesh(join(xs.map(x => at(S.door(2.7, 3.3), [x, 0.7, 3.17]))), 'grey')], { explode: [0, 1.0, 2.8], label: [3.3, 1.6, 3.3] });
+  add('relief', 'Crankcase relief valves', [mesh(join([0, 2].map(i => at(S.reliefValve(), [xs[i], 0.7, -3.2], [0, PI, 0]))), 'red')], { explode: [0, 1.0, -2.8], label: [0, 1.6, -3.6] });
+  add('frame', 'Common base frame and oil sump', [mesh(S.baseFrame(-3.2, 9.8, -1.62, -6.0, 4.0), 'blueDark')], { explode: [0, -3.8, 0], label: [9.4, -2.2, 3.9] });
+  add('framebolts', 'Block to frame bolts (M24, 550 Nm)', [mesh(join([-1.6, 1.0, 3.6, 6.2, 8.2].flatMap(x => [-1, 1].map(z => at(bolt(0.24, 0.6), [x, -1.12, z * 2.98])))), 'steel')], { clip: false, explode: [0, -0.6, 1.0], label: [3.6, -1.0, 2.98] });
+  add('mounts', 'Resilient mounts', [mesh(join([-1.8, 3.2, 8.4].flatMap(x => [-1, 1].map(z => at(S.mount(), [x, -7.3, z * 3.75])))), 'black'), mesh(join([-1.8, 3.2, 8.4].flatMap(x => [-1, 1].map(z => at(S.mountRubber(), [x, -7.3, z * 3.75])))), 'rubber')], { explode: [0, -5.6, 0], label: [-1.8, -6.7, 4.6] });
+  add('buffer', 'Internal buffers (6 mm gap)', [mesh(join([-1.8, 3.2, 8.4].flatMap(x => [-1, 1].map(z => at(join(pin(0.2, 1.1, 18), at(cyl(0.34, 0.12), [0, -0.5, 0])), [x, -6.7, z * 3.75])))), 'orange')], { clip: false, explode: [0, -7.4, 0] });
+  add('oil', 'Lubricating oil in sump', [mesh(at(box(12.6, 1.6, 7.0), [3.3, -4.3, 0]), 'glass', { color: k.FLOW.lube, opacity: 0.35 })], { cap: false, explode: [0, -3.8, 0] });
+  return { parts: P, view: [-0.75, 0.42, 1.3], section: { n: [-1, 0, 0], through: [0, 0, 0] }, sectionView: [1.5, 0.35, 0.7], flows: [flow('air', 'air', [[-4.2, 5.4, -2.65], [0, 5.4, -2.65], [4, 5.4, -2.65], [8.6, 5.4, -2.65]], { n: 14, size: 0.16 }), ...xs.map((x, i) => flow('up' + i, 'air', [[x - 0.62, 5.4, -2.65], [x - 0.62, 6.6, -2.3], [x - 0.62, 9.0, -2.12]], { n: 4, size: 0.13 })), flow('oil', 'lube', [[-4.0, 2.8, 0.0], [-1.65, 2.8, 0], [3.3, 2.8, 0], [8.25, 2.8, 0]], { n: 12, size: 0.14 }), ...[0, 1, 2, 3].map(i => flow('main' + i, 'lube', [[X(i), 2.8, 0], [X(i), 1.2, 0]], { n: 3, size: 0.12 }))], update() { } };
+};

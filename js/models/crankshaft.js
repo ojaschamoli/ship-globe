@@ -1,0 +1,21 @@
+import { D, rad, crankshaft, counterweights, flywheel, halfRing } from './shared.js';
+export default k => {
+  const { part, mesh, at, join, onX, ax, ring, cyl, slab, shape, gear, bolt, stud, around, rbox, circleShape, flow, THREE } = k, { PI } = Math, P = [], add = (...a) => P.push(part(...a));
+  const offs = [0, 240, 120], x0 = 0, X = i => (i - 0.5) * D.pitch, turning = ['shaft', 'weights', 'flywheel', 'rim', 'damper', 'pumpgear', 'timing', 'flystuds'];
+  add('shaft', 'Crankshaft (three throws shown)', [mesh(crankshaft(offs, { front: 2.2, back: 1.9 }), 'forged')], { clip: false, label: [0, 2.4, 0] });
+  add('weights', 'Counterweights', [mesh(counterweights(offs), 'dark')], { clip: false, explode: [0, -2.6, 0], label: [0.92, -2.2, 0] });
+  add('upper', 'Upper main bearing shells', [mesh(join([0, 1, 2, 3].map(i => at(slab(halfRing(1.105, 1.155, true), 0.86, 0, 32), [X(i), 0, 0], [0, PI / 2, 0]))), 'bearing')], { explode: [0, 3.2, 0] });
+  add('lower', 'Lower main bearing shells', [mesh(join([0, 1, 2, 3].map(i => at(slab(halfRing(1.105, 1.155, false), 0.86, 0, 32), [X(i), 0, 0], [0, PI / 2, 0]))), 'bearing')], { explode: [0, -4.2, 0] });
+  const capS = () => { const s = new THREE.Shape(); s.moveTo(-2.05, -0.02); s.lineTo(-1.16, -0.02); s.absarc(0, 0, 1.16, PI, 2 * PI, false); s.lineTo(2.05, -0.02); s.lineTo(2.05, -1.35); s.lineTo(1.5, -2.0); s.lineTo(-1.5, -2.0); s.lineTo(-2.05, -1.35); s.closePath(); return s; };
+  add('caps', 'Main bearing caps', [mesh(join([0, 1, 2, 3].map(i => at(slab(capS(), 0.84, 0.03, 28), [X(i), 0, 0], [0, PI / 2, 0]))), 'ductile')], { explode: [0, -5.8, 0] });
+  add('capstuds', 'Cap studs (M39) and side bolts (M30)', [mesh(join([0, 1, 2, 3].flatMap(i => [-1, 1].flatMap(z => [at(stud(0.39, 3.1), [X(i), -1.62, z * 1.58], [PI, 0, 0]), at(stud(0.3, 1.0), [X(i), -0.85, z * 2.3], [z * PI / 2, 0, 0])]))), 'steel')], { clip: false, explode: [0, -7.8, 0] });
+  add('thrust', 'Thrust washers', [mesh(join([-0.52, 0.52].map(d => at(slab(halfRing(1.2, 1.78, false), 0.1, 0, 32), [X(3) + d, 0, 0], [0, PI / 2, 0]))), 'brass')], { explode: [1.2, -3.4, 0] });
+  add('timing', 'Crankshaft gear (two halves)', [mesh(join(at(gear(1.95, 0.55, 42, 1.05), [X(3) + 1.25, 0, 0], [0, PI / 2, 0]), ...[-1, 1].map(z => at(k.cap(0.16, 0.4), [X(3) + 1.25, 0.12, z * 1.4]))), 'steel')], { clip: false, explode: [1.6, 0, 0], label: [X(3) + 1.25, 1.9, 0] });
+  add('flywheel', 'Flywheel', [mesh(flywheel(), 'ductile')], { at: [X(3) + 2.85, 0, 0], explode: [4.2, 0, 0], clip: true });
+  add('flystuds', 'Flywheel studs (M30)', [mesh(join(around(16, onX(at(stud(0.3, 0.6), [1.4, 0, 0]), 0.2), 'x')), 'steel')], { at: [X(3) + 2.85, 0, 0], clip: false, explode: [6.4, 0, 0] });
+  add('damper', 'Torsional vibration damper', [mesh(join(onX(k.lathe([[0.7, -0.38], [2.5, -0.38], [2.55, -0.32], [2.55, 0.32], [2.5, 0.38], [0.7, 0.38], [0.7, 0.28], [2.42, 0.28], [2.42, -0.28], [1.3, -0.28], [1.3, -0.2], [0.7, -0.2]], 72), 0)), 'blue')], { at: [X(0) - 2.7, 0, 0], explode: [-3.4, 0, 0] });
+  add('inertia', 'Inertia ring in silicone fluid', [mesh(onX(k.lathe([[1.36, -0.25], [2.38, -0.25], [2.38, 0.25], [1.36, 0.25]], 72), 0), 'brass')], { at: [X(0) - 2.7, 0, 0], explode: [-5.0, 0, 0] });
+  add('pumpgear', 'Pump drive gear', [mesh(at(gear(2.1, 0.5, 48, 0.95, { web: 0.24, holes: 6 }), [0, 0, 0], [0, PI / 2, 0]), 'steel')], { at: [X(0) - 1.75, 0, 0], clip: false, explode: [-1.7, 0, 0] });
+  const flows = [0, 1, 2].flatMap(i => [flow('oil' + i, 'lube', [[X(i), 3, 0], [X(i), 1.2, 0], [X(i), 0, 0], [X(i) + 0.75, 0.3 * Math.cos(rad(offs[i])), 0.3 * Math.sin(rad(offs[i]))], [i * D.pitch, 1.6 * Math.cos(rad(offs[i])), 1.6 * Math.sin(rad(offs[i]))]], { n: 7, size: 0.1 })]);
+  return { parts: P, flows, view: [-0.75, 0.42, 1.4], section: { n: [0, 0, -1], through: [0, 0, 0] }, update(t, dt, s, st) { if (st.running) { for (const p of P) if (turning.includes(p.id)) p.anim.rotation.x -= dt * 2.4; P.find(p => p.id === 'inertia').anim.rotation.x = P[0].anim.rotation.x + 0.06 * Math.sin(t * 14); } } };
+};
