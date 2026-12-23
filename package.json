@@ -8,6 +8,8 @@
     "start": "node tools/serve.mjs",
     "test": "node --import ./tools/three-hook.mjs --test \"tests/*.test.mjs\"",
     "models": "node --import ./tools/three-hook.mjs tools/check-models.mjs",
-    "offline": "node tools/build-offline.mjs"
+    "offline": "node tools/build-files.mjs && node tools/build-offline.mjs",
+    "smoke": "node --import ./tools/three-hook.mjs tools/smoke.mjs",
+    "files": "node --import ./tools/three-hook.mjs tools/build-names.mjs && node tools/build-files.mjs"
   }
 }

@@ -87,8 +87,9 @@ export class Stage {
   /* ---- camera ---- */
   frame(now, ids) {
     const m = this.model; if (!m) return; const b = new THREE.Box3();
-    const list = (ids || []).map(i => this.parts.get(i)).filter(Boolean); this.root.updateMatrixWorld(true);
+    const list = (ids || []).map(i => this.parts.get(i)).filter(Boolean), pose = k => { for (const p of m.parts) p.group.position.copy(p.home).addScaledVector(p.explode, k); this.root.updateMatrixWorld(true); }; pose(this.explodeTo); // fit where the parts will end up
     if (list.length) list.forEach(p => p.meshes.forEach(o => b.expandByObject(o))); else m.parts.filter(p => p.cap !== false && (!m.fit || this.explodeTo || m.fit.includes(p.id))).forEach(p => p.meshes.forEach(o => b.expandByObject(o)));
+    pose(this.explodeT);
     const c = b.getCenter(new THREE.Vector3()), dir = list.length ? this.camera.position.clone().sub(this.controls.target).normalize() : new THREE.Vector3(...(this.section && m.sectionView || m.view || [1, 0.6, 1.5])).normalize();
     // fit the eight corners
     const cam = this.camera, up = new THREE.Vector3(0, 1, 0), z = dir, x = up.clone().cross(z).normalize(), y = z.clone().cross(x), t = Math.tan(cam.fov * Math.PI / 360); let d = 0;

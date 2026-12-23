@@ -1,9 +1,9 @@
-<!doctype html><meta charset=utf8><style>html,body{margin:0;height:100%}#s{position:relative;width:100vw;height:100vh;background:#fff;overflow:hidden}canvas{display:block}.leads{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.leads path{fill:none;stroke:#333}.tags{position:absolute;inset:0;pointer-events:none}.tags button{position:absolute;left:0;top:0;font:12px sans-serif;border:1px solid #999;background:#fff;height:28px;white-space:nowrap}</style>
+<!doctype html><meta charset=utf8><style>html,body{margin:0;height:100%}#s{position:relative;width:100vw;height:100vh;overflow:hidden}canvas{display:block;width:100%;height:100%}.leads{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.leads path{fill:none;stroke:#333}.tags{position:absolute;inset:0;pointer-events:none}.tags button{position:absolute;left:0;top:0;font:12px sans-serif;border:1px solid #999;background:#fff;height:28px;white-space:nowrap}</style>
 <script type=importmap>{"imports":{"three":"../vendor/three/three.module.min.js","three/addons/":"../vendor/three/addons/"}}</script><div id=s></div>
-<script type=module>
+<script>if(!location.search.includes("clear"))document.documentElement.style.background="#fff"</script><script type=module>
 import * as K from '../js/three/kit.js'; import {Stage} from '../js/three/stage.js';
 const q=new URLSearchParams(location.search);const m=(await import('../js/models/'+q.get('m')+'.js')).default(K);
 const st=window.st=new Stage(s,{onPick(id){st.select(id)}});if(q.get('sec'))st.section=true;st.load(m);if(q.get('sec'))st.setSectionPos(+q.get('pos')||0);
-if(q.get('ex')){st.explodeTo=st.explodeT=+q.get('ex');st.tick(0);st.frame(true)}if(q.get('lab')){st.setLabels(true);st.frame(true)}if(q.get('flow'))st.setFlow(true);if(q.get('t')){st.running=true;st.time=+q.get('t');}
+if(q.get('clear'))st.floor.visible=false;if(q.get('ex')){st.explodeTo=st.explodeT=+q.get('ex');st.tick(0);st.frame(true)}if(q.get('lab')){st.setLabels(true);st.frame(true)}if(q.get('flow'))st.setFlow(true);if(q.get('t')){st.running=true;st.time=+q.get('t');}
 let tri=0;m.parts.forEach(p=>p.meshes.forEach(o=>tri+=o.geometry.attributes.position.count/3));document.title='tri '+tri+' parts '+m.parts.length;setTimeout(()=>{window.ready=1},700)
 </script>

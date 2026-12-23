@@ -40,11 +40,21 @@ export function compare(load, r, tamb = 28, tcw = 30) {
   if (d.air < 0 && d.tc > 0) hints.push(['Air pressure low although the turbocharger is fast', 'Compressor or filter dirty, or air leaking after the compressor.', 'turbocharger']);
   if (d.exh > 0 && d.pmax < 0) hints.push(['Exhaust hot, firing pressure low', 'Late or poor combustion: injectors, injection timing, compression.', 'injector']);
   if (d.exh > 0 && d.pmax > 0) hints.push(['Exhaust hot, firing pressure high', 'The engine carries more load than you think. Check kW and rack.', 'combustion']);
-  if (d.exh > 0 && !d.pmax && d.air === 0) hints.push(['Exhaust hot, the rest normal', 'Check cooling-water and air temperature after the cooler, then injectors.', 'aircooler']);
+  if (d.exh > 0 && !d.pmax && d.air === 0 && !d.tc) hints.push(['Exhaust hot, the rest normal', 'Check cooling-water and air temperature after the cooler, then injectors.', 'aircooler']);
   if (d.exh <= 0 && d.pmax > 0) hints.push(['Firing pressure high, exhaust not hot', 'Early injection. Check timing after any work on pumps or cam gear.', 'camshaft']);
   if (d.rack > 0 && !(d.exh > 0)) hints.push(['Rack further out than at the shop test', 'Worn pumps or a fuel with less heat. Compare pump by pump.', 'fuelpump']);
   if (d.rack > 0 && d.exh > 0) hints.push(['More fuel and hotter exhaust', 'Efficiency is falling: air side, injectors or pumps. Start with the air side.', 'turbocharger']);
   return { rows, hints };
+}
+
+/** One engine's cylinders against their own mean: exhaust ±50 °C normal, ±70 alarm; firing pressure ±5 bar (G01400). */
+export function cylinders(exh, pmax) {
+  const m = a => { const v = a.filter(Number.isFinite); return v.length > 1 ? mean(v) : NaN; }, me = m(exh), mp = m(pmax);
+  const rows = exh.map((e, i) => { const de = e - me, dp = pmax[i] - mp, s = !Number.isFinite(de) ? 'none' : Math.abs(de) >= 70 ? 'act' : Math.abs(de) > 50 ? 'watch' : 'good', sp = !Number.isFinite(dp) ? 'none' : Math.abs(dp) > 5 ? 'act' : 'good'; return { n: i + 1, de, dp, exh: s, pmax: sp }; });
+  const hints = []; for (const r of rows) {
+    const hot = r.de > 25, cold = r.de < -25, hi = r.dp > 5, lo = r.dp < -5; if (!hot && !cold && !hi && !lo) continue;
+    hints.push([`Cylinder ${r.n}`, hot && lo ? 'Hot exhaust with low firing pressure: poor or late combustion. Injector first, then exhaust valve and compression.' : hot && hi ? 'Hot exhaust with high firing pressure: this cylinder gets too much fuel. Check its rack position.' : cold && lo ? 'Cool exhaust with low firing pressure: this cylinder gets too little fuel. Check rack, pump plunger and delivery valve.' : cold && hi ? 'Cool exhaust with high firing pressure: injection is early. Check timing of this pump.' : hot ? 'Hot exhaust alone: injector, a leaking exhaust valve, or a faulty sensor. Swap the sensor first.' : cold ? 'Cool exhaust alone: less fuel than the others, or a faulty sensor.' : hi ? 'High firing pressure alone: early injection or more fuel. Check timing and rack.' : 'Low firing pressure alone: compression, late injection or a leaking indicator cock.', hot && lo ? 'injector' : lo || hi || cold ? 'fuelpump' : 'cylinderhead']);
+  } return { me, mp, rows, hints };
 }
 
 /** A simple engine and governor, for feeling droop and gain. Returns speed in rpm and fuel in % over time. */

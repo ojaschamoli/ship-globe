@@ -16,3 +16,4 @@ test('fast turbocharger with hot exhaust points to the turbine', () => { const h
 test('governor simulation: isochronous returns to 720, droop settles below, too much gain does not blow up', () => {
   near(c.simulate({ to: 50 }).at(-1)[1], 720, 0.6); near(c.simulate({ to: 100, droop: 5 }).at(-1)[1], 684, 1.5);
   const dip = Math.min(...c.simulate({ from: 0, to: 33 }).map(r => r[1])); assert.ok(dip < 718 && dip > 690, `dip ${dip}`); for (const r of c.simulate({ p: 3, i: 3 })) assert.ok(Number.isFinite(r[1])); });
+test('one hot cylinder with low firing pressure points to the injector', () => { const r = c.cylinders([380, 385, 445, 382, 378, 384], [181, 182, 170, 183, 180, 182]); assert.equal(r.hints.length, 1); assert.equal(r.hints[0][2], 'injector'); assert.equal(r.rows[2].exh, 'watch'); assert.equal(r.rows[2].pmax, 'act'); assert.equal(r.rows[0].exh, 'good'); });
