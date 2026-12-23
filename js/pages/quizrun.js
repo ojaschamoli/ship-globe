@@ -1,5 +1,5 @@
 // The examiner: multiple choice, name-the-part, find-the-part and oral questions.
-import { h, ref, shuffle, store, draft, announce } from '../ui.js'; import * as B from '../bench.js'; import names from '../content/partnames.js'; import { keyOf, mark, mastery } from '../progress.js'; import { grade, canAsk } from '../ask.js';
+import { h, ref, shuffle, store, draft, announce } from '../ui.js'; import * as B from '../bench.js'; import names from '../content/partnames.js'; import { keyOf, mark, mastery } from '../progress.js'; import { grade, canAsk, dictate } from '../ask.js';
 export const mcq = (m, q) => ({ type: 'mcq', mod: m, key: keyOf(q[0]), q: q[0], right: q[1][0], options: shuffle(q[1]), why: q[2], ref: q[3] });
 export const oral = (m, q) => ({ type: 'oral', mod: m, key: keyOf(q[0]), q: q[0], answer: q[1] });
 export function partQs(m, n) {
@@ -34,11 +34,11 @@ export function run(host, qs, { ready, onEnd }) {
     next.textContent = i + 1 < total ? 'Next question' : 'See the result'; body.querySelector('.verdict').replaceChildren(h('p.' + (ok ? 'yes' : 'no'), null, h('b', null, ok ? 'Right.' : 'Not right.'), ' ', note || q.why, ' ', ref(q.ref) || ''), next); next.focus({ preventScroll: true }); next.scrollIntoView({ block: 'nearest' });
   }
   function oralQ(q, verdict) {
-    const id = 'oral-' + q.key, box = h('textarea', { id, rows: 5, placeholder: 'Say it out loud, or write it here', oninput: () => draft.set(id, box.value) }, draft.get(id, '')), out = h('div.examiner', { 'aria-live': 'polite' });
+    const id = 'oral-' + q.key, box = h('textarea', { id, rows: 5, placeholder: 'Write what you would say', oninput: () => draft.set(id, box.value) }, draft.get(id, '')), out = h('div.examiner', { 'aria-live': 'polite' });
     const settle = ok => { draft.set(id, ''); if (done) return; done = true; mark(q.mod.id, q.key, ok); ok ? right++ : wrong.push(q); ask(); };
     const model = () => { if (verdict.childNodes.length) return; verdict.append(h('h3', null, 'Model answer'), h('p', null, q.answer), h('p', null, 'Compare honestly. Did you have the main points?'), h('div.row', null, h('button', { type: 'button', onclick: () => settle(false) }, 'Not yet'), h('button.go', { type: 'button', onclick: () => settle(true) }, 'Yes, I had it'))); reveal.hidden = true; };
     const reveal = h('button', { type: 'button', onclick: model }, 'Show the model answer'), check = h('button.go', { type: 'button', hidden: true, onclick: async () => { if (!box.value.trim()) { out.textContent = 'Write your answer first, then I can judge it.'; return; } check.disabled = true; await grade(q, box.value, out); check.disabled = false; model(); } }, 'Judge my answer');
-    canAsk().then(y => { check.hidden = !y; }); body.append(h('label', { for: id }, 'Answer as you would to an examiner'), box, h('div.row', null, check, reveal), out, verdict);
+    const speak = h('button', { type: 'button', hidden: true, 'aria-pressed': 'false' }, 'Speak'); dictate(speak, box); canAsk().then(y => { check.hidden = !y; }); body.append(h('label', { for: id }, 'Answer as you would to an examiner'), box, h('div.row', null, speak, check, reveal), out, verdict);
   }
   function end() {
     clean(); delete host.dataset.type; removeEventListener('keydown', keys); done = true; const pct = total ? right / total : 0; announce(`${right} of ${total} right`);

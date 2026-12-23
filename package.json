@@ -6,10 +6,10 @@
   "description": "Interactive 3D learning and reference app for the HiMSEN H21/32 generating set",
   "scripts": {
     "start": "node tools/serve.mjs",
-    "test": "node --import ./tools/three-hook.mjs --test \"tests/*.test.mjs\"",
-    "models": "node --import ./tools/three-hook.mjs tools/check-models.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "models": "node tools/check-models.mjs",
     "offline": "node tools/build-files.mjs && node tools/build-offline.mjs",
-    "smoke": "node --import ./tools/three-hook.mjs tools/smoke.mjs",
-    "files": "node --import ./tools/three-hook.mjs tools/build-names.mjs && node tools/build-files.mjs"
+    "smoke": "node tools/smoke.mjs",
+    "files": "node tools/build-names.mjs && node tools/build-files.mjs"
   }
 }

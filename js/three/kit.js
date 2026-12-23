@@ -1,7 +1,7 @@
 // Modelling kit: small, closed (watertight) solids so that section cuts can be capped.
 // Lengths are in decimetres unless a model says otherwise. Cylinders and lathes stand on the Y axis.
-import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
+import * as THREE from '../../vendor/three/three.module.min.js';
+import { mergeGeometries } from '../../vendor/three/addons/BufferGeometryUtils.js';
 
 export { THREE };
 const { PI, sin, cos, hypot, max, min, abs } = Math;

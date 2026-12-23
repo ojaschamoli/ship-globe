@@ -1,7 +1,7 @@
 // The 3D stage: orbiting, picking, live section cuts with hatched faces, pull-apart, labels and flow.
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/RoomEnvironment.js';
+import * as THREE from '../../vendor/three/three.module.min.js';
+import { OrbitControls } from '../../vendor/three/addons/OrbitControls.js';
+import { RoomEnvironment } from '../../vendor/three/addons/RoomEnvironment.js';
 
 const ACCENT = new THREE.Color(0xff6a13);
 const css = (el, v) => getComputedStyle(el).getPropertyValue(v).trim();
