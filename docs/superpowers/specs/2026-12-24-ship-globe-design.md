@@ -1,6 +1,6 @@
 # Ship Globe: app design
 
-24 December 2026. Waiting for the owner's approval.
+24 December 2026. Approved by the owner on the same day.
 
 > This repository is public. The ship's name, its position and any keys stay on the owner's phone and never go in here.
 
@@ -231,7 +231,8 @@ GPS shows where the phone is, which is not always where the ship is. So the app 
 - Wind colours run from blue (calm) through green, yellow and red to purple (storm). The colour key is always visible, and strength also shows in numbers and line speed, so it does not depend on colour alone.
 - Numbers readable at arm's length in sunlight, and buttons big enough for wet hands.
 - **Day, Night and Red** screens change by themselves with the sun at the ship's position, and can be locked. Red protects night vision.
-- Knots, nautical miles, metres, °C and hPa. Portrait first. English.
+- Knots, nautical miles, metres, °C and hPa. English.
+- Made for two devices: a 10.9-inch tablet and a phone, held upright or sideways. On the tablet the panels spread out instead of growing. Each device keeps its own logbook, and the backup file moves it from one to the other.
 - Quality drops by itself (fewer wind lines, simpler sea) to stay above 30 frames a second.
 
 ## 9. Without internet
@@ -292,7 +293,7 @@ These are the builder's calls, not the owner's.
 
 - **Google's free demo key is not used.** Its terms say "Production use is strictly prohibited." Ratings inside this app would need the owner's own Google key with a bank card on file. That is an optional extra to decide in step 3.
 - The weather reader has a GPL licence. That is fine for personal use, but it must be looked at again before giving the app to anyone else.
-- **Planet photos:** the build machine cannot reach NASA's site at the moment. The preview starts with a copy 4,096 pixels wide from a free library. Sharper photos need the owner to allow one NASA address when asked.
+- **Planet photos** come from a public copy of NASA's Blue Marble on Amazon's servers, down to about 600 m a pixel.
 - **Settings > Credits** names every source that asks for it.
 - **Settings > Data sources** shows which services the ship's WiFi can reach and when each last updated. A button copies a problem report without the position in it.
 - **Updates** are a new app file installed over the old one. That needs the same signing key every time, kept outside this repository. Where to keep it is agreed with the owner in step 1.
@@ -349,7 +350,7 @@ Sources: [MapLibre custom layers on a globe](https://maplibre.org/maplibre-gl-js
 
 ## 17. Assumed until the owner says otherwise
 
-- A mid-range phone from the last three or four years. The preview shows whether that holds.
+- The owner's tablet is a mid-range model with GPS and a gyroscope, checked on the maker's page. A mid-range Android phone follows. The preview shows whether both are fast enough.
 - The first-version extras suggested earlier are all in: saved port guide, back-on-board alarm, taxi card, fake GPS warning, logbook, weather and waves.
 - The owner has said the internet on board is sufficient, so automatic saving is on from the start.
 - No fixed list of usual ports, so guides download for whichever port comes next.
