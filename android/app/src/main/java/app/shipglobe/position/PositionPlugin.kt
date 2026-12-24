@@ -1,0 +1,115 @@
+package app.shipglobe.position
+
+import android.Manifest.permission.ACCESS_COARSE_LOCATION
+import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.provider.Settings
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
+import org.json.JSONObject
+
+/** Tells the page where the ship is, every second while the app is on the screen. */
+@CapacitorPlugin(name = "Position", permissions = [Permission(alias = "gps", strings = [ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION])])
+class PositionPlugin : Plugin() {
+    private lateinit var navigator: Navigator
+    private lateinit var chip: GpsChip
+    private val tell = { notifyListeners("status", navigator.status()) }
+    private var askedAt = 0L
+
+    override fun load() {
+        navigator = Navigator.of(context)
+        chip = GpsChip(context, navigator)
+        navigator.listen(tell)
+    }
+
+    override fun handleOnStart() {
+        chip.start(SECOND)
+        tell()
+    }
+
+    override fun handleOnStop() = chip.stop()
+
+    override fun handleOnDestroy() {
+        chip.stop()
+        navigator.forget(tell)
+    }
+
+    @PluginMethod
+    fun status(call: PluginCall) = call.resolve(navigator.status())
+
+    /** The owner's own reading from a display on the ship. */
+    @PluginMethod
+    fun type(call: PluginCall) {
+        navigator.typed(fixFrom(call.data))
+        call.resolve()
+    }
+
+    /** Does what is missing for GPS to work. */
+    @PluginMethod
+    fun allow(call: PluginCall) {
+        when (navigator.gps) {
+            "denied" -> {
+                askedAt = SystemClock.elapsedRealtime()
+                requestPermissionForAlias("gps", call, "answered")
+            }
+            "off" -> {
+                activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                call.resolve()
+            }
+            else -> call.resolve()
+        }
+    }
+
+    @PermissionCallback
+    fun answered(call: PluginCall) {
+        // After two refusals Android no longer asks, but refuses at once. Then only its settings help.
+        val atOnce = SystemClock.elapsedRealtime() - askedAt < 500
+        if (navigator.gps == "denied" && atOnce && !activity.shouldShowRequestPermissionRationale(ACCESS_FINE_LOCATION)) {
+            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        }
+        chip.start(SECOND)
+        tell()
+        call.resolve()
+    }
+
+    private companion object {
+        const val SECOND = 1_000L
+    }
+}
+
+/** What the page knows as Status, in src/native/position.ts. */
+fun Navigator.status(): JSObject = JSObject()
+    .put("mode", "aboard")
+    .put("ship", ship?.json() ?: JSONObject.NULL)
+    .put("me", JSONObject.NULL)
+    .put("heading", heading ?: JSONObject.NULL)
+    .put("recording", false)
+    .put("clockOffset", time.now() - System.currentTimeMillis())
+    .put("gps", gps)
+    .put("satellites", JSObject().put("seen", satellites.first).put("used", satellites.second))
+
+fun Fix.json(): JSObject = JSObject()
+    .put("time", time)
+    .put("lat", lat)
+    .put("lon", lon)
+    .put("accuracy", accuracy)
+    .put("speedKn", speed?.div(KNOT) ?: JSONObject.NULL)
+    .put("course", course ?: JSONObject.NULL)
+    .put("source", source.name.lowercase())
+
+fun fixFrom(json: JSONObject) = Fix(
+    time = json.getLong("time"),
+    lat = json.getDouble("lat"),
+    lon = json.getDouble("lon"),
+    accuracy = json.getDouble("accuracy").toFloat(),
+    speed = if (json.isNull("speedKn")) null else json.getDouble("speedKn").toFloat() * KNOT,
+    course = if (json.isNull("course")) null else json.getDouble("course").toFloat(),
+    source = Source.valueOf(json.getString("source").uppercase()),
+)

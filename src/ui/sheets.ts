@@ -1,0 +1,73 @@
+/** Panels that open over the map, one at a time. A tap beside them, Escape and Android's Back button close them. */
+export class Sheets {
+  private readonly veil: HTMLElement;
+  private readonly sheets = new Map<string, HTMLElement>();
+  private open: string | null = null;
+  private wide = 0;
+
+  /** @param changed hears which sheet is open now, or null */
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly changed: (open: string | null) => void,
+  ) {
+    this.veil = document.createElement('div');
+    this.veil.className = 'veil';
+    this.veil.hidden = true;
+    host.append(this.veil);
+    host.addEventListener('keydown', (event) => event.key === 'Escape' && this.close());
+    host.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      if (target === this.veil || target.closest('[data-do=closeSheets]')) this.close();
+    });
+    addEventListener('resize', () => this.resized());
+  }
+
+  /** @param typing the sheet has fields: it opens at the top, clear of the keyboard */
+  add(id: string, label: string, html: string, typing = false): HTMLElement {
+    const sheet = document.createElement('div');
+    sheet.className = typing ? 'sheet typing' : 'sheet';
+    sheet.id = id;
+    sheet.hidden = true;
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-label', label);
+    sheet.innerHTML = html;
+    this.host.append(sheet);
+    this.sheets.set(id, sheet);
+    return sheet;
+  }
+
+  show(id: string): void {
+    if (this.open) this.sheets.get(this.open)!.hidden = true;
+    const sheet = this.sheets.get(id)!;
+    this.open = id;
+    // The keyboard makes the page smaller. The map and its panels keep their size behind it.
+    if (sheet.classList.contains('typing')) this.keep(this.host.clientHeight);
+    sheet.hidden = this.veil.hidden = false;
+    sheet.scrollTop = 0;
+    sheet.querySelector<HTMLElement>('input:not([type=radio]), button')?.focus({ preventScroll: true });
+    this.changed(id);
+  }
+
+  /** False when none was open. */
+  close(): boolean {
+    if (!this.open) return false;
+    this.sheets.get(this.open)!.hidden = this.veil.hidden = true;
+    this.open = null;
+    (document.activeElement as HTMLElement | null)?.blur();
+    // The keyboard takes a moment to go. A real one was never there.
+    setTimeout(() => this.open || this.keep(null), 600);
+    this.changed(null);
+    return true;
+  }
+
+  private keep(height: number | null): void {
+    this.wide = innerWidth;
+    this.host.style.height = height ? `${height}px` : '';
+  }
+
+  private resized(): void {
+    const kept = parseFloat(this.host.style.height);
+    // The keyboard has gone, or the device was turned.
+    if (kept && (innerWidth !== this.wide || (!this.open && innerHeight >= kept))) this.keep(null);
+  }
+}

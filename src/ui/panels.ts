@@ -1,9 +1,12 @@
 import './ui.css';
-import { formatPosition, type ShipState } from '../ship/voyage';
+import type { ShipNow } from '../ship/estimate';
+import { formatPosition } from '../ship/voyage';
 import type { Conditions } from '../weather/conditions';
 import { LAYERS, rampColors, rampPlace, type ColorLayerId } from '../weather/layers';
 import { ICONS } from './icons';
 import { readings } from './readings';
+import { Sheets } from './sheets';
+import type { Offer, ShipText } from './ship-text';
 import { dayTicks, formatMoment, timeToX, xToTime, type Range } from './timeline';
 
 /** What the owner can do. The page carries it out. */
@@ -16,6 +19,12 @@ export interface Actions {
   planet(): void;
   ship(): void;
   closePlace(): void;
+  /** Lets GPS work: Android's own question, or its settings. */
+  allow(): void;
+  /** Opens the sheet for typing the position. */
+  type(): void;
+  /** Opens the sheet with the ship's name. */
+  rename(): void;
   /** Runs the smoothness test and gives its report. */
   test(): Promise<string>;
 }
@@ -40,7 +49,8 @@ const LAYOUT = `
 <div class="top">
   <section class="card" aria-label="Ship">
     <header><h1></h1><p class="motion"></p><button class="close" data-do="closePlace" aria-label="Close this place">${ICONS.close}</button></header>
-    <p class="position"></p>
+    <div class="where"><p class="position"></p><p class="state" role="status"></p></div>
+    <div class="offers"><button data-do="allow"></button><button data-do="type">Type position</button></div>
     <dl class="cells">${cell.repeat(6)}</dl>
   </section>
   <button class="moment" data-do="now"><b></b><span>Back to now</span></button>
@@ -82,6 +92,7 @@ const COMING: Record<string, [string, string]> = {
 };
 
 export class Ui {
+  readonly sheets: Sheets;
   private readonly menu: HTMLElement;
   private readonly root: HTMLElement;
   private readonly scale: HTMLElement;
@@ -91,20 +102,20 @@ export class Ui {
   constructor(
     host: HTMLElement,
     private readonly range: Range,
-    days: Range[],
     private readonly actions: Actions,
     about: string,
   ) {
-    host.insertAdjacentHTML('beforeend', `<div id="ui">${LAYOUT}</div><nav class="tabs" aria-label="Pages">${TABS}</nav><div class="veil" hidden></div><div class="sheet" id="menu" role="dialog" aria-label="Menu" hidden></div><div class="sheet" id="coming" role="dialog" aria-label="Coming later" hidden></div>`);
+    host.insertAdjacentHTML('beforeend', `<div id="ui">${LAYOUT}</div><nav class="tabs" aria-label="Pages">${TABS}</nav>`);
     this.root = host.querySelector<HTMLElement>('#ui')!;
-    this.menu = host.querySelector<HTMLElement>('#menu')!;
-    this.menu.innerHTML = `<h2>Smoothness test</h2><p>Flies around for 15 seconds and measures how smoothly this device draws the map.</p><p class="result" hidden></p>
-      <button class="wide" data-do="test">Start the test</button><button class="wide quiet" data-do="copy" hidden>Copy the result</button>${about}<button class="wide" data-do="closeSheets">Close</button>`;
+    this.sheets = new Sheets(host, (open) => this.sheetChanged(open));
+    this.menu = this.sheets.add('menu', 'Menu', `<div class="list"><button data-do="type">Type position</button><button data-do="rename">Name of the ship</button></div>
+      <h2>Smoothness test</h2><p>Flies around for 15 seconds and measures how smoothly this device draws the map.</p><p class="result" hidden></p>
+      <button class="wide" data-do="test">Start the test</button><button class="wide quiet" data-do="copy" hidden>Copy the result</button>${about}<button class="wide" data-do="closeSheets">Close</button>`);
+    for (const [name, [title, text]] of Object.entries(COMING)) this.sheets.add(name, title, `<h2>${title}</h2><p>${text}</p><button class="wide" data-do="closeSheets">Back to the ship</button>`);
     this.scale = this.find('.scale');
     this.thumb = this.find('.thumb');
-    this.drawScale(days);
+    this.drawScale();
     host.addEventListener('click', (event) => this.tapped(event));
-    host.addEventListener('keydown', (event) => event.key === 'Escape' && this.closeSheets());
     this.scale.addEventListener('pointerdown', (event) => this.drag(event));
     this.scale.addEventListener('keydown', (event) => this.key(event));
   }
@@ -164,25 +175,34 @@ export class Ui {
     status.classList.toggle('warn', warn);
   }
 
-  setShip(name: string, ship: ShipState, weather: Conditions): void {
-    this.card('ship', name, ship.speedKn ? `${ship.speedKn.toFixed(1)} kn  ${String(Math.round(ship.course) % 360).padStart(3, '0')}°` : 'Arrived', formatPosition(ship.lat, ship.lon).join('  '), weather);
+  /** @param ship null while nobody knows where it is */
+  setShip(name: string, ship: ShipNow | null, { text, warn, offer = [] }: ShipText, gpsOff: boolean, weather: Conditions | null): void {
+    const course = ship?.course === null || !ship ? '' : `  ${String(Math.round(ship.course) % 360).padStart(3, '0')}°`;
+    this.card('ship', name, ship ? `${ship.speedKn.toFixed(1)} kn${ship.speedKn ? course : ''}` : '', ship ? formatPosition(ship.lat, ship.lon).join('  ') : '', weather);
+    this.root.classList.toggle('lost', !ship);
+    const state = this.find('.state');
+    put(state, text);
+    state.classList.toggle('warn', warn);
+    const offers = this.find('.offers');
+    offers.hidden = !offer.length;
+    for (const b of offers.querySelectorAll<HTMLElement>('button')) b.hidden = !offer.includes(b.dataset.do as Offer);
+    put(offers.querySelector('[data-do=allow]')!, gpsOff ? 'Switch it on' : 'Allow GPS');
   }
 
   setPlace({ lon, lat }: Place, weather: Conditions): void {
     this.card('place', formatPosition(lat, lon).join('  '), '', '', weather);
   }
 
-  /** Closes what lies over the map. False when there was nothing. */
-  back(): boolean {
-    const open = !document.querySelector<HTMLElement>('.veil')!.hidden;
-    if (open) this.closeSheets();
-    return open;
+  /** Marks the hours of daylight on the time slider. */
+  setDays(days: Range[]): void {
+    const at = (ms: number): string => `${timeToX(ms, this.range, 100).toFixed(2)}%`;
+    const whole = this.range[1] - this.range[0];
+    this.find('.daylight').innerHTML = days.map(([a, b]) => `<i style="left:${at(a)};width:${(((b - a) / whole) * 100).toFixed(2)}%"></i>`).join('');
   }
 
-  closeSheets(): void {
-    for (const sheet of document.querySelectorAll<HTMLElement>('.sheet, .veil')) sheet.hidden = true;
-    this.find('.menu-button').setAttribute('aria-expanded', 'false');
-    this.markTab('ship');
+  private sheetChanged(open: string | null): void {
+    this.find('.menu-button').setAttribute('aria-expanded', String(open === 'menu'));
+    this.markTab(open && open in COMING ? open : 'ship');
   }
 
   private markTab(name: string): void {
@@ -196,12 +216,13 @@ export class Ui {
     return this.root.querySelector<HTMLElement>(selector)!;
   }
 
-  private card(kind: 'ship' | 'place', title: string, motion: string, position: string, weather: Conditions): void {
+  private card(kind: 'ship' | 'place', title: string, motion: string, position: string, weather: Conditions | null): void {
     const card = this.find('.card');
     if (card.dataset.kind !== kind) card.dataset.kind = kind;
     put(card.querySelector('h1')!, title);
     put(card.querySelector('.motion')!, motion);
     put(card.querySelector('.position')!, position);
+    if (!weather) return;
     const cells = card.querySelectorAll<HTMLElement>('.cell');
     readings(weather).forEach((r, i) => {
       const [dt, arrow, b, unit, more] = ['dt', '.arrow', 'b', '.unit', '.more'].map((s) => cells[i].querySelector<HTMLElement>(s)!);
@@ -215,9 +236,7 @@ export class Ui {
   }
 
   private tapped(event: MouseEvent): void {
-    const target = event.target as HTMLElement;
-    if (target.classList.contains('veil')) return this.closeSheets();
-    const b = target.closest<HTMLElement>('[data-do]');
+    const b = (event.target as HTMLElement).closest<HTMLElement>('[data-do]');
     if (!b) return;
     const { actions } = this;
     switch (b.dataset.do) {
@@ -226,11 +245,10 @@ export class Ui {
       case 'pressure':
         return actions.pressure(b.getAttribute('aria-pressed') !== 'true');
       case 'menu':
-        return this.openSheet('menu');
+        return this.sheets.show('menu');
       case 'tab':
-        return this.openTab(b.dataset.tab!);
-      case 'closeSheets':
-        return this.closeSheets();
+        this.sheets.close();
+        return b.dataset.tab! in COMING ? this.sheets.show(b.dataset.tab!) : undefined;
       case 'test':
         return void this.runTest();
       case 'copy':
@@ -240,19 +258,23 @@ export class Ui {
       case 'planet':
       case 'ship':
       case 'closePlace':
+      case 'allow':
+      case 'type':
+      case 'rename':
         return actions[b.dataset.do]();
     }
   }
 
   private async runTest(): Promise<void> {
-    this.closeSheets();
+    this.sheets.close();
     document.body.classList.add('testing');
     const report = await this.actions.test();
     document.body.classList.remove('testing');
     const result = this.menu.querySelector<HTMLElement>('.result')!;
     result.textContent = report;
     result.hidden = this.menu.querySelector<HTMLElement>('[data-do=copy]')!.hidden = false;
-    this.openSheet('menu');
+    this.sheets.show('menu');
+    result.scrollIntoView({ block: 'center' });
   }
 
   private async copyResult(button: HTMLElement): Promise<void> {
@@ -263,33 +285,12 @@ export class Ui {
     put(button.querySelector('span') ?? button, copied ? 'Copied' : 'Hold the text above to copy it');
   }
 
-  private openTab(tab: string): void {
-    this.closeSheets();
-    const coming = COMING[tab];
-    if (!coming) return;
-    this.markTab(tab);
-    document.querySelector('#coming')!.innerHTML = `<h2>${coming[0]}</h2><p>${coming[1]}</p><button class="wide" data-do="closeSheets">Back to the ship</button>`;
-    this.openSheet('coming');
-  }
-
-  private openSheet(id: string): void {
-    const sheet = document.getElementById(id)!;
-    const open = sheet.hidden;
-    if (id === 'menu') this.closeSheets();
-    if (!open) return;
-    sheet.hidden = false;
-    document.querySelector<HTMLElement>('.veil')!.hidden = false;
-    this.find('.menu-button').setAttribute('aria-expanded', String(id === 'menu'));
-    sheet.querySelector<HTMLElement>('button')?.focus();
-  }
-
-  /** The border of a chart: light by day and dark by night, where the ship will be. */
-  private drawScale(days: Range[]): void {
+  /** The border of a chart. The days are light and the nights dark, where the ship will be. */
+  private drawScale(): void {
     const at = (ms: number): string => `${timeToX(ms, this.range, 100).toFixed(2)}%`;
     const whole = this.range[1] - this.range[0];
     const hours = whole / HOUR;
     this.find('.hours').style.setProperty('--step', `${600 / hours}%`);
-    this.find('.daylight').innerHTML = days.map(([a, b]) => `<i style="left:${at(a)};width:${(((b - a) / whole) * 100).toFixed(2)}%"></i>`).join('');
     this.find('.days').innerHTML = dayTicks(this.range)
       .map(({ ms, label }) => `<span style="left:${at(ms)};width:${2400 / hours}%">${label.slice(0, 2)}<em>${label.slice(2)}</em></span>`)
       .join('');

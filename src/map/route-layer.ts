@@ -51,7 +51,7 @@ void main() {
   color = vec4(mix(vec3(0.02, 0.07, 0.10), vec3(1.0), core) * a, a);
 }`;
 
-/** The voyage on the water: a full line behind the ship, dashes ahead of it. */
+/** The ship's way on the water: a full line behind the ship, dashes ahead of it. */
 export class RouteLayer implements CustomLayerInterface {
   readonly id = 'route';
   readonly type = 'custom' as const;
@@ -61,13 +61,15 @@ export class RouteLayer implements CustomLayerInterface {
   private gl?: WebGL2RenderingContext;
   private ribbon?: MapProgram;
   private shape?: WebGLVertexArrayObject;
-  private readonly corners: Float32Array;
+  private buffer: WebGLBuffer | null = null;
+  private corners = new Float32Array(0);
+  private changed = true;
+
+  constructor(private readonly map: GlobeMap) {}
 
   /** @param path longitude, latitude and miles from the start for every point */
-  constructor(
-    private readonly map: GlobeMap,
-    path: [number, number, number][],
-  ) {
+  setPath(path: [number, number, number][]): void {
+    this.changed = true;
     const at = path.map(([lon, lat]) => [lon / 360 + 0.5, 0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)]);
     this.corners = Float32Array.from(
       path.flatMap(([, , miles], i) => {
@@ -84,7 +86,13 @@ export class RouteLayer implements CustomLayerInterface {
 
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {
     const gl = this.gl!;
+    if (!this.corners.length) return;
     if (!this.ribbon) this.prepare(gl);
+    if (this.changed) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, this.corners, gl.DYNAMIC_DRAW);
+      this.changed = false;
+    }
     drawOver(gl);
     const { clientWidth, clientHeight } = gl.canvas as HTMLCanvasElement;
     const perDegree = (512 * 2 ** this.map.getZoom()) / 360 / Math.cos((this.map.getCenter().lat * Math.PI) / 180);
@@ -103,8 +111,9 @@ export class RouteLayer implements CustomLayerInterface {
     this.ribbon = new MapProgram(gl, RIBBON, INK);
     this.shape = gl.createVertexArray();
     gl.bindVertexArray(this.shape);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, this.corners, gl.STATIC_DRAW);
+    this.buffer = gl.createBuffer();
+    this.changed = true;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     for (let i = 0; i < 4; i++) {
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i, 2, gl.FLOAT, false, SIZE * 4, i * 8);

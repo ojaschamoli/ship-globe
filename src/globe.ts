@@ -10,7 +10,6 @@ import { LightLayer } from './map/light-layer';
 import { RouteLayer } from './map/route-layer';
 import { buildStyle, projectionFor } from './map/style';
 import { photoSize, type LEVELS } from './quality';
-import type { Voyage } from './ship/voyage';
 import { LAYERS, type ColorLayerId } from './weather/layers';
 import { highsAndLows } from './weather/pressure';
 import type { Frame, LayerId, WeatherStore } from './weather/store';
@@ -19,7 +18,7 @@ setWorkerUrl(workerUrl);
 
 const HOUR = 3_600_000;
 
-/** The planet, its weather and the voyage on it. */
+/** The planet, its weather and the ship's way on it. */
 export class Globe {
   readonly map: GlobeMap;
   readonly light = new LightLayer();
@@ -43,7 +42,6 @@ export class Globe {
   constructor(
     private readonly box: HTMLElement,
     private readonly store: WeatherStore,
-    private readonly voyage: Voyage,
     private readonly pixelRatio: number,
   ) {
     this.journey = journeyFor(box.clientWidth, box.clientHeight);
@@ -65,7 +63,7 @@ export class Globe {
     this.map.touchZoomRotate.disableRotation();
     this.map.keyboard.disableRotation();
     this.flow = new FlowLayer(this.map);
-    this.route = new RouteLayer(this.map, voyage.path);
+    this.route = new RouteLayer(this.map);
     // Also after the graphics chip was reset: the map then loads its style again, without our layers.
     this.map.on('style.load', () => this.addLayers());
     this.map.on('webglcontextlost', () => (this.styled = false));
@@ -93,14 +91,13 @@ export class Globe {
     if (this.styled) this.orderLand();
   }
 
-  /** Brings everything on the map to one moment. */
-  update(time: number): void {
+  /** Brings everything on the map to one moment, and to where the ship is then. */
+  update(time: number, ship: { lon: number; lat: number } | null): void {
     const { map, store, layer } = this;
-    this.sailAlong(time);
+    if (ship) this.sailAlong(ship);
     this.weather = weatherAmount(planetZoom(map.getZoom(), map.getCenter().lat), this.journey);
     this.light.weather = this.field.weather = this.flow.weather = this.weather;
     this.light.setTime(sunDirection(time), skyRotation(time));
-    this.route.sailed = this.voyage.sailed(time);
     // The planet shows clouds; the weather map shows the chosen layer.
     if (this.weather < 1) this.light.setClouds(store.pair('clouds', time), store.layers.clouds);
     if (this.weather > 0) {
@@ -119,9 +116,8 @@ export class Globe {
   }
 
   /** Moves the view by as much as the ship has moved. */
-  private sailAlong(time: number): void {
+  private sailAlong({ lon, lat }: { lon: number; lat: number }): void {
     const { map, at } = this;
-    const { lon, lat } = this.voyage.at(time);
     const pixels = at ? Math.hypot(lon - at.lon, lat - at.lat) * ((512 * 2 ** map.getZoom()) / 360) : Infinity;
     // Every move draws the map again. Steps too small to see would only cost battery.
     if (pixels < 0.1) return;

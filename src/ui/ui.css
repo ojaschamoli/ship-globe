@@ -64,8 +64,8 @@ button:active { filter: brightness(1.25); }
 
 /* ---- What slides in with the weather ---- */
 .card, .weather-buttons, .console, .planet-button { transition: opacity 0.25s, transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), visibility 0.3s; }
-#ui:not([data-view='weather']) :is(.card, .weather-buttons, .console, .planet-button) { opacity: 0; visibility: hidden; }
-#ui:not([data-view='weather']) .card { transform: translateY(-24px); }
+#ui:not([data-view='weather']) :is(.weather-buttons, .console, .planet-button), #ui:not([data-view='weather'], .lost) .card { opacity: 0; visibility: hidden; }
+#ui:not([data-view='weather'], .lost) .card { transform: translateY(-24px); }
 #ui:not([data-view='weather']) .weather-buttons { transform: translateX(24px); }
 #ui:not([data-view='weather']) .console { transform: translateY(48px); }
 
@@ -75,8 +75,17 @@ button:active { filter: brightness(1.25); }
 .card header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .card h1 { font-size: 16px; line-height: 22px; white-space: pre; }
 .motion { font-weight: 700; white-space: pre; }
-.position { color: var(--haze); font-size: 14px; white-space: pre; }
+.where { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; color: var(--haze); font-size: 14px; }
+.position { white-space: pre; }
 .position:empty { display: none; }
+.state.warn { color: var(--lamp); }
+.offers { display: flex; gap: 8px; margin-top: 8px; }
+.offers button { flex: 1; min-height: 48px; padding: 0 8px; border-radius: 5px; background: var(--foam); color: var(--deep); font-weight: 700; }
+.offers button + button:not([hidden]) { background: none; box-shadow: inset 0 0 0 1px var(--haze); color: var(--foam); }
+.offers button[hidden] + button { background: var(--foam) !important; color: var(--deep) !important; box-shadow: none !important; }
+.card[data-kind='place'] :is(.where, .offers) { display: none; }
+/* No weather numbers while nobody knows for which place. */
+.lost .card[data-kind='ship'] .cells { display: none; }
 .close { display: none; margin: -10px -12px -8px 0; width: 48px; height: 48px; place-items: center; align-self: center; }
 .card[data-kind='place'] .close { display: grid; }
 .card[data-kind='place'] .motion { display: none; }
@@ -168,7 +177,29 @@ button:active { filter: brightness(1.25); }
 .sheet ul { margin: 0; padding-left: 18px; }
 .sheet .wide { display: block; width: 100%; min-height: 50px; margin-top: 16px; border-radius: 5px; background: var(--foam); color: var(--deep); font-weight: 700; }
 .sheet .quiet { background: none; border: 1px solid var(--haze); color: var(--foam); }
+.sheet .list { display: grid; margin: -6px 0 20px; }
+.sheet .list button { min-height: 50px; text-align: left; border-bottom: 1px solid var(--line); }
 .sheet .result { margin-top: 12px; padding: 12px; border-radius: 5px; background: #132f40; font-size: 14px; white-space: pre-line; user-select: text; }
+
+/* ---- Typing: at the top, because the keyboard comes from below ---- */
+.sheet.typing { inset: calc(var(--edge-top) + 12px) auto auto 50%; max-height: calc(100dvh - var(--edge-top) - 24px); }
+.sheet fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0 9px; margin: 0; padding: 0; border: 0; }
+.sheet legend { padding: 12px 0 5px; color: var(--haze); font-size: 14px; }
+.sheet fieldset > label { color: var(--haze); font-size: 17px; }
+.sheet input:not([type='radio']) { height: 50px; margin-right: 4px; padding: 0 9px; border: 1px solid var(--haze); border-radius: 5px; background: #132f40; color: var(--foam); font: 700 20px 'B612', system-ui, sans-serif; user-select: text; }
+.sheet fieldset input:not([type='radio']) { width: 64px; text-align: right; }
+.sheet fieldset input.minutes { width: 82px; }
+.sheet input:focus { outline: 3px solid var(--lamp); outline-offset: -1px; }
+.pick { display: flex; margin-left: auto; border: 1px solid var(--haze); border-radius: 5px; overflow: hidden; }
+.pick input { position: absolute; opacity: 0; pointer-events: none; }
+.pick b { display: grid; place-items: center; width: 49px; height: 48px; font-size: 18px; color: var(--foam); }
+.pick input:checked + b { background: var(--lamp); color: var(--deep); }
+.pick input:focus-visible + b { outline: 3px solid var(--foam); outline-offset: -5px; }
+.field { display: grid; gap: 5px; margin: 12px 0; color: var(--haze); font-size: 14px; }
+.sheet .field input { width: 100%; margin: 0; }
+.sheet .wrong { min-height: 24px; margin-top: 10px; color: var(--lamp); }
+.pair { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; }
+.sheet .pair .wide { margin-top: 6px; }
 
 /* While the test flies around, hands off. */
 .testing #map, .testing #ui, .testing .tabs { pointer-events: none; }
@@ -182,6 +213,16 @@ button:active { filter: brightness(1.25); }
 .ship-body { position: absolute; left: 14px; top: -10px; width: 24px; height: 72px; }
 .ship-name { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); white-space: nowrap; text-shadow: 0 0 4px #02060a, 0 0 2px #02060a, 0 1px 2px #02060a; opacity: 0; transition: opacity 0.25s; }
 .ship.named .ship-name { opacity: 1; }
+/* Estimated: only the outline of the ship, in the circle where it can be. */
+.ship.unsure .hull { fill: rgb(168 64 47 / 0.35); stroke-dasharray: 5 3; }
+.ship.unsure .deck { display: none; }
+.ship-range { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); border: 2px dashed var(--lamp); border-radius: 50%; background: rgb(255 180 59 / 0.12); pointer-events: none; }
+.ship.doubt .ship-range { display: block; }
+/* Nobody knows where the bow points. */
+.ship-dot { display: none; position: absolute; inset: 15px; border: 3px solid #fff; border-radius: 50%; background: #a8402f; box-shadow: 0 0 0 1px rgb(6 18 27 / 0.6); }
+.ship.no-course .ship-dot { display: block; }
+.ship.no-course .ship-body { display: none; }
+.ship.no-course.unsure .ship-dot { background: rgb(168 64 47 / 0.35); border-style: dashed; }
 .pin { display: grid; justify-items: center; pointer-events: none; }
 .pin-flag { padding: 4px 9px; background: var(--foam); color: var(--deep); border-radius: 4px; font-size: 15px; white-space: nowrap; }
 .pin-stem { width: 2px; height: 18px; background: var(--foam); box-shadow: 0 0 0 1px rgb(6 18 27 / 0.5); }
@@ -190,7 +231,7 @@ button:active { filter: brightness(1.25); }
 @container (min-width: 700px) and (min-height: 600px) {
   .card { max-width: 400px; padding: 14px 16px; }
   .card h1 { font-size: 18px; line-height: 24px; }
-  .position { font-size: 16px; }
+  .where { font-size: 16px; }
   .card[data-kind='ship'] .cell:nth-child(n + 4) { display: block; }
   .cells { gap: 12px 10px; margin-top: 10px; padding-top: 10px; }
   .cell dt, .cell .more { font-size: 13px; line-height: 17px; }

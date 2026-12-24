@@ -2,10 +2,9 @@ import type { Clock } from './clock';
 import type { Globe } from './globe';
 import { zoomFor } from './map/journey';
 import { LEVELS, summary, type Quality } from './quality';
-import type { Voyage } from './ship/voyage';
 
-/** Flies through every kind of view for about 12 seconds and measures how smoothly it goes. */
-export async function testSmoothness(globe: Globe, clock: Clock, voyage: Voyage, quality: Quality): Promise<string> {
+/** Flies around a place through every kind of view for about 12 seconds and measures how smoothly it goes. */
+export async function testSmoothness(globe: Globe, clock: Clock, { lon, lat }: { lon: number; lat: number }, quality: Quality): Promise<string> {
   const { map, journey } = globe;
   const times: number[] = [];
   let running = true;
@@ -22,7 +21,6 @@ export async function testSmoothness(globe: Globe, clock: Clock, voyage: Voyage,
     go();
     await arrived;
   };
-  const { lon, lat } = voyage.at(clock.time);
   const linear = (t: number): number => t;
 
   globe.following = true;

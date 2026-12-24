@@ -20,7 +20,7 @@ class ShellTest {
         val asked = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions!!
             .filterNot { it.startsWith(app.packageName) }
             .map { it.removePrefix("android.permission.") }
-        assertEquals(listOf("INTERNET"), asked.sorted())
+        assertEquals(listOf("ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "INTERNET"), asked.sorted())
     }
 
     @Test

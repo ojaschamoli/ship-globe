@@ -5,6 +5,7 @@ import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join, normalize } from 'node:path';
+import { pretendDevice } from './device.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = new URL('../../dist/', import.meta.url).pathname;
@@ -94,14 +95,17 @@ const checkLayout = (page) =>
   page.evaluate(() => {
     const found = [];
     const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const panels = ['.card', '.menu-button', '.weather-buttons', '.planet-button', '.ship-button', '.console', '.tabs', '.hint', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => seen(e));
+    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.weather-buttons', '.planet-button', '.ship-button', '.console', '.tabs', '.hint', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
     const boxes = panels.map(([name, e]) => [name, e.getBoundingClientRect()]);
+    const sheet = document.querySelector('.sheet:not([hidden])');
     for (const [name, b] of boxes) {
+      if (sheet && !name.startsWith('.sheet')) continue;
       if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) found.push(`${name} is cut off`);
-      for (const [other, c] of boxes) if (name < other && b.left < c.right - 0.5 && c.left < b.right - 0.5 && b.top < c.bottom - 0.5 && c.top < b.bottom - 0.5) found.push(`${name} covers ${other}`);
+      if (!sheet) for (const [other, c] of boxes) if (name < other && b.left < c.right - 0.5 && c.left < b.right - 0.5 && b.top < c.bottom - 0.5 && c.top < b.bottom - 0.5) found.push(`${name} covers ${other}`);
     }
-    for (const e of document.querySelectorAll('#ui button, .tabs button, .scale')) {
+    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet input:not([type=radio]), .pick label' : '#ui button, .tabs button, .scale')) {
       if (!seen(e)) continue;
+      if (sheet) e.scrollIntoView({ block: 'nearest' });
       const b = e.getBoundingClientRect();
       // Feel for the edges, as a thumb would: some targets are larger than they look.
       const reach = (dx, dy) => {
@@ -115,7 +119,7 @@ const checkLayout = (page) =>
     // Every word must lie inside its own button or panel.
     const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = words.nextNode(); node; node = words.nextNode()) {
-      const home = node.parentElement.closest('button, .card, .console, .hint');
+      const home = node.parentElement.closest('button, .card, .console, .hint, .pick label');
       if (!home || !node.textContent.trim() || !seen(node.parentElement) || node.parentElement.closest('.days, #map')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
@@ -139,8 +143,8 @@ const brightness = async () => {
 
 const shipOnScreen = (page) =>
   page.evaluate(() => {
-    const { map, voyage, clock } = window.shipGlobe;
-    const s = voyage.at(clock.time);
+    const { map, watch, clock } = window.shipGlobe;
+    const s = watch.at(clock.time);
     const p = map.project([s.lon, s.lat]);
     return { x: p.x + map.getContainer().offsetLeft, y: p.y, lon: s.lon, lat: s.lat };
   });
@@ -430,6 +434,123 @@ const STARTS = {
   },
 };
 
+/** The page inside the app: what the owner sees depends on what the device tells. */
+const APP = {
+  /** The first start, from the ship's name over Android's question to the ship on the map. */
+  async 'first-start'(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = (selector) => page.textContent(selector);
+    await page.evaluate(() => device.tell({ gps: 'denied' }));
+    await page.waitForSelector('#welcome:visible', { timeout: 5000 });
+    problems.push(...(await checkLayout(page)));
+    await shot('welcome');
+    await page.fill('[name=ship]', '  Example Star ');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200);
+    expect(!(await page.isVisible('#welcome')), 'the first sheet stays open');
+    expect(await page.evaluate(() => device.calls.at(-1)[0] === 'Position.allow'), 'the app does not ask for GPS after the name');
+    await page.waitForFunction(() => document.querySelector('.state').textContent === 'This app may not use GPS yet', null, { timeout: 3000 });
+    problems.push(...(await checkLayout(page)));
+    await shot('not-allowed');
+    await page.tap('.offers [data-do=allow]');
+    expect(await page.evaluate(() => device.calls.filter(([name]) => name === 'Position.allow').length === 2), 'the button does not ask for GPS');
+
+    await page.evaluate(() => device.tell({ gps: 'searching', satellites: { seen: 14, used: 3 } }));
+    await page.waitForFunction(() => document.querySelector('.state').textContent === 'Searching for GPS, 3 of 14 satellites', null, { timeout: 3000 });
+    expect((await page.locator('.offers button:visible').allTextContents()).join() === 'Type position', 'offers the wrong buttons while searching');
+    expect((await text('.card h1')) === 'Example Star', 'the card does not show the name');
+    expect((await page.locator('.ship').count()) === 0, 'a ship is on the map before its first position');
+    await shot('searching');
+
+    await page.evaluate(() => device.tell({ gps: 'ok', ship: device.fix() }));
+    await page.waitForTimeout(2200);
+    await opened(page);
+    const [lon, lat] = await page.evaluate(() => window.shipGlobe.map.getCenter().toArray());
+    expect(Math.hypot(lon - 65.2, lat - 18.7) < 1, `the planet does not turn to the ship, but to ${lon.toFixed()}, ${lat.toFixed()}`);
+    expect((await text('.ship-name')) === 'Example Star', 'the ship on the map has no name');
+    expect(!(await page.isVisible('.card')), 'the card stays on the planet although the ship has been found');
+    problems.push(...(await checkLayout(page)));
+    await shot('found');
+    await page.reload();
+    await opened(page);
+    await page.waitForTimeout(300);
+    expect(!(await page.isVisible('#welcome')), 'asks for the name again at the second start');
+  },
+  /** Below deck: hours without GPS, then more than a day. */
+  async estimate(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = (selector) => page.textContent(selector);
+    await page.tap('#welcome .wide');
+    await page.evaluate(() => device.tell({ gps: 'searching', heading: 284, ship: device.fix({}, 130) }));
+    await page.waitForTimeout(2200);
+    const close = (closer) => page.evaluate((closer) => {
+      const { map, journey, watch, clock } = window.shipGlobe;
+      const { lon, lat } = watch.at(clock.time);
+      map.jumpTo({ center: [lon, lat], zoom: journey.fit + Math.log2(Math.cos((lat * Math.PI) / 180)) + closer });
+    }, closer);
+    await close(8.4);
+    await opened(page);
+    await page.waitForTimeout(800);
+    expect((await text('.state')) === 'Estimated, no GPS for 2 h 10 min', `the card says "${await text('.state')}"`);
+    expect((await text('.motion')).startsWith('12.6 kn'), 'the card does not show the last speed');
+    const { classes, wide } = await page.evaluate(() => ({ classes: document.querySelector('.ship').className, wide: document.querySelector('.ship-range').offsetWidth }));
+    expect(/unsure/.test(classes) && /doubt/.test(classes), 'an estimated ship looks like a sure one');
+    const perMile = await page.evaluate(() => (512 * 2 ** window.shipGlobe.map.getZoom()) / 21600 / Math.cos((window.shipGlobe.watch.at(Date.now()).lat * Math.PI) / 180));
+    expect(Math.abs(wide / 2 / perMile - 4.4) < 0.2, `the circle is ${(wide / 2 / perMile).toFixed(1)} miles wide instead of 4.4`);
+    problems.push(...(await checkLayout(page)));
+    await shot('estimated');
+    await close(4);
+    await page.waitForTimeout(1200);
+    await shot('way-ahead');
+    // Forward in time the ship sails along the line, for a day.
+    await page.evaluate(() => window.shipGlobe.clock.seek(Date.now() + 60 * 3_600_000));
+    await page.waitForFunction(() => document.querySelector('.state').textContent === 'The estimate ends after 24 hours', null, { timeout: 5000 });
+    await page.evaluate(() => (window.shipGlobe.clock.goLive(), device.tell({ ship: device.fix({}, 26 * 60) })));
+    await page.waitForFunction(() => document.querySelector('.state').textContent === 'Estimate stopped, no GPS for 26 h', null, { timeout: 5000 });
+    problems.push(...(await checkLayout(page)));
+    await page.waitForTimeout(500);
+    await shot('stopped');
+  },
+  /** The owner reads the position from a display on the ship and types it. */
+  async typed(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    await page.evaluate(() => device.tell({ gps: 'searching' }));
+    await page.tap('#welcome .wide');
+    await page.tap('.offers [data-do=type]');
+    await page.waitForSelector('#position:visible');
+    problems.push(...(await checkLayout(page)));
+    await shot('typing');
+    await page.click('#position .wide:not(.quiet)');
+    expect((await page.textContent('.wrong')) === 'Type the degrees of latitude', 'an empty form gives no advice');
+    problems.push(...(await checkLayout(page)));
+    for (const [name, value] of Object.entries({ latDeg: '8', latMin: '42,1', lonDeg: '95', lonMin: '10.4', speed: '13', course: '98' })) await page.fill(`#position [name=${name}]`, value);
+    expect((await page.textContent('.wrong')) === '', 'the advice stays although the owner has typed on');
+    await page.tap('#position .pick:has([value=S]) label:last-child');
+    const rows = await page.evaluate(() => [...document.querySelectorAll('#position fieldset')].map((f) => new Set([...f.querySelectorAll('input:not([type=radio]), .pick')].map((e) => Math.round(e.getBoundingClientRect().top))).size));
+    expect(rows.every((n) => n === 1), `the fields of one value stand in ${rows.join()} rows`);
+    // The keyboard takes the lower half: the map keeps its size, and the form can still be read to its end.
+    const { width, height } = page.viewportSize();
+    const before = await page.evaluate(() => document.getElementById('map').clientHeight);
+    await page.setViewportSize({ width, height: Math.round(height * 0.55) });
+    await page.waitForTimeout(300);
+    expect((await page.evaluate(() => document.getElementById('map').clientHeight)) === before, 'the keyboard squeezes the map');
+    problems.push(...(await checkLayout(page)));
+    await shot('keyboard');
+    await page.locator('#position .wide:not(.quiet)').scrollIntoViewIfNeeded();
+    await page.click('#position .wide:not(.quiet)');
+    await page.setViewportSize({ width, height });
+    const fix = await page.evaluate(() => device.calls.findLast(([name]) => name === 'Position.type')[1]);
+    expect(Math.abs(fix.lat + 8.7017) < 0.001 && Math.abs(fix.lon - 95.1733) < 0.001 && fix.speedKn === 13 && fix.course === 98 && fix.source === 'typed', `the device hears ${JSON.stringify(fix)}`);
+    await page.waitForTimeout(2500);
+    await opened(page);
+    expect(/^Typed \d\d:\d\d$/.test(await page.textContent('.state')), 'the card does not say that the position was typed');
+    expect((await page.textContent('.position')).startsWith("08°42.1'S  095°10.4'E"), `the ship is at ${await page.textContent('.position')}`);
+    expect(await page.evaluate(() => document.getElementById('screen').style.height === ''), 'the page keeps the size it had with the keyboard');
+    problems.push(...(await checkLayout(page)));
+    await shot('typed');
+  },
+};
+
 /** Which steps run on which screen, the longest first. Together they cover every step and every screen. */
 const PLAN = {
   phone: ['planet', 'rest', 'controls', 'smoothness'],
@@ -438,15 +559,21 @@ const PLAN = {
   tablet: ['planet', 'controls'],
   tall: ['planet', 'back', 'edges', 'dateline', 'turn', 'lost'],
   start: Object.keys(STARTS),
+  app: Object.keys(APP),
 };
 
 async function run(only) {
   const { server, url } = await serve();
   const failed = [];
-  const queue = Object.keys(PLAN).filter((name) => !only.length || only.some((o) => o.split(':')[0] === name));
-  const stepsOf = (name) => PLAN[name].filter((step) => only.includes(`${name}:${step}`) || only.includes(name) || !only.length);
+  // The steps of a screen share one page, in this order. Those of 'start' and 'app' each open their own.
+  const queue = Object.entries(PLAN).flatMap(([name, all]) => {
+    const steps = all.filter((step) => only.includes(`${name}:${step}`) || only.includes(name) || !only.length);
+    if (name in SCREENS) return steps.length ? [{ name, steps }] : [];
+    return steps.map((step) => ({ name, steps: [step] }));
+  });
   const worker = async () => {
-    for (let name = queue.shift(); name; name = queue.shift()) {
+    for (let job = queue.shift(); job; job = queue.shift()) {
+      const { name, steps } = job;
       const problems = [];
       const times = [];
       let last = Date.now();
@@ -455,16 +582,20 @@ async function run(only) {
       try {
         const picture = (page) => (what) => page.screenshot({ path: `${OUT}${name}-${what}.png` });
         if (name === 'start') {
-          for (const step of stepsOf(name)) {
-            const page = await blank(browser, url, SCREENS.phone, problems);
-            await STARTS[step](page, url, picture(page), problems).catch((error) => problems.push(`${step}: ${error.message.split('\n')[0]}`));
-            await page.context().close();
-            lap(step);
-          }
+          const page = await blank(browser, url, SCREENS.phone, problems);
+          await STARTS[steps[0]](page, url, picture(page), problems);
+          lap(steps[0]);
+        } else if (name === 'app') {
+          const page = await blank(browser, url, SCREENS.phone, problems);
+          await page.addInitScript(pretendDevice);
+          await page.goto(url);
+          await opened(page);
+          await APP[steps[0]](page, url, picture(page), problems);
+          lap(steps[0]);
         } else {
           const page = await open(browser, url, SCREENS[name], problems);
           lap('open');
-          for (const step of stepsOf(name)) {
+          for (const step of steps) {
             await STEPS[step](page, picture(page), problems);
             lap(step);
           }
@@ -473,7 +604,7 @@ async function run(only) {
         problems.push(`stopped: ${error.message.split('\n')[0]}`);
       }
       await browser.close();
-      console.log(`${name}: ${problems.length ? problems.join('\n  ') : 'fine'}   (${times.join(', ')})`);
+      console.log(`${name in SCREENS ? name : `${name}:${steps[0]}`}: ${problems.length ? problems.join('\n  ') : 'fine'}   (${times.join(', ')})`);
       failed.push(...problems);
     }
   };
