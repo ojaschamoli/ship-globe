@@ -78,10 +78,13 @@ export class FieldLayer implements CustomLayerInterface {
   readonly type = 'custom' as const;
   /** 0 shows the planet, 1 the weather map. */
   weather = 0;
+  /** True while these are not yet the colours of the shown time: they fade, so nobody reads them as such. */
+  stale = false;
 
   private look: ColorLayerId = 'wind';
   private lookChanged = true;
   private appear = 0;
+  private sure = 1;
   private last = 0;
   private field?: Shown;
   private pressure?: Shown;
@@ -128,8 +131,10 @@ export class FieldLayer implements CustomLayerInterface {
     if (this.field) {
       const now = performance.now();
       this.appear = Math.min(1, this.appear + Math.min(100, now - this.last) / 280);
+      // Slowly down, so a short wait does not flicker, and quickly back.
+      this.sure = this.stale ? Math.max(0.35, this.sure - Math.min(100, now - this.last) / 1500) : Math.min(1, this.sure + Math.min(100, now - this.last) / 300);
       this.last = now;
-      const program = this.colors!.use(args).num('u_opacity', 0.88 * this.weather * this.appear).texture('u_ramp', 2, this.ramp);
+      const program = this.colors!.use(args).num('u_opacity', 0.88 * this.weather * this.appear * this.sure).texture('u_ramp', 2, this.ramp);
       this.draw(gl, program, this.field, copies, used, (f) => this.colorTexture(gl, f));
     }
     if (this.pressure) {

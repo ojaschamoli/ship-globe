@@ -1,0 +1,220 @@
+/* B612 was drawn for cockpit displays: it stays readable at a glance, in sun and in motion. */
+@font-face { font-family: 'B612'; font-weight: 400; font-display: swap; src: url('@fontsource/b612/files/b612-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'B612'; font-weight: 700; font-display: swap; src: url('@fontsource/b612/files/b612-latin-700-normal.woff2') format('woff2'); }
+
+:root {
+  --deep: #0c2230;
+  --glass: rgb(12 34 48 / 0.9);
+  --line: #2b4a5c;
+  --foam: #f1f6f7;
+  --haze: #a7bfcb;
+  --lamp: #ffb43b;
+  --alarm: #ff7a63;
+  --tabs-high: 58px;
+  --tabs-wide: 0px;
+  --gap: 8px;
+  color-scheme: dark;
+}
+
+/* Sideways on a phone there is little height: the pages move to the left edge. */
+@media (max-height: 520px) {
+  :root { --tabs-high: 0px; --tabs-wide: 68px; }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #02040a; color: var(--foam); font: 400 15px/1.35 'B612', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+h1, h2, p, dl, dd { margin: 0; }
+[hidden] { display: none !important; }
+svg { display: block; }
+
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; user-select: none; }
+:focus-visible { outline: 3px solid var(--lamp); outline-offset: 2px; }
+button:active { filter: brightness(1.25); }
+
+#map, #ui { position: fixed; inset: 0 0 calc(var(--tabs-high) + env(safe-area-inset-bottom, 0px)) var(--tabs-wide); }
+#map canvas:focus-visible { outline-offset: -3px; }
+
+#ui {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+  gap: var(--gap);
+  padding-top: calc(var(--gap) + env(safe-area-inset-top, 0px));
+  pointer-events: none;
+}
+#ui button, #ui .card, #ui .console { pointer-events: auto; }
+#ui, .tabs { user-select: none; -webkit-user-select: none; }
+
+/* ---- What slides in with the weather ---- */
+.card, .weather-buttons, .console, .planet-button { transition: opacity 0.25s, transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), visibility 0.3s; }
+#ui:not([data-view='weather']) :is(.card, .weather-buttons, .console, .planet-button) { opacity: 0; visibility: hidden; }
+#ui:not([data-view='weather']) .card { transform: translateY(-24px); }
+#ui:not([data-view='weather']) .weather-buttons { transform: translateX(24px); }
+#ui:not([data-view='weather']) .console { transform: translateY(48px); }
+
+/* ---- Card with the ship, or with the place the owner tapped ---- */
+.top { grid-area: 1 / 1 / 3 / 2; padding-left: var(--gap); min-width: 0; }
+.card { max-width: 348px; padding: 10px 12px; background: var(--glass); border-radius: 5px; }
+.card header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.card h1 { font-size: 16px; line-height: 22px; white-space: pre; }
+.motion { font-weight: 700; white-space: pre; }
+.position { color: var(--haze); font-size: 14px; white-space: pre; }
+.position:empty { display: none; }
+.close { display: none; margin: -10px -12px -8px 0; width: 48px; height: 48px; place-items: center; align-self: center; }
+.card[data-kind='place'] .close { display: grid; }
+.card[data-kind='place'] .motion { display: none; }
+
+.cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.cell dt { color: var(--haze); font-size: 12px; line-height: 15px; }
+.cell dd { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; column-gap: 4px; }
+.cell b { font-size: 20px; line-height: 25px; }
+.cell .unit { font-size: 13px; }
+.cell .more { grid-column: 1 / -1; font-size: 12px; line-height: 15px; white-space: nowrap; min-height: 15px; }
+.arrow { align-self: center; color: var(--lamp); }
+.arrow svg { width: 14px; height: 14px; }
+.card[data-kind='ship'] .cell:nth-child(n + 4) { display: none; }
+
+/* On the planet: which moment is shown, when it is not now. */
+.moment { display: none; min-height: 48px; padding: 6px 14px; background: var(--glass); border-radius: 5px; text-align: left; line-height: 1.3; }
+.moment span { display: block; color: var(--lamp); font-size: 13px; }
+#ui[data-view='planet']:not(.live) .moment { display: block; position: absolute; top: calc(var(--gap) + env(safe-area-inset-top, 0px)); }
+
+/* ---- Buttons on the right ---- */
+.side { grid-area: 1 / 2 / 3 / 3; display: flex; flex-direction: column; align-items: flex-end; gap: var(--gap); padding-right: var(--gap); min-height: 0; }
+.square { display: grid; place-items: center; width: 50px; height: 50px; background: var(--glass); border-radius: 5px; }
+.square + .square { margin-top: var(--gap); }
+.go { margin-top: auto; }
+/* Lit while the map sails along with the ship. */
+.ship-button[aria-pressed='true'] { color: var(--lamp); }
+
+.weather-buttons { display: grid; gap: 6px; }
+.layers { display: grid; border-radius: 5px; overflow: hidden; background: var(--glass); }
+.layers button { display: grid; justify-items: center; align-content: center; width: 62px; height: 49px; font-size: 12px; line-height: 14px; }
+.layers button + button { border-top: 1px solid var(--line); }
+.layers svg { width: 23px; height: 23px; }
+.layers button[aria-pressed='true'] { background: var(--lamp); color: var(--deep); font-weight: 700; }
+.layers button:focus-visible { outline-offset: -3px; }
+/* Pressure is a switch, not a choice: a lit edge instead of a lit button. */
+.switch button[aria-pressed='true'] { background: none; color: var(--foam); font-weight: 400; box-shadow: inset 5px 0 0 var(--lamp); }
+
+/* ---- Hint on the planet ---- */
+.hint { grid-area: 3 / 1 / 4 / 3; place-self: end center; margin-bottom: 16px; padding: 9px 16px; background: var(--glass); border-radius: 5px; }
+.seen-weather .hint, #ui[data-view='weather'] .hint { display: none; }
+
+/* ---- Colour key, Play and the time slider ---- */
+.console { grid-area: 3 / 1 / 4 / 3; background: var(--glass); padding: 7px 12px 2px; }
+.key-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; line-height: 17px; }
+.key-head b { white-space: nowrap; }
+.status { color: var(--haze); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status.warn { color: var(--lamp); }
+.key { position: relative; height: 19px; margin-top: 4px; border-radius: 3px; background-color: #101d26; }
+.key span { position: absolute; font-size: 12px; line-height: 19px; font-weight: 700; transform: translateX(-50%); text-shadow: 0 0 3px rgb(6 18 27 / 0.9); }
+.key span:first-child { transform: translateX(5px); }
+.key span:last-child { transform: translateX(-60%); }
+.key .on-light { color: var(--deep); text-shadow: none; }
+
+.time { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 14px; align-items: center; }
+.play { grid-row: 1 / 3; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--foam); color: var(--deep); }
+.play.playing { background: var(--lamp); }
+.play span { display: none; }
+.reading { display: flex; align-items: center; gap: 6px; height: 38px; padding-top: 6px; }
+.reading b { font-size: 17px; white-space: nowrap; }
+.reading span { color: var(--haze); font-size: 13px; }
+.now { position: relative; margin-left: auto; padding: 0 12px; height: 28px; line-height: 26px; border: 1px solid var(--haze); border-radius: 14px; font-size: 14px; }
+.now::after { content: ''; position: absolute; inset: -20px -10px -2px; }
+.now[aria-pressed='true'] { border-color: var(--lamp); background: var(--lamp); color: var(--deep); font-weight: 700; }
+
+.scale { position: relative; height: 48px; touch-action: none; cursor: ew-resize; }
+.hours { position: absolute; inset: 3px 0 auto; height: 5px; background: repeating-linear-gradient(to right, var(--haze) 0 1px, transparent 1px var(--step)); }
+.daylight { position: absolute; inset: 8px 0 auto; height: 12px; border: 1px solid var(--foam); background: var(--deep); }
+.daylight i { position: absolute; inset-block: 0; background: var(--foam); }
+.days span { position: absolute; top: 3px; height: 40px; padding: 19px 0 0 5px; border-left: 1px solid var(--foam); color: var(--haze); font-size: 12px; line-height: 15px; white-space: nowrap; overflow: hidden; pointer-events: none; }
+.days em { font-style: normal; }
+.now-mark { position: absolute; top: 0; margin-left: -5px; border: 5px solid transparent; border-top: 7px solid var(--lamp); border-bottom: 0; }
+.thumb { position: absolute; top: 2px; width: 14px; height: 24px; margin-left: -7px; border-radius: 4px; background: var(--lamp); border: 2px solid var(--deep); box-shadow: inset 0 0 0 100px var(--lamp), 0 0 0 1px var(--foam); pointer-events: none; }
+.thumb::after { content: ''; position: absolute; inset: 3px 4px; background: var(--deep); }
+@media (max-width: 559px) { .days em { display: none; } }
+
+/* ---- Pages ---- */
+.tabs { position: fixed; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: calc(var(--tabs-high) + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--deep); border-top: 1px solid var(--line); z-index: 4; }
+.tabs button { display: grid; justify-items: center; align-content: center; gap: 2px; color: var(--haze); font-size: 13px; line-height: 15px; }
+.tabs button[aria-current] { color: var(--lamp); font-weight: 700; box-shadow: inset 0 3px 0 var(--lamp); }
+.tabs button:focus-visible { outline-offset: -4px; }
+
+/* ---- Menu and coming pages ---- */
+.veil { position: fixed; inset: 0; background: rgb(2 6 10 / 0.45); z-index: 2; }
+.sheet { position: fixed; z-index: 3; inset: auto auto calc(var(--tabs-high) + 12px + env(safe-area-inset-bottom, 0px)) 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - var(--tabs-high) - 24px); overflow: auto; padding: 18px; background: var(--deep); border: 1px solid var(--line); border-radius: 6px; line-height: 1.5; }
+.sheet h2 { font-size: 18px; line-height: 1.3; margin-bottom: 6px; }
+.sheet h2:not(:first-child) { margin-top: 20px; }
+.sheet p + p { margin-top: 8px; }
+.sheet p, .sheet li { color: #cfdde4; }
+.sheet ul { margin: 0; padding-left: 18px; }
+.sheet .wide { display: block; width: 100%; min-height: 50px; margin-top: 16px; border-radius: 5px; background: var(--foam); color: var(--deep); font-weight: 700; }
+.sheet .result { margin-top: 12px; padding: 12px; border-radius: 5px; background: #132f40; font-size: 14px; white-space: pre-line; user-select: text; }
+
+/* ---- Marks on the map ---- */
+.ship, .pin { font: 700 14px/1.35 'B612', system-ui, sans-serif; }
+.ship { position: relative; width: 52px; height: 52px; border-radius: 50%; }
+.ship-glow { position: absolute; inset: -8px; border-radius: 50%; background: radial-gradient(circle, rgb(255 196 92 / 0.85) 0, rgb(255 180 59 / 0.35) 28%, transparent 66%); }
+.ship-body { position: absolute; left: 14px; top: -10px; width: 24px; height: 72px; }
+.ship-name { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); white-space: nowrap; text-shadow: 0 0 4px #02060a, 0 0 2px #02060a, 0 1px 2px #02060a; opacity: 0; transition: opacity 0.25s; }
+.ship.named .ship-name { opacity: 1; }
+.pin { display: grid; justify-items: center; pointer-events: none; }
+.pin-flag { padding: 4px 9px; background: var(--foam); color: var(--deep); border-radius: 4px; font-size: 15px; white-space: nowrap; }
+.pin-stem { width: 2px; height: 18px; background: var(--foam); box-shadow: 0 0 0 1px rgb(6 18 27 / 0.5); }
+
+/* ---- A tablet: panels spread out, with more in them ---- */
+@media (min-width: 700px) and (min-height: 600px) {
+  :root { --gap: 12px; --tabs-high: 62px; }
+  .card { max-width: 400px; padding: 14px 16px; }
+  .card h1 { font-size: 18px; line-height: 24px; }
+  .position { font-size: 16px; }
+  .card[data-kind='ship'] .cell:nth-child(n + 4) { display: block; }
+  .cells { gap: 12px 10px; margin-top: 10px; padding-top: 10px; }
+  .cell dt, .cell .more { font-size: 13px; line-height: 17px; }
+  .cell b { font-size: 24px; line-height: 30px; }
+  .cell .unit { font-size: 15px; }
+  .layers button { grid-template-columns: 26px 1fr; justify-items: start; align-items: center; column-gap: 10px; width: 136px; height: 50px; padding: 0 12px; font-size: 15px; }
+  .square { width: 54px; height: 54px; }
+  .console { padding: 10px 20px 4px; }
+  .key-head { font-size: 15px; line-height: 20px; }
+  .key { height: 22px; }
+  .key span { font-size: 14px; line-height: 22px; }
+  .time { grid-template-columns: 60px minmax(0, 1fr); column-gap: 20px; }
+  .play { width: 60px; height: 60px; }
+  .reading { height: 44px; gap: 8px; }
+  .reading b { font-size: 20px; }
+  .reading span, .now { font-size: 15px; }
+  .days span { font-size: 14px; }
+  .daylight { height: 14px; }
+  .days span { padding-top: 22px; height: 42px; }
+  .thumb { height: 26px; }
+  .tabs button { grid-auto-flow: column; align-items: center; gap: 10px; font-size: 16px; justify-content: center; }
+}
+
+/* ---- A phone held sideways ---- */
+@media (max-height: 520px) {
+  .tabs { inset: 0 auto 0 0; width: var(--tabs-wide); height: auto; grid-auto-flow: row; grid-auto-rows: 1fr; border-top: 0; border-right: 1px solid var(--line); }
+  .tabs button[aria-current] { box-shadow: inset 3px 0 0 var(--lamp); }
+  /* Two columns: weather on the left, menu and the two views on the right. */
+  .side { display: grid; grid-template: auto 1fr / auto auto; gap: 6px var(--gap); }
+  .weather-buttons { grid-area: 1 / 1 / 3 / 2; align-self: start; }
+  .menu-button { grid-area: 1 / 2; }
+  .go { grid-area: 2 / 2; margin-top: 0; }
+  .square { width: 48px; height: 48px; }
+  .square + .square { margin-top: 6px; }
+  .layers { grid-template-columns: 1fr 1fr; }
+  .layers button { width: auto; min-width: 62px; height: 48px; }
+  .layers button:nth-child(2) { border-top: 0; }
+  .layers button:nth-child(even) { border-left: 1px solid var(--line); }
+  .switch { grid-template-columns: 1fr; }
+  .switch button { grid-template-columns: auto auto; column-gap: 8px; align-items: center; justify-content: center; }
+  .console { padding-top: 5px; }
+  .key-head { position: absolute; right: 90px; margin-top: 30px; }
+  .key { margin-top: 0; height: 16px; }
+  .key span { line-height: 16px; }
+  .sheet { bottom: 12px; max-height: calc(100dvh - 24px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01s !important; animation-duration: 0.01s !important; }
+}

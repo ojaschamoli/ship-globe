@@ -70,6 +70,11 @@ export class Voyage {
     return { lon, lat, course: bearing(behind, ahead), speedKn: moving ? this.speedKn : 0, done: sailed / this.distanceNm };
   }
 
+  /** Every point of the way with its sea miles from the start: longitude, latitude, miles. */
+  get path(): [number, number, number][] {
+    return this.line.map(([lon, lat], i) => [lon, lat, this.miles[i]]);
+  }
+
   /** The way already done, ending at the ship. */
   track(ms: number): [number, number][] {
     const sailed = this.sailed(ms);
@@ -82,7 +87,8 @@ export class Voyage {
     return [this.place(sailed), ...this.line.filter((_, i) => this.miles[i] > sailed)];
   }
 
-  private sailed(ms: number): number {
+  /** Sea miles done by a time. */
+  sailed(ms: number): number {
     return Math.min(this.distanceNm, Math.max(0, ((ms - this.departed) / HOUR) * this.speedKn));
   }
 

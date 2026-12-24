@@ -1,0 +1,76 @@
+import { Marker, type Map as GlobeMap } from 'maplibre-gl';
+import type { ShipState } from '../ship/voyage';
+
+/** A tanker seen from above, bow up. Our own drawing. */
+const HULL = `
+<svg viewBox="0 0 24 72" width="24" height="72" aria-hidden="true">
+  <path d="M12 1.5C16.4 6.5 20.2 12.6 20.2 21V63.5Q20.2 69.8 15.6 70.5H8.4Q3.8 69.8 3.8 63.5V21C3.8 12.6 7.6 6.5 12 1.5Z" fill="#a8402f" stroke="#fff" stroke-width="2.2"/>
+  <path d="M12 7C14.6 10.2 16.6 13.6 17.3 17.4H6.7C7.4 13.6 9.4 10.2 12 7Z" fill="#c75d47"/>
+  <path d="M12 19V52M6.4 34.5H17.6M6.4 37.5H17.6" stroke="#f0d9cf" stroke-width="1.5" fill="none"/>
+  <path d="M8 23.5V31M16 23.5V31M8 41V49M16 41V49" stroke="#7d2c20" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+  <path d="M5.4 53.5H18.6V56.6H16.8V64.5H7.2V56.6H5.4Z" fill="#fff"/>
+  <path d="M6.6 55H17.4" stroke="#0c2230" stroke-width="1.3"/>
+  <rect x="9.6" y="60" width="4.8" height="6.4" rx="1.2" fill="#ffb43b" stroke="#0c2230" stroke-width=".9"/>
+</svg>`;
+
+export class ShipMarker {
+  private readonly marker: Marker;
+  private readonly body: HTMLElement;
+
+  constructor(
+    private readonly map: GlobeMap,
+    name: string,
+    onTap: () => void,
+  ) {
+    const element = document.createElement('button');
+    element.className = 'ship';
+    element.setAttribute('aria-label', `${name}: go closer`);
+    element.innerHTML = `<span class="ship-glow"></span><span class="ship-body">${HULL}</span><span class="ship-name">${name}</span>`;
+    element.addEventListener('click', (event) => {
+      event.stopPropagation();
+      onTap();
+    });
+    this.body = element.querySelector<HTMLElement>('.ship-body')!;
+    this.marker = new Marker({ element, opacityWhenCovered: '0' }).setLngLat([0, 0]).addTo(map);
+  }
+
+  /** @param weather 0 on the planet, 1 on the weather map */
+  update({ lon, lat, course }: ShipState, weather: number): void {
+    const at = this.marker.setLngLat([lon, lat]).getElement();
+    // Turn the bow to where the next miles lie on the screen, also near the edge of the planet.
+    const here = this.map.project([lon, lat]);
+    const rad = (course * Math.PI) / 180;
+    const next = this.map.project([lon + (Math.sin(rad) * 0.2) / Math.cos((lat * Math.PI) / 180), lat + Math.cos(rad) * 0.2]);
+    const turn = Math.atan2(next.x - here.x, here.y - next.y);
+    this.body.style.transform = `rotate(${turn.toFixed(3)}rad) scale(${(0.5 + 0.3 * weather).toFixed(3)})`;
+    at.classList.toggle('named', weather < 0.5);
+    at.style.pointerEvents = at.style.opacity === '0' ? 'none' : '';
+  }
+}
+
+/** The place the owner tapped, with the value of the chosen layer on a flag. */
+export class PinMarker {
+  private readonly marker: Marker;
+  private readonly flag: HTMLElement;
+  private shown = false;
+
+  constructor(private readonly map: GlobeMap) {
+    const element = document.createElement('div');
+    element.className = 'pin';
+    element.innerHTML = '<b class="pin-flag"></b><span class="pin-stem"></span>';
+    this.flag = element.querySelector<HTMLElement>('.pin-flag')!;
+    this.marker = new Marker({ element, anchor: 'bottom', opacityWhenCovered: '0' }).setLngLat([0, 0]);
+  }
+
+  put(place: [number, number] | null): void {
+    if (place) this.marker.setLngLat(place);
+    if (!!place === this.shown) return;
+    this.shown = !!place;
+    if (place) this.marker.addTo(this.map);
+    else this.marker.remove();
+  }
+
+  set text(text: string) {
+    if (this.flag.textContent !== text) this.flag.textContent = text;
+  }
+}

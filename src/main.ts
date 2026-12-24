@@ -1,99 +1,165 @@
-import { Map as GlobeMap, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import 'maplibre-gl/dist/maplibre-gl.css';
-import { skyRotation, sunDirection } from './astro/sun';
+import { sunDirection } from './astro/sun';
+import { Clock } from './clock';
 import { loadPictures, loadVoyage, servePacks } from './data/assets';
-import { FieldLayer } from './map/field-layer';
-import { FlowLayer } from './map/flow-layer';
-import { journeyFor, planetZoom, weatherAmount, zoomFor } from './map/journey';
-import { LightLayer } from './map/light-layer';
-import { buildStyle } from './map/style';
+import { Globe } from './globe';
+import { PinMarker, ShipMarker } from './map/markers';
+import { zoomFor } from './map/journey';
 import { Voyage } from './ship/voyage';
+import { aboutText } from './ui/about';
+import { Ui, type Place } from './ui/panels';
+import { readings } from './ui/readings';
+import { statusLine } from './ui/status';
+import { daylight } from './ui/timeline';
+import { conditionsAt } from './weather/conditions';
 import { LAYERS, type ColorLayerId } from './weather/layers';
-import { highsAndLows } from './weather/pressure';
-import { WeatherStore, type Frame } from './weather/store';
+import { WeatherStore } from './weather/store';
 
-setWorkerUrl(workerUrl);
-servePacks();
+const SHIP = 'Sample ship';
+const RAD = Math.PI / 180;
+/** Which value of the card belongs on the flag of the pin. */
+const ON_FLAG: Record<ColorLayerId, number> = { wind: 0, waves: 1, swell: 2, currents: 3, rain: 4, clouds: 4 };
 
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const box = document.getElementById('map')!;
-let journey = journeyFor(box.clientWidth, box.clientHeight);
+
+servePacks();
 const [voyageData, store] = await Promise.all([loadVoyage(), WeatherStore.open('data/weather/')]);
 const voyage = new Voyage(voyageData);
-let time = store.clampTime(Date.now());
-const ship = voyage.at(time);
+const range = store.range('wind');
+const clock = new Clock(range);
+const start = voyage.at(clock.time);
 
-const map = new GlobeMap({
-  container: box,
-  style: buildStyle(journey),
-  minZoom: -1,
-  maxZoom: 9,
-  attributionControl: false,
-  dragRotate: false,
-  pitchWithRotate: false,
-  touchPitch: false,
-  maxPitch: 0,
-});
-map.touchZoomRotate.disableRotation();
+const globe = new Globe(box, store, voyage, Math.min(devicePixelRatio, 2));
+const { map } = globe;
+void loadPictures().then((pictures) => globe.setPictures(pictures));
 
-const light = new LightLayer();
-const field = new FieldLayer();
-const flow = new FlowLayer(map);
-let layer: ColorLayerId = 'wind';
-let pressure = false;
-// Only now does the map know that it is a planet and not a flat sheet.
-map.once('style.load', () => map.jumpTo({ center: [ship.lon, ship.lat], zoom: zoomFor(journey.fit, ship.lat) }));
-map.on('load', () => {
-  map.addLayer(light, 'land');
-  map.addLayer(field, 'land');
-  map.addLayer(flow, 'city-point');
-});
-void loadPictures().then((p) => light.setPictures(p));
-
-/** Dark land covers the colours and lines of the sea, or gives rain and clouds a ground to stand on. */
-const showLand = (): void => {
-  const { land } = LAYERS[layer];
-  map.setLayoutProperty('land', 'visibility', land === 'none' ? 'none' : 'visible');
-  map.moveLayer('land', land === 'under' ? 'field' : 'border');
-  map.moveLayer('flow', land === 'over' ? 'land' : 'city-point');
+const sunUp = (ms: number): boolean => {
+  const { lon, lat } = voyage.at(ms);
+  const [x, y, z] = sunDirection(ms);
+  // Up from half a degree below the horizon on, as in the tables.
+  return x * Math.sin(lon * RAD) * Math.cos(lat * RAD) + y * Math.sin(lat * RAD) + z * Math.cos(lon * RAD) * Math.cos(lat * RAD) > -0.0145;
 };
 
-let shownWeather = 0;
-let marked: Frame | null = null;
-/** Writes H and L with their pressure at the centres of the highs and lows. */
-const markCentres = (frame: Frame | null): void => {
-  if (frame === marked) return;
-  marked = frame;
-  const centres = frame ? highsAndLows(store.layers.pressure, frame.value) : [];
-  (map.getSource('centres') as GeoJSONSource).setData({
-    type: 'FeatureCollection',
-    features: centres.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { letter: c.high ? 'H' : 'L', hPa: String(Math.round(c.hPa)) } })),
-  });
-};
+let place: Place | null = null;
+const ui = new Ui(document.body, range, daylight(range, sunUp, 20 * 60_000), {
+  layer(id) {
+    globe.setLayer(id);
+    ui.setLayer(id, globe.pressure);
+  },
+  pressure(on) {
+    globe.pressure = on;
+    ui.setLayer(globe.layer, on);
+  },
+  play: () => clock.play(!clock.playing),
+  seek: (ms) => clock.seek(ms),
+  now: () => clock.goLive(),
+  planet: () => {
+    const { lng, lat } = map.getCenter();
+    globe.toPlanet(lng, lat * 0.6);
+  },
+  ship: goToShip,
+  closePlace: () => setPlace(null),
+});
+ui.setLayer(globe.layer, globe.pressure);
+ui.menu.innerHTML = `${aboutText(store.made, voyage.from, voyage.to)}<button class="wide" data-do="closeSheets">Close</button>`;
 
-map.on('render', () => {
-  const weather = weatherAmount(planetZoom(map.getZoom(), map.getCenter().lat), journey);
-  light.weather = field.weather = flow.weather = weather;
-  if (weather !== shownWeather && (Math.abs(weather - shownWeather) > 0.02 || weather === 0 || weather === 1)) {
-    shownWeather = weather;
-    map.setGlobalStateProperty('weather', weather);
+const ship = new ShipMarker(map, SHIP, goToShip);
+const pin = new PinMarker(map);
+
+function goToShip(): void {
+  setPlace(null);
+  globe.following = true;
+  const { lon, lat } = voyage.at(clock.time);
+  globe.toPlace(lon, lat);
+}
+
+function setPlace(next: Place | null): void {
+  place = next;
+  if (next) globe.following = false;
+  pin.put(next && [next.lon, next.lat]);
+}
+
+map.on('click', ({ lngLat }) => {
+  if (globe.weather < 0.5) return;
+  const { lng, lat } = lngLat.wrap();
+  setPlace({ lon: lng, lat });
+});
+
+let last = performance.now();
+let drawnAt = 0;
+let writtenAt = 0;
+let opened = false;
+let fadedAt = 0;
+
+function frame(now: number): void {
+  requestAnimationFrame(frame);
+  const seconds = (now - last) / 1000;
+  last = now;
+  clock.tick(seconds, !globe.waiting(clock.time));
+  const { time } = clock;
+  globe.update(time);
+  if (clock.playing) globe.lookAhead(time + 18 * 3_600_000);
+  ship.update(voyage.at(time), globe.weather);
+
+  const view = globe.weather > 0.5 ? 'weather' : 'planet';
+  ui.setView(view);
+  if (view === 'planet' && place) setPlace(null);
+  ui.setTime(time, clock.live, clock.playing, Date.now());
+  ui.setFollowing(globe.following);
+  // Numbers that change faster than this cannot be read.
+  if (now - writtenAt > 120) {
+    writtenAt = now;
+    writeNumbers(time, view === 'weather');
   }
-  if (light.weather > 0) {
-    const pair = store.pair(layer, time);
-    field.setFrames(layer, pair, store.layers[layer]);
-    flow.setFrames(layer, pair, store.layers[layer]);
-    const lines = pressure ? store.pair('pressure', time) : null;
-    field.setPressure(lines, store.layers.pressure);
-    if (map.getSource('centres')) markCentres(lines && (lines.mix < 0.5 ? lines.a : lines.b));
+  // The planet stands still: draw it once a second to save the battery. The weather moves.
+  const moving = globe.weather > 0 || clock.playing || !opened || now - fadedAt < 1500;
+  if (moving || now - drawnAt > 1000) {
+    drawnAt = now;
+    map.triggerRepaint();
   }
-  light.setTime(sunDirection(time), skyRotation(time));
-  light.setClouds(store.pair('clouds', time), store.layers.clouds);
-});
-map.on('resize', () => (journey = journeyFor(box.clientWidth, box.clientHeight)));
-const loop = (): void => {
-  map.triggerRepaint();
-  requestAnimationFrame(loop);
-};
-loop();
+  if (!opened && globe.ready) open();
+}
 
-Object.assign(window, { shipGlobe: { map, light, store, voyage, journey, setTime: (t: number) => (time = store.clampTime(t)), setLayer: (id: ColorLayerId, isobars = false) => { layer = id; pressure = isobars; showLand(); }, ready: () => light.ready && map.areTilesLoaded() } });
+function writeNumbers(time: number, weather: boolean): void {
+  const layer = store.layers[globe.layer];
+  ui.setStatus(statusLine({ failing: store.failing, loading: globe.waiting(time), now: Date.now(), time, run: Date.parse(layer.run), source: layer.source, layer: LAYERS[globe.layer].label, layerEnd: store.range(globe.layer)[1], forecastEnd: range[1] }));
+  if (!weather) return;
+  const at = place ?? voyage.at(time);
+  const conditions = conditionsAt(store, at.lon, at.lat, time);
+  if (place) {
+    ui.setPlace(place, conditions);
+    const { value, unit, more } = readings(conditions)[ON_FLAG[globe.layer]];
+    pin.text = globe.layer === 'clouds' ? more : `${value} ${unit}`;
+  } else {
+    ui.setShip(SHIP, voyage.at(time), conditions);
+  }
+}
+
+/** One opening move: the planet turns until the ship is in front. */
+function open(): void {
+  opened = true;
+  fadedAt = performance.now();
+  document.getElementById('loading')?.classList.add('done');
+  if (!calm) map.easeTo({ center: [start.lon, start.lat], zoom: zoomFor(globe.journey.fit, start.lat), duration: 2200, easing: (t) => 1 - (1 - t) ** 4 });
+}
+
+map.once('style.load', () => {
+  const from = calm ? { lon: start.lon, lat: start.lat, zoom: 0 } : { lon: start.lon + 65, lat: start.lat * 0.3, zoom: -0.45 };
+  map.jumpTo({ center: [from.lon, from.lat], zoom: zoomFor(globe.journey.fit + from.zoom, from.lat) });
+});
+requestAnimationFrame(frame);
+
+Object.assign(window, {
+  shipGlobe: {
+    map, globe, store, voyage, clock,
+    get journey() {
+      return globe.journey;
+    },
+    setLayer(id: ColorLayerId, isobars = true) {
+      globe.pressure = isobars;
+      globe.setLayer(id);
+      ui.setLayer(id, isobars);
+    },
+    ready: () => opened && globe.ready && !map.isMoving(),
+  },
+});

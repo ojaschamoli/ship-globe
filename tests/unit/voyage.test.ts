@@ -82,3 +82,12 @@ describe('writing a position', () => {
     expect(formatPosition(0, 190)[1]).toBe("170°00.0'W");
   });
 });
+
+test('the path carries its sea miles, for drawing the route', () => {
+  const v = trip([[-10, 0], [-40, 0]]);
+  const { path } = v;
+  expect(path[0]).toEqual([-10, 0, 0]);
+  expect(path[path.length - 1][2]).toBeCloseTo(v.distanceNm);
+  path.slice(1).forEach((p, i) => expect(p[2]).toBeGreaterThan(path[i][2]));
+  expect(v.sailed(LEFT + 10 * HOUR)).toBeCloseTo(125);
+});

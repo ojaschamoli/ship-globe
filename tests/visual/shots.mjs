@@ -77,9 +77,143 @@ export async function moved(page) {
   }, [one.toString('base64'), two.toString('base64')]);
 }
 
+/** Everything that must fit on the screen, keep clear of the rest and be big enough for a wet thumb. */
+const checkLayout = (page) =>
+  page.evaluate(() => {
+    const found = [];
+    const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const panels = ['.card', '.menu-button', '.weather-buttons', '.planet-button', '.ship-button', '.console', '.tabs', '.hint', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => seen(e));
+    const boxes = panels.map(([name, e]) => [name, e.getBoundingClientRect()]);
+    for (const [name, b] of boxes) {
+      if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) found.push(`${name} is cut off`);
+      for (const [other, c] of boxes) if (name < other && b.left < c.right - 0.5 && c.left < b.right - 0.5 && b.top < c.bottom - 0.5 && c.top < b.bottom - 0.5) found.push(`${name} covers ${other}`);
+    }
+    for (const e of document.querySelectorAll('#ui button, .tabs button, .scale')) {
+      if (!seen(e)) continue;
+      const b = e.getBoundingClientRect();
+      // Feel for the edges, as a thumb would: some targets are larger than they look.
+      const reach = (dx, dy) => {
+        let n = 0;
+        while (n < 60 && e.contains(document.elementFromPoint(b.left + b.width / 2 + dx * n, b.top + b.height / 2 + dy * n))) n++;
+        return n;
+      };
+      const [wide, high] = [reach(1, 0) + reach(-1, 0) - 1, reach(0, 1) + reach(0, -1) - 1];
+      if (wide < 47 || high < 47) found.push(`${e.className || e.textContent.trim()} is only ${wide} by ${high}`);
+    }
+    // Every word must lie inside its own button or panel.
+    const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = words.nextNode(); node; node = words.nextNode()) {
+      const home = node.parentElement.closest('button, .card, .console, .hint');
+      if (!home || !node.textContent.trim() || !seen(node.parentElement) || node.parentElement.closest('.days, #map')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const [b, c] = [range.getBoundingClientRect(), home.getBoundingClientRect()];
+      if (b.left < c.left - 1 || b.right > c.right + 1 || b.top < c.top - 1 || b.bottom > c.bottom + 1) found.push(`"${node.textContent.trim()}" sticks out of its panel`);
+    }
+    return found;
+  });
+
+const shipOnScreen = (page) =>
+  page.evaluate(() => {
+    const { map, voyage, clock } = window.shipGlobe;
+    const s = voyage.at(clock.time);
+    const p = map.project([s.lon, s.lat]);
+    return { x: p.x + map.getContainer().offsetLeft, y: p.y, lon: s.lon, lat: s.lat };
+  });
+
+const clock = (page) => page.evaluate(() => ({ time: window.shipGlobe.clock.time, live: window.shipGlobe.clock.live, playing: window.shipGlobe.clock.playing }));
+const HOUR = 3_600_000;
+
 const STEPS = {
-  async planet(page, shot) {
+  async planet(page, shot, problems) {
+    problems.push(...(await checkLayout(page)));
     await shot('planet');
+  },
+  /** Taps the ship, plays, drags the time, drops a pin, and goes back to the whole planet. */
+  async controls(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const { x, y } = await shipOnScreen(page);
+    await page.touchscreen.tap(x, y);
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    problems.push(...(await checkLayout(page)));
+    await shot('ship');
+
+    const before = await clock(page);
+    const at = await shipOnScreen(page);
+    expect(before.live, 'does not start with the present');
+    await page.tap('.play');
+    await page.waitForTimeout(2500);
+    const during = await clock(page);
+    expect(during.playing && during.time > before.time + 3 * HOUR, 'Play does not move the time');
+    const sailed = await shipOnScreen(page);
+    expect(sailed.lon > at.lon, 'the ship does not sail while playing');
+    expect(Math.hypot(sailed.x - at.x, sailed.y - at.y) < 12, 'the map does not sail along with the ship');
+    await page.tap('.play');
+    expect(!(await clock(page)).playing, 'a second tap does not stop playing');
+
+    const scale = await page.locator('.scale').boundingBox();
+    const y2 = scale.y + scale.height / 2;
+    await page.mouse.move(scale.x + scale.width * 0.2, y2);
+    await page.mouse.down();
+    await page.mouse.move(scale.x + scale.width * 0.6, y2, { steps: 4 });
+    await page.mouse.up();
+    const dragged = await clock(page);
+    const range = await page.evaluate(() => window.shipGlobe.store.range('wind'));
+    expect(Math.abs((dragged.time - range[0]) / (range[1] - range[0]) - 0.6) < 0.02, 'dragging does not set the time');
+    await page.waitForFunction(() => !window.shipGlobe.globe.waiting(window.shipGlobe.clock.time), null, { timeout: 20_000 });
+
+    const { width, height } = page.viewportSize();
+    await page.touchscreen.tap(width * 0.4, height * 0.45);
+    await page.waitForFunction(() => /\d/.test(document.querySelector('.pin-flag')?.textContent ?? '') && document.querySelector('.card').dataset.kind === 'place', null, { timeout: 10_000 });
+    problems.push(...(await checkLayout(page)));
+    await shot('place');
+    await page.tap('.close');
+    await page.waitForTimeout(300);
+    expect(!(await page.$('.pin')), 'the pin stays after closing');
+    expect(!(await page.evaluate(() => String(getSelection()))), 'dragging selects text');
+
+    // Pushing the map away by hand ends the sailing along.
+    await page.mouse.move(width * 0.5, height * 0.55);
+    await page.mouse.down();
+    await page.mouse.move(width * 0.3, height * 0.45, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(700);
+    const centre = () => page.evaluate(() => window.shipGlobe.map.getCenter().lng);
+    const [left, right] = [await centre(), await page.mouse.click(scale.x + scale.width * 0.3, y2).then(() => page.waitForTimeout(400)).then(centre)];
+    expect(Math.abs(left - right) < 0.01, 'the map moves although the owner pushed it away from the ship');
+
+    await page.tap('.planet-button');
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 0 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    problems.push(...(await checkLayout(page)));
+    await shot('planet-later');
+    await page.tap('.moment');
+    expect((await clock(page)).live, '"Back to now" does not go back');
+  },
+  /** Turns the device without loading the page again. */
+  async turn(page, shot, problems) {
+    const { width, height } = page.viewportSize();
+    const view = () => page.evaluate(() => ({ weather: window.shipGlobe.globe.weather, ...window.shipGlobe.map.getCenter() }));
+    const before = await view();
+    await page.setViewportSize({ width: height, height: width });
+    await page.waitForTimeout(1500);
+    const after = await view();
+    if (before.weather !== after.weather || Math.abs(before.lat - after.lat) > 0.5 || Math.abs(before.lng - after.lng) > 0.5) problems.push('turning the device changes the view');
+    problems.push(...(await checkLayout(page)));
+    await shot('turned');
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(800);
+  },
+  /** Loses the connection while the owner drags the time, and gets it back. */
+  async offline(page, shot, problems) {
+    await page.context().setOffline(true);
+    const scale = await page.locator('.scale').boundingBox();
+    await page.mouse.click(scale.x + scale.width * 0.93, scale.y + scale.height / 2);
+    await page.waitForFunction(() => document.querySelector('.status').textContent.startsWith('No connection'), null, { timeout: 10_000 });
+    await shot('offline');
+    await page.context().setOffline(false);
+    await page.waitForFunction(() => !document.querySelector('.status').textContent.startsWith('No connection') && !window.shipGlobe.globe.waiting(window.shipGlobe.clock.time), null, { timeout: 15_000 });
+    // The browser writes a line for every refused download. That is expected here.
+    problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
   },
   async weather(page, shot, problems) {
     await look(page, { lon: -40, lat: 45, closer: 2.4, pressure: true });
@@ -101,7 +235,12 @@ const STEPS = {
 };
 
 /** Which steps run on which screen. Together they cover every step and every screen. */
-const PLAN = { phone: ['planet', 'layers'], tall: ['planet', 'dateline'], tablet: ['planet', 'weather'], wide: ['planet', 'weather'] };
+const PLAN = {
+  phone: ['planet', 'controls', 'layers'],
+  tall: ['planet', 'dateline', 'turn'],
+  tablet: ['planet', 'controls'],
+  wide: ['planet', 'weather', 'turn', 'offline'],
+};
 
 async function run(only) {
   const { server, url } = await serve();
