@@ -1,4 +1,4 @@
-import type { ExpressionSpecification, StyleSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, ProjectionSpecification, StyleSpecification } from 'maplibre-gl';
 import regular from '@fontsource/b612/files/b612-latin-400-normal.woff2?url';
 import bold from '@fontsource/b612/files/b612-latin-700-normal.woff2?url';
 import type { Journey } from './journey';
@@ -9,11 +9,16 @@ const absolute = (url: string): string => new URL(url, document.baseURI).href;
 /** Appears together with the weather. The page sets 'weather' from 0 to 1 while zooming. */
 const withWeather = (most: number): ExpressionSpecification => ['*', most, ['global-state', 'weather']];
 
+/** A globe that flattens into a map while zooming in. */
+export const projectionFor = (j: Journey): ProjectionSpecification => ({
+  type: ['interpolate', ['linear'], ['zoom'], j.flatStart, 'vertical-perspective', j.flatEnd, 'mercator'],
+});
+
 /**
  * Photos, coastlines and names. Our own layers go in between: light above 'photo',
  * colours above 'photo', moving lines and the route below the names.
  */
-export function buildStyle(j: Journey): StyleSpecification {
+export function buildStyle(j: Journey, photoSize: number): StyleSpecification {
   const name = (kind: string, size: number, color: string, more: object = {}) => ({
     type: 'symbol' as const,
     source: 'land',
@@ -41,14 +46,14 @@ export function buildStyle(j: Journey): StyleSpecification {
   return {
     version: 8,
     state: { weather: { default: 0 } },
-    projection: { type: ['interpolate', ['linear'], ['zoom'], j.flatStart, 'vertical-perspective', j.flatEnd, 'mercator'] },
+    projection: projectionFor(j),
     'font-faces': {
       'B612 Regular': [{ url: absolute(regular), 'unicode-range': LATIN }],
       'B612 Bold': [{ url: absolute(bold), 'unicode-range': LATIN }],
     },
     sources: {
-      photo: { type: 'raster', tiles: ['pack://photo/{z}/{x}/{y}'], tileSize: 512, maxzoom: 4 },
-      land: { type: 'vector', tiles: ['pack://land/{z}/{x}/{y}'], maxzoom: 6 },
+      photo: { type: 'raster', tiles: ['own://photo/{z}/{x}/{y}'], tileSize: photoSize, maxzoom: 3 },
+      land: { type: 'vector', tiles: ['own://land/{z}/{x}/{y}'], maxzoom: 6 },
       centres: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     layers: [

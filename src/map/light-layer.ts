@@ -20,6 +20,7 @@ void main() {
 
 const LIGHT = /* glsl */ `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_at;
 out vec4 color;
 uniform vec3 u_eye, u_centre, u_right, u_up, u_sun;
@@ -78,8 +79,7 @@ void main() {
   float rimLight = smoothstep(-0.30, 0.35, dot(nearest / miss, u_sun));
   float air = exp(-height / 0.011) * 0.80 + exp(-height / 0.045) * 0.30;
   vec3 halo = mix(vec3(0.10, 0.33, 0.95), vec3(0.55, 0.80, 1.0), exp(-height / 0.010)) * air * rimLight;
-  float toSun = max(dot(ray, u_sun), 0.0);
-  float away = acos(min(toSun, 1.0));
+  float away = length(ray - u_sun);
   vec3 sunshine = vec3(1.0, 0.97, 0.90) * smoothstep(0.0075, 0.0050, away) * 2.0
     + vec3(1.0, 0.86, 0.62) * 0.0032 / (away * away * 90.0 + away * 1.1 + 0.0032) * 1.25
     + vec3(0.55, 0.62, 0.85) * 0.05 * exp(-away * 6.0);

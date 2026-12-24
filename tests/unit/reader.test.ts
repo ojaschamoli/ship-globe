@@ -1,19 +1,15 @@
 import { describe, expect, test } from 'vitest';
-import { gzipSync } from 'node:zlib';
-import { encodeFrames, type Band } from '../../src/data/pack';
+import { planesOf, type Band } from '../../src/data/pack';
 import { LocalReader, type Shape } from '../../src/weather/reader';
+import { greyPng } from './helpers';
 
 const HEIGHT: Band = { min: 0, max: 16, power: 2 };
 const FROM: Band = { min: 0, max: 360, wrap: true, levels: 180 };
 const PERIOD: Band = { min: 0, max: 24, levels: 120 };
 const flat = (v: number) => new Float32Array(8).fill(v);
-const zip = (bytes: Uint8Array) => gzipSync(bytes).buffer.slice(0) as ArrayBuffer;
 const waves: Shape = { layer: 'waves', width: 4, height: 2, bands: [HEIGHT, FROM, PERIOD] };
 
-function file(frames: Float32Array[][], bands: Band[]): ArrayBuffer {
-  const z = gzipSync(encodeFrames(frames, 4, 2, bands));
-  return z.buffer.slice(z.byteOffset, z.byteOffset + z.byteLength) as ArrayBuffer;
-}
+const file = (frames: Float32Array[][], bands: Band[]): ArrayBuffer => greyPng(planesOf(frames, bands), 4);
 
 describe('weather reader', () => {
   test('gives waves a speed and direction from their period and where they come from', async () => {
@@ -39,8 +35,12 @@ describe('weather reader', () => {
 
   test('refuses a damaged file and one it does not have', async () => {
     const reader = new LocalReader();
-    reader.add('bad', zip(new Uint8Array([1, 2, 3])).slice(0, 12));
+    reader.add('bad', file([[flat(1), flat(90), flat(6)]], waves.bands).slice(0, 60));
     await expect(reader.frame('bad', waves, 0)).rejects.toThrow();
+    reader.add('short', file([[flat(1), flat(90), flat(6)]], waves.bands));
+    await expect(reader.frame('short', waves, 1)).rejects.toThrow(/too short/);
+    reader.add('other grid', file([[flat(1), flat(90), flat(6)]], waves.bands));
+    await expect(reader.frame('other grid', { ...waves, width: 8 }, 0)).rejects.toThrow(/wide/);
     await expect(reader.frame('none', waves, 0)).rejects.toThrow();
   });
 });

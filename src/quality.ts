@@ -56,6 +56,9 @@ export function startRatio(width: number, height: number, screenRatio: number): 
   return Math.min(screenRatio, 2, Math.max(1, Math.sqrt(PIXELS / (width * height))));
 }
 
+/** How many points on the screen a photo of 1024 pixels covers, so that both are equally sharp. */
+export const photoSize = (pixelRatio: number): number => Math.round(1024 / pixelRatio);
+
 /** Pictures a second in a test run, given the seconds between them. */
 export function summary(times: number[]): { average: number; slowest: number } {
   const sorted = [...times].sort((a, b) => a - b);

@@ -26,3 +26,8 @@ test('shows dots while loading and a dash where there is nothing', () => {
   expect([wind.value, wind.unit, wind.more, wind.towards]).toEqual(['…', '', '', undefined]);
   expect([waves.value, waves.unit, waves.more, waves.towards]).toEqual(['–', '', '', undefined]);
 });
+
+test('writes no direction and no arrow for a sea without swell', () => {
+  const [, , swell] = readings({ swell: { metres: 0 } });
+  expect([swell.value, swell.unit, swell.more, swell.towards]).toEqual(['0.0', 'm', '', undefined]);
+});

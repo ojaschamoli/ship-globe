@@ -1,6 +1,6 @@
 import { sunDirection } from './astro/sun';
 import { Clock } from './clock';
-import { loadPictures, loadVoyage, servePacks } from './data/assets';
+import { loadPictures, loadVoyage, serveTiles } from './data/assets';
 import { keepTrying } from './data/retry';
 import { Globe } from './globe';
 import { PinMarker, ShipMarker } from './map/markers';
@@ -28,10 +28,10 @@ export async function start(): Promise<void> {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const box = document.getElementById('map')!;
 
-  servePacks();
+  serveTiles();
   const reader = openReader();
   const openStore = async (): Promise<WeatherStore> => WeatherStore.open('data/weather/', undefined, undefined, await reader);
-  const [voyageData, store] = await Promise.all([loadVoyage(), keepTrying(openStore, tellConnection)]);
+  const [voyageData, store] = await Promise.all([loadVoyage(), keepTrying(openStore, { tell: tellConnection })]);
   const voyage = new Voyage(voyageData);
   const range = store.range('wind');
   const clock = new Clock(range);

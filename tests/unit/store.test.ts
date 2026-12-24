@@ -1,8 +1,8 @@
-import { describe, expect, test } from 'vitest';
-import { gzipSync } from 'node:zlib';
-import { encodeFrames, type Band } from '../../src/data/pack';
+import { describe, expect, test, vi } from 'vitest';
+import { planesOf, type Band } from '../../src/data/pack';
 import { LocalReader, type Reader } from '../../src/weather/reader';
-import { WeatherStore } from '../../src/weather/store';
+import { WeatherStore, type LayerId } from '../../src/weather/store';
+import { greyPng } from './helpers';
 
 const HOUR = 3_600_000;
 const START = Date.parse('2026-12-24T00:00:00Z');
@@ -19,7 +19,7 @@ const iso = (h: number) => new Date(START + h * HOUR).toISOString();
 function site() {
   const steps = [0, 1, 2, 3, 4, 5];
   const layer = (id: string, bands: Band[], step: (s: number) => Float32Array[]) => {
-    const files = [0, 1, 2].map((n) => [`${id}-${n}.bin`, gzipSync(encodeFrames([step(n * 2), step(n * 2 + 1)], 4, 3, bands))] as const);
+    const files = [0, 1, 2].map((n) => [`${id}-${n}.png`, greyPng(planesOf([step(n * 2), step(n * 2 + 1)], bands), 4)] as const);
     return {
       info: { source: 'test', run: iso(-6), ...GRID, bands, times: steps.map((s) => iso(s * 6)), perFile: 2, files: files.map(([f]) => f) },
       files,
@@ -28,7 +28,7 @@ function site() {
   const wind = layer('wind', [SPEED, SPEED], (s) => [flat(s + 1), flat(0)]);
   const waves = layer('waves', [HEIGHT, FROM, PERIOD], () => [flat(2), flat(270), flat(8)]);
   const pressure = layer('pressure', [{ min: 880, max: 1134 }, { min: 0, max: 1 }], () => [flat(1012), flat(0.5)]);
-  const bodies = new Map<string, Uint8Array | string>([
+  const bodies = new Map<string, ArrayBuffer | string>([
     ['manifest.json', JSON.stringify({ made: iso(1), layers: { wind: wind.info, waves: waves.info, pressure: pressure.info } })],
     ...wind.files, ...waves.files, ...pressure.files,
   ]);
@@ -44,16 +44,35 @@ function site() {
   return { fetcher, asked, state };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 25));
+/** Waits for something to come true, however busy the computer is. */
+const until = (check: () => unknown) => vi.waitFor(() => expect(check()).toBeTruthy(), { timeout: 4000, interval: 2 });
+/** Asks for a moment until its weather is here. */
+const arrives = (store: WeatherStore, layer: LayerId, ms: number) => until(() => store.pair(layer, ms)?.exact);
+
+/** Remembers which steps were asked for and which are done. */
+function watched(): Reader & { made: string[]; done: string[] } {
+  const local = new LocalReader();
+  const [made, done]: string[][] = [[], []];
+  return {
+    made,
+    done,
+    add: (name, picture) => local.add(name, picture),
+    async frame(name, shape, index) {
+      made.push(`${name}#${index}`);
+      const fields = await local.frame(name, shape, index);
+      done.push(`${name}#${index}`);
+      return fields;
+    },
+  };
+}
 
 describe('weather store', () => {
   test('asks once for what it needs, then blends between the two nearest times', async () => {
     const { fetcher, asked } = site();
     const store = await WeatherStore.open('data/', fetcher);
     expect(store.pair('wind', START + 3 * HOUR)).toBeNull();
-    store.pair('wind', START + 3 * HOUR);
-    await settle();
-    expect(asked.filter((n) => n === 'wind-0.bin')).toHaveLength(1);
+    await arrives(store, 'wind', START + 3 * HOUR);
+    expect(asked.filter((n) => n === 'wind-0.png')).toHaveLength(1);
     const pair = store.pair('wind', START + 3 * HOUR)!;
     expect(pair.exact).toBe(true);
     expect([pair.a.time, pair.b.time]).toEqual([START, START + 6 * HOUR]);
@@ -65,8 +84,7 @@ describe('weather store', () => {
   test('blends across the join between two files', async () => {
     const { fetcher } = site();
     const store = await WeatherStore.open('data/', fetcher);
-    store.pair('wind', START + 9 * HOUR);
-    await settle();
+    await arrives(store, 'wind', START + 9 * HOUR);
     const pair = store.pair('wind', START + 9 * HOUR)!;
     expect([pair.a.time, pair.b.time]).toEqual([START + 6 * HOUR, START + 12 * HOUR]);
     expect(pair.exact).toBe(true);
@@ -76,73 +94,67 @@ describe('weather store', () => {
     const { fetcher, asked, state } = site();
     let now = 0;
     const store = await WeatherStore.open('data/', fetcher, () => now);
-    store.pair('wind', START);
-    await settle();
-    expect(store.pair('wind', START)!.exact).toBe(true);
+    await arrives(store, 'wind', START);
     state.online = false;
     expect(store.pair('wind', START + 25 * HOUR)!.exact).toBe(false);
-    await settle();
+    await until(() => store.failing);
     expect(store.pair('wind', START + 25 * HOUR)!.a.time).toBe(START);
     const before = asked.length;
     store.pair('wind', START + 25 * HOUR);
     expect(asked.length).toBe(before);
     now = 3001;
     state.online = true;
-    store.pair('wind', START + 25 * HOUR);
-    await settle();
+    await arrives(store, 'wind', START + 25 * HOUR);
     const back = store.pair('wind', START + 25 * HOUR)!;
-    expect(back.exact).toBe(true);
     expect(back.a.time).toBe(START + 24 * HOUR);
+    expect(store.failing).toBe(false);
   });
 
   test('shows the nearest loaded time when nothing has been shown yet', async () => {
     const { fetcher, state } = site();
-    const store = await WeatherStore.open('data/', fetcher);
+    const reader = watched();
+    const store = await WeatherStore.open('data/', fetcher, undefined, reader);
     store.prepare('wind', START);
-    await settle();
+    await until(() => reader.done.length === 2);
     state.online = false;
     const pair = store.pair('wind', START + 25 * HOUR)!;
     expect(pair.exact).toBe(false);
     expect(pair.a.time).toBe(START + 6 * HOUR);
-    await settle();
-    expect(store.failing).toBe(true);
+    await until(() => store.failing);
   });
 
   test('has the next step ready before it is needed', async () => {
     const { fetcher } = site();
-    const store = await WeatherStore.open('data/', fetcher);
+    const reader = watched();
+    const store = await WeatherStore.open('data/', fetcher, undefined, reader);
     store.prepare('wind', START + 9 * HOUR);
-    await settle();
+    await until(() => reader.done.length === 2);
     expect(store.pair('wind', START + 9 * HOUR)?.exact).toBe(true);
   });
 
   test('downloads ahead without making frames, and downloads nothing twice', async () => {
     const { fetcher, asked } = site();
-    const store = await WeatherStore.open('data/', fetcher);
+    const reader = watched();
+    const downloaded: string[] = [];
+    const store = await WeatherStore.open('data/', fetcher, undefined, { ...reader, add: (name, picture) => (downloaded.push(name), reader.add(name, picture)) });
     store.prefetch('wind', START + 25 * HOUR);
     store.prefetch('wind', START + 25 * HOUR);
-    await settle();
-    expect(asked.filter((n) => n.startsWith('wind'))).toEqual(['wind-2.bin']);
-    store.pair('wind', START + 25 * HOUR);
-    await settle();
-    expect(store.pair('wind', START + 25 * HOUR)!.exact).toBe(true);
-    expect(asked.filter((n) => n.startsWith('wind'))).toEqual(['wind-2.bin']);
+    await until(() => downloaded.length);
+    expect(reader.made).toEqual([]);
+    await arrives(store, 'wind', START + 25 * HOUR);
+    expect(asked.filter((n) => n.startsWith('wind'))).toEqual(['wind-2.png']);
   });
 
   test('plays through the whole forecast without ever asking twice for a step', async () => {
     const { fetcher } = site();
-    const made: string[] = [];
-    const local = new LocalReader();
-    const reader: Reader = { add: (name, zipped) => local.add(name, zipped), frame: (name, shape, index) => (made.push(`${name}#${index}`), local.frame(name, shape, index)) };
+    const reader = watched();
     const store = await WeatherStore.open('data/', fetcher, () => 0, reader);
     for (let h = 0; h <= 30; h += 3) {
       store.prepare('wind', START + (h + 6) * HOUR);
-      store.pair('wind', START + h * HOUR);
-      await settle();
-      expect(store.pair('wind', START + h * HOUR)!.exact).toBe(true);
+      await arrives(store, 'wind', START + h * HOUR);
     }
-    expect(new Set(made).size).toBe(made.length);
-    expect(made).toHaveLength(6);
+    expect(new Set(reader.made).size).toBe(reader.made.length);
+    expect(reader.made).toHaveLength(6);
   });
 
   test('downloads a damaged file again', async () => {
@@ -150,46 +162,32 @@ describe('weather store', () => {
     let now = 0;
     let broken = true;
     const local = new LocalReader();
-    const reader: Reader = { add: (name, zipped) => local.add(name, zipped), frame: (...job) => (broken ? Promise.reject(new Error('damaged')) : local.frame(...job)) };
+    const reader: Reader = { add: (name, picture) => local.add(name, picture), frame: (...job) => (broken ? Promise.reject(new Error('damaged')) : local.frame(...job)) };
     const store = await WeatherStore.open('data/', fetcher, () => now, reader);
     store.pair('wind', START);
-    await settle();
+    await until(() => store.failing);
     expect(store.pair('wind', START)).toBeNull();
-    expect(store.failing).toBe(true);
     broken = false;
     now = 3001;
-    store.pair('wind', START);
-    await settle();
-    expect(asked.filter((n) => n === 'wind-0.bin')).toHaveLength(2);
-    expect(store.pair('wind', START)!.exact).toBe(true);
+    await arrives(store, 'wind', START);
+    expect(asked.filter((n) => n === 'wind-0.png')).toHaveLength(2);
     expect(store.failing).toBe(false);
   });
 
-  test('says when something new has arrived', async () => {
-    const { fetcher } = site();
-    const store = await WeatherStore.open('data/', fetcher);
-    let calls = 0;
-    store.onChange(() => calls++);
-    store.pair('wind', START);
-    await settle();
-    expect(calls).toBeGreaterThan(0);
-  });
-
-  test('stays inside the saved forecast when opened days later', async () => {
+  test('holds the last weather when opened days later', async () => {
     const { fetcher } = site();
     const store = await WeatherStore.open('data/', fetcher);
     const late = START + 20 * 24 * HOUR;
     expect(store.range('wind')).toEqual([START, START + 30 * HOUR]);
-    expect(store.clampTime(late)).toBe(START + 30 * HOUR);
-    expect(store.clampTime(START - HOUR)).toBe(START);
-    expect(store.ageHours(late)).toBeCloseTo(20 * 24 + 6);
+    await arrives(store, 'wind', late);
+    const { b, mix } = store.pair('wind', late)!;
+    expect([b.time, mix]).toEqual([START + 30 * HOUR, 1]);
   });
 
   test('turns "waves from the west" into arrows pointing east', async () => {
     const { fetcher } = site();
     const store = await WeatherStore.open('data/', fetcher);
-    store.pair('waves', START);
-    await settle();
+    await arrives(store, 'waves', START);
     const { a } = store.pair('waves', START)!;
     expect(a.value[5]).toBeCloseTo(2, 1);
     expect(a.u![5]).toBeGreaterThan(0);
@@ -199,8 +197,7 @@ describe('weather store', () => {
   test('puts pressure back together from its two parts', async () => {
     const { fetcher } = site();
     const store = await WeatherStore.open('data/', fetcher);
-    store.pair('pressure', START);
-    await settle();
+    await arrives(store, 'pressure', START);
     expect(store.pair('pressure', START)!.a.value[0]).toBeCloseTo(1012.5, 1);
   });
 });

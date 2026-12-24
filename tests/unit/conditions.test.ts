@@ -41,6 +41,19 @@ describe('weather at a place', () => {
     expect(waves!.from).toBeCloseTo(225, 3);
   });
 
+  const noSwell = { value: flat(0), u: flat(0), v: flat(0), period: flat(NaN) };
+
+  test('gives no direction and no period where there is no swell', () => {
+    expect(conditionsAt(store({ swell: [noSwell] }), 0, 0, 0).swell).toEqual({ metres: 0 });
+  });
+
+  test('swell that is there at only one of the two times keeps its period and direction', () => {
+    const { swell } = conditionsAt(store({ swell: [noSwell, { ...from(300, 14), value: flat(2), period: flat(9) }] }, 0.25), 0, 0, 0);
+    expect(swell!.metres).toBeCloseTo(0.5);
+    expect(swell!.seconds).toBeCloseTo(9);
+    expect(swell!.from).toBeCloseTo(300, 3);
+  });
+
   test('says where a current goes to', () => {
     const { current } = conditionsAt(store({ currents: [{ value: flat(1), u: flat(1), v: flat(0) }] }), 0, 0, 0);
     expect(current!.towards).toBeCloseTo(90);

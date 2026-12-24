@@ -9,6 +9,7 @@ import { extname, join, normalize } from 'node:path';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = new URL('../../dist/', import.meta.url).pathname;
 const OUT = new URL('./out/', import.meta.url).pathname;
+/** The page service hands out common file types only, so this server refuses every other one too. */
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png' };
 
 /** Drawn at one pixel per point: this machine has no graphics chip, and sharper pictures take minutes. */
@@ -25,7 +26,8 @@ export function serve() {
   const server = createServer((req, res) => {
     const file = join(ROOT, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/\/$/, '/index.html'));
     if (!existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end();
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+    if (!TYPES[extname(file)]) return void res.writeHead(415).end();
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] });
     createReadStream(file).pipe(res);
   });
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, url: `http://127.0.0.1:${server.address().port}/` })));
@@ -353,6 +355,22 @@ const STARTS = {
     await opened(page);
     problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
   },
+  /** The link is opened after the forecast has run out: the page holds the last hour and says so. */
+  async 'days-later'(page, url, shot, problems) {
+    await page.clock.setFixedTime(new Date(Date.now() + 14 * 24 * HOUR));
+    await page.goto(url);
+    await opened(page);
+    await page.evaluate(() => window.shipGlobe.globe.toPlace(-52, 42));
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await page.waitForFunction(() => /^This forecast ended/.test(document.querySelector('.status').textContent), null, { timeout: 5000 });
+    const [time, end] = await page.evaluate(() => [window.shipGlobe.clock.time, window.shipGlobe.store.range('wind')[1]]);
+    if (time !== end) problems.push('after the forecast has ended the page does not hold its last hour');
+    problems.push(...(await checkLayout(page)));
+    await shot('days-later');
+    await page.tap('.play');
+    await page.waitForTimeout(1500);
+    if (!(await page.evaluate(() => window.shipGlobe.clock.playing && window.shipGlobe.clock.time < window.shipGlobe.store.range('wind')[1]))) problems.push('an ended forecast cannot be played again');
+  },
   async 'no-graphics'(page, url, shot) {
     await page.addInitScript(() => {
       const get = HTMLCanvasElement.prototype.getContext;
@@ -368,11 +386,11 @@ const STARTS = {
 
 /** Which steps run on which screen, the longest first. Together they cover every step and every screen. */
 const PLAN = {
-  tablet: ['planet', 'controls'],
   phone: ['planet', 'rest', 'controls', 'smoothness'],
-  tall: ['planet', 'dateline', 'turn', 'lost'],
-  short: ['layout'],
   wide: ['planet', 'weather', 'turn', 'offline', 'layers'],
+  short: ['layout'],
+  tablet: ['planet', 'controls'],
+  tall: ['planet', 'dateline', 'turn', 'lost'],
   start: Object.keys(STARTS),
 };
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { LEVELS, Quality, startRatio, summary } from '../../src/quality';
+import { LEVELS, photoSize, Quality, startRatio, summary } from '../../src/quality';
 
 /** Runs for some seconds at a steady rate and gives the level it ends on. */
 function run(q: Quality, seconds: number, fps: number): number {
@@ -63,4 +63,10 @@ describe('picture quality', () => {
     expect(s.average).toBe(Math.round(100 / times.reduce((a, b) => a + b)));
     expect(s.slowest).toBe(20);
   });
+});
+
+test('a sharper screen gets photos with more detail', () => {
+  expect(photoSize(1)).toBe(1024);
+  expect(photoSize(1.6)).toBe(640);
+  expect(photoSize(2)).toBe(512);
 });

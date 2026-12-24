@@ -62,7 +62,6 @@ export class WeatherStore {
   private readonly files = new Map<string, FileState>();
   private readonly frames = new Map<LayerId, Map<number, Frame>>();
   private readonly lastGood = new Map<LayerId, Pair>();
-  private readonly listeners = new Set<() => void>();
   /** Steps on their way, so none is asked for twice. */
   private readonly making = new Set<string>();
 
@@ -84,24 +83,10 @@ export class WeatherStore {
     for (const [id, layer] of Object.entries(manifest.layers)) this.times[id] = layer.times.map((t) => Date.parse(t));
   }
 
-  onChange(listener: () => void): void {
-    this.listeners.add(listener);
-  }
-
+  /** First and last time of a layer. Wind sets the limits of the time slider. */
   range(layer: LayerId): [number, number] {
     const t = this.times[layer];
     return [t[0], t[t.length - 1]];
-  }
-
-  /** Holds a time inside the forecast. Wind sets the limits of the time slider. */
-  clampTime(ms: number): number {
-    const [first, last] = this.range('wind');
-    return Math.min(last, Math.max(first, ms));
-  }
-
-  /** How long ago the forecast was calculated. */
-  ageHours(now: number): number {
-    return (now - Date.parse(this.layers.wind.run)) / 3_600_000;
   }
 
   /** The two frames around a time, or the last ones that worked, or null at the very start. */
@@ -171,7 +156,6 @@ export class WeatherStore {
       this.failed(name);
     }
     this.making.delete(key);
-    for (const tell of this.listeners) tell();
   }
 
   private fileOf(layer: LayerId, step: number): string {

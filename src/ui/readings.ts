@@ -17,7 +17,11 @@ const NOTHING = '–';
 export function readings(c: Conditions): Reading[] {
   const reading = <T>(label: string, from: T | null | undefined, write: (value: T) => Omit<Reading, 'label'>): Reading =>
     from == null ? { label, value: from === null ? NOTHING : LOADING, unit: '', more: '' } : { label, ...write(from) };
-  const sea = (s: Sea): Omit<Reading, 'label'> => ({ value: s.metres.toFixed(1), unit: 'm', more: `${compass(s.from)}, ${Math.round(s.seconds)} s`, towards: (s.from + 180) % 360 });
+  const sea = ({ metres, from, seconds }: Sea): Omit<Reading, 'label'> => {
+    const height = { value: metres.toFixed(1), unit: 'm' };
+    if (from === undefined || seconds === undefined) return { ...height, more: '' };
+    return { ...height, more: `${compass(from)}, ${Math.round(seconds)} s`, towards: (from + 180) % 360 };
+  };
   return [
     reading('Wind', c.wind, (w) => ({ value: String(Math.round(w.knots)), unit: 'kn', more: `${compass(w.from)}, force ${w.force}`, towards: (w.from + 180) % 360 })),
     reading('Waves', c.waves, sea),

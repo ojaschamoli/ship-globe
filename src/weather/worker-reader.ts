@@ -15,8 +15,8 @@ class WorkerReader implements Reader {
     });
   }
 
-  add(name: string, zipped: ArrayBuffer): void {
-    this.worker.postMessage({ name, zipped }, [zipped]);
+  add(name: string, picture: ArrayBuffer): void {
+    this.worker.postMessage({ name, picture }, [picture]);
   }
 
   frame(name: string, shape: Shape, index: number): Promise<Fields> {

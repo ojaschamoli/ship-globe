@@ -29,6 +29,7 @@ vec2 gridPlace(vec2 map) {
 
 const COLORS = /* glsl */ `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_map;
 out vec4 color;
 uniform sampler2D u_a, u_b, u_ramp;
@@ -46,6 +47,7 @@ void main() {
 
 const ISOBARS = /* glsl */ `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_map;
 out vec4 color;
 uniform sampler2D u_a, u_b;

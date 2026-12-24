@@ -1,17 +1,17 @@
 // Fetches the newest long forecast and writes it as small files the page can read.
 // Run: npm run data:weather        Output: public/data/weather/
-import { mkdir, writeFile } from 'node:fs/promises';
-import { promisify } from 'node:util';
-import { gzip } from 'node:zlib';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { OmDataType, OmFileReader } from '@openmeteo/file-reader';
-import { encodeFrames } from '../src/data/pack.ts';
+import sharp from 'sharp';
+import { planesOf } from '../src/data/pack.ts';
 
 const HOST = 'https://openmeteo.s3.amazonaws.com';
-const OUT = new URL('../public/data/weather/', import.meta.url);
+const DONE = new URL('../public/data/weather/', import.meta.url);
+/** Takes the place of the last forecast only when it is complete. */
+const OUT = new URL('../node_modules/.weather/', import.meta.url);
 const HOUR = 3_600_000;
 const DAYS = 10;
 const PER_FILE = 4;
-const zip = promisify(gzip);
 
 /** factor: how many source cells make one of ours. every: hours between steps. */
 const LAYERS = {
@@ -27,7 +27,7 @@ const SOURCES = {
   ecmwf_ifs025: 'ECMWF (European model)',
   ecmwf_wam025: 'ECMWF (European wave model)',
   ncep_gfswave025: 'NOAA GFS (American wave model)',
-  meteofrance_currents: 'Météo-France / Mercator ocean currents',
+  meteofrance_currents: 'Météo-France (Mercator ocean currents)',
 };
 
 // ---- fetching -------------------------------------------------------------
@@ -253,8 +253,9 @@ async function build(id, firstTime) {
   let bytes = 0;
   await Promise.all(
     Array.from({ length: Math.ceil(times.length / PER_FILE) }, async (_, n) => {
-      const packed = await zip(encodeFrames(frames.slice(n * PER_FILE, (n + 1) * PER_FILE), width, height, bands), { level: 9 });
-      files[n] = `${id}-${String(n).padStart(2, '0')}.bin`;
+      const maps = planesOf(frames.slice(n * PER_FILE, (n + 1) * PER_FILE), bands);
+      const packed = await sharp(maps, { raw: { width, height: maps.length / width, channels: 1 }, limitInputPixels: false }).toColourspace('b-w').png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+      files[n] = `${id}-${String(n).padStart(2, '0')}.png`;
       bytes += packed.length;
       await writeFile(new URL(files[n], OUT), packed);
     }),
@@ -278,9 +279,12 @@ async function build(id, firstTime) {
   };
 }
 
+await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 const firstTime = Math.floor(Date.now() / (6 * HOUR)) * 6 * HOUR;
 const ids = Object.keys(LAYERS);
 const built = await Promise.all(ids.map((id) => build(id, id === 'currents' ? Math.floor(firstTime / (24 * HOUR)) * 24 * HOUR : firstTime)));
 await writeFile(new URL('manifest.json', OUT), JSON.stringify({ made: stamp(Date.now()), layers: Object.fromEntries(ids.map((id, i) => [id, built[i]])) }));
+await rm(DONE, { recursive: true, force: true });
+await rename(OUT, DONE);
 console.log('done');

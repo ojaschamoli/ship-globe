@@ -1,7 +1,6 @@
 /** Small helpers shared by our own WebGL layers. */
 import type { CustomRenderMethodInput } from 'maplibre-gl';
 
-
 export class Program {
   readonly handle: WebGLProgram;
   private readonly places = new Map<string, WebGLUniformLocation | null>();

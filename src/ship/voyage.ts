@@ -75,18 +75,6 @@ export class Voyage {
     return this.line.map(([lon, lat], i) => [lon, lat, this.miles[i]]);
   }
 
-  /** The way already done, ending at the ship. */
-  track(ms: number): [number, number][] {
-    const sailed = this.sailed(ms);
-    return [...this.line.filter((_, i) => this.miles[i] < sailed), this.place(sailed)];
-  }
-
-  /** The way ahead, starting at the ship. */
-  route(ms: number): [number, number][] {
-    const sailed = this.sailed(ms);
-    return [this.place(sailed), ...this.line.filter((_, i) => this.miles[i] > sailed)];
-  }
-
   /** Sea miles done by a time. */
   sailed(ms: number): number {
     return Math.min(this.distanceNm, Math.max(0, ((ms - this.departed) / HOUR) * this.speedKn));

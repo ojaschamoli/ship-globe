@@ -10,7 +10,7 @@ import { seaRoute } from 'searoute-ts';
 import * as shapefile from 'shapefile';
 import sharp from 'sharp';
 import vtpbf from 'vt-pbf';
-import { writePack } from '../src/data/tilepack.ts';
+import { landFile, writePack } from '../src/data/tilepack.ts';
 
 const LIBS = new URL('../node_modules/', import.meta.url);
 const OUT = new URL('../public/data/planet/', import.meta.url);
@@ -44,29 +44,34 @@ async function each(items, atOnce, work) {
   );
 }
 
+/** Page hosts serve common file types only, so other data travels as text inside JSON. */
+async function writeData(name, about, bytes) {
+  const file = JSON.stringify({ about, data: Buffer.from(bytes).toString('base64') });
+  await writeFile(new URL(name, OUT), file);
+  console.log(`${name}: ${mb(file.length)}`);
+}
+
 // ---- photos ---------------------------------------------------------------
 
 async function photos() {
-  const packs = { 'photo.pack': [0, 1, 2, 3], 'photo-detail.pack': [4] };
-  for (const [name, levels] of Object.entries(packs)) {
-    const tiles = new Map();
-    const wanted = levels.flatMap((z) => Array.from({ length: 4 ** z }, (_, i) => [z, i % 2 ** z, Math.floor(i / 2 ** z)]));
-    await each(wanted, 12, async ([z, x, y]) => {
-      // Four 256 px tiles of the next level make one sharp 512 px tile.
-      const parts = await Promise.all(
-        [0, 1, 2, 3].map(async (i) => ({
-          input: await get(`${PHOTOS}/${z + 1}-r${y * 2 + (i >> 1)}-c${x * 2 + (i & 1)}.jpg`),
-          left: (i & 1) * 256,
-          top: (i >> 1) * 256,
-        })),
-      );
-      const whole = await sharp({ create: { width: 512, height: 512, channels: 3, background: '#000' } }).composite(parts).png().toBuffer();
-      tiles.set(`${z}/${x}/${y}`, await sharp(whole).webp({ quality: 80, effort: 5 }).toBuffer());
-    });
-    const file = writePack(tiles);
-    await writeFile(new URL(name, OUT), file);
-    console.log(`${name}: ${tiles.size} tiles, ${mb(file.length)}`);
-  }
+  const wanted = [0, 1, 2, 3].flatMap((z) => Array.from({ length: 4 ** z }, (_, i) => [z, i % 2 ** z, Math.floor(i / 2 ** z)]));
+  const sizes = [0, 0, 0, 0];
+  await each(wanted, 6, async ([z, x, y]) => {
+    // Sixteen 256 px tiles, two levels down, make one sharp 1024 px tile.
+    const parts = await Promise.all(
+      Array.from({ length: 16 }, async (_, i) => ({
+        input: await get(`${PHOTOS}/${z + 2}-r${y * 4 + (i >> 2)}-c${x * 4 + (i & 3)}.jpg`),
+        left: (i & 3) * 256,
+        top: (i >> 2) * 256,
+      })),
+    );
+    const whole = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: '#000' } }).composite(parts).png().toBuffer();
+    const file = await sharp(whole).webp({ quality: 80, effort: 5 }).toBuffer();
+    await mkdir(new URL(`photo/${z}/${x}/`, OUT), { recursive: true });
+    await writeFile(new URL(`photo/${z}/${x}/${y}.webp`, OUT), file);
+    sizes[z] += file.length;
+  });
+  console.log(`photo: ${wanted.length} tiles, ${sizes.map(mb).join(' + ')}`);
 }
 
 // ---- city lights and water ------------------------------------------------
@@ -156,9 +161,11 @@ async function landTiles() {
       }
     }
   }
-  const file = gzipSync(writePack(tiles), { level: 9 });
-  await writeFile(new URL('land.pack', OUT), file);
-  console.log(`land.pack: ${tiles.size} tiles, ${places.length} names, ${mb(file.length)}`);
+  const fileOf = (key) => landFile(Number(key.split('/')[0]));
+  for (const name of new Set([...tiles.keys()].map(fileOf))) {
+    const part = new Map([...tiles].filter(([key]) => fileOf(key) === name));
+    await writeData(name, 'Coasts, borders and names as vector map tiles', gzipSync(writePack(part), { level: 9 }));
+  }
   await water(land50, lakes);
 }
 
@@ -178,8 +185,7 @@ async function stars() {
     file.writeUInt8(Math.round(((mag + 2) / 10) * 255), i * 8 + 6);
     file.writeUInt8(Math.round((Math.min(2, Math.max(-0.4, bv)) + 0.4) * 106), i * 8 + 7);
   });
-  await writeFile(new URL('stars.bin', OUT), file);
-  console.log(`stars.bin: ${list.length} stars, ${mb(file.length)}`);
+  await writeData('stars.json', `The ${list.length} brightest stars: direction, brightness and colour, eight bytes each`, file);
 }
 
 // ---- sample voyage --------------------------------------------------------

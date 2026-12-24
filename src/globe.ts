@@ -8,8 +8,8 @@ import { FlowLayer } from './map/flow-layer';
 import { journeyFor, planetZoom, weatherAmount, zoomFor, type Journey } from './map/journey';
 import { LightLayer } from './map/light-layer';
 import { RouteLayer } from './map/route-layer';
-import { buildStyle } from './map/style';
-import type { LEVELS } from './quality';
+import { buildStyle, projectionFor } from './map/style';
+import { photoSize, type LEVELS } from './quality';
 import type { Voyage } from './ship/voyage';
 import { LAYERS, type ColorLayerId } from './weather/layers';
 import { highsAndLows } from './weather/pressure';
@@ -51,8 +51,10 @@ export class Globe {
     this.journey = journeyFor(box.clientWidth, box.clientHeight);
     this.map = new GlobeMap({
       container: box,
-      style: buildStyle(this.journey),
+      style: buildStyle(this.journey, photoSize(pixelRatio)),
       pixelRatio,
+      // Each photo out of sight still takes 5 MB of a phone's graphics memory.
+      maxTileCacheSize: 12,
       minZoom: -2,
       maxZoom: 9,
       attributionControl: false,
@@ -205,7 +207,7 @@ export class Globe {
     const old = this.journey;
     this.journey = journeyFor(this.box.clientWidth, this.box.clientHeight);
     if (Math.abs(this.journey.fit - old.fit) < 0.02) return;
-    map.setProjection(buildStyle(this.journey).projection!);
+    map.setProjection(projectionFor(this.journey));
     map.jumpTo({ zoom: zoomFor(planetZoom(map.getZoom(), lat) - old.fit + this.journey.fit, lat) });
   }
 }

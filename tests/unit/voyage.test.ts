@@ -40,20 +40,17 @@ describe('the sample voyage', () => {
     expect(west.distanceNm).toBeCloseTo(1800, -1);
   });
 
-  test('splits the line into the way done and the way ahead, joined at the ship', () => {
-    const now = LEFT + 50 * HOUR;
-    const here = west.at(now);
-    const behind = west.track(now);
-    const ahead = west.route(now);
-    expect(behind[0]).toEqual([-10, 0]);
-    expect(behind.at(-1)).toEqual([here.lon, here.lat]);
-    expect(ahead[0]).toEqual([here.lon, here.lat]);
-    expect(ahead.at(-1)![0]).toBeCloseTo(-40, 6);
+  test('gives the whole way with the miles from the start, to tell what is done from what lies ahead', () => {
+    const { path } = west;
+    expect(path[0]).toEqual([-10, 0, 0]);
+    expect(path.at(-1)![0]).toBeCloseTo(-40, 6);
+    expect(path.at(-1)![2]).toBeCloseTo(1800, -1);
+    expect(west.sailed(LEFT + 50 * HOUR)).toBeCloseTo(625, 6);
   });
 
   test('crosses 180 degrees without a jump', () => {
     const pacific = trip([[170, 40], [-170, 42], [-150, 40]]);
-    const line = [...pacific.track(LEFT + 60 * HOUR), ...pacific.route(LEFT + 60 * HOUR).slice(1)];
+    const line = pacific.path;
     line.slice(1).forEach(([lon, lat], i) => {
       expect(Math.abs(lon - line[i][0])).toBeLessThan(1.01);
       expect(Math.abs(lat - line[i][1])).toBeLessThan(1.01);

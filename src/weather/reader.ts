@@ -1,4 +1,5 @@
-import { gunzip, restore, valuesOf, type Band } from '../data/pack';
+import { valuesOf, type Band } from '../data/pack';
+import { readPng } from '../data/png';
 import type { Frame, LayerId } from './store';
 
 export type Fields = Omit<Frame, 'time'>;
@@ -13,19 +14,19 @@ export interface Shape {
 
 /** Opens downloaded weather files and makes the fields of one step out of them. */
 export interface Reader {
-  /** Hands over a zipped file. The reader keeps it. */
-  add(name: string, zipped: ArrayBuffer): void;
+  /** Hands over a file. The reader keeps it. */
+  add(name: string, picture: ArrayBuffer): void;
   /** Fails when the file is damaged or was never added. */
   frame(name: string, shape: Shape, index: number): Promise<Fields>;
 }
 
-/** Unpacked files kept in memory (2 to 8 MB each). The zipped ones are all kept. */
+/** Opened files kept in memory (2 to 8 MB each). The pictures themselves are all kept. */
 const KEEP_OPEN = 9;
 /** Waves in deep water travel 1.56 metres a second for every second of period. */
 const WAVE_SPEED = 1.56;
 
 interface File {
-  zipped: ArrayBuffer;
+  picture: ArrayBuffer;
   plain?: Promise<Uint8Array>;
   usedAt: number;
 }
@@ -35,15 +36,18 @@ export class LocalReader implements Reader {
   private readonly files = new Map<string, File>();
   private uses = 0;
 
-  add(name: string, zipped: ArrayBuffer): void {
-    this.files.set(name, { zipped, usedAt: 0 });
+  add(name: string, picture: ArrayBuffer): void {
+    this.files.set(name, { picture, usedAt: 0 });
   }
 
   async frame(name: string, { layer, width, height, bands }: Shape, index: number): Promise<Fields> {
     const file = this.files.get(name);
     if (!file) throw new Error(`${name} has not been downloaded`);
     file.usedAt = ++this.uses;
-    file.plain ??= gunzip(file.zipped).then((bytes) => restore(bytes, width, height));
+    file.plain ??= readPng(file.picture).then((grey) => {
+      if (grey.width !== width) throw new Error(`${name} is ${grey.width} points wide, not ${width}`);
+      return grey.bytes;
+    });
     this.closeOldest();
     const plain = await file.plain;
     const cells = width * height;

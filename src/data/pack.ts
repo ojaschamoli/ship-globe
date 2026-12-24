@@ -1,7 +1,6 @@
 /**
- * Weather file format: one byte per value, stored as the difference from a
- * guess made from its left and upper neighbours. Weather is smooth, so most
- * differences are tiny and gzip shrinks them well.
+ * Weather as bytes: every value becomes a step between the least and the most of its
+ * band. The files hold these bytes as greyscale pictures of the world, one below another.
  */
 
 export interface Band {
@@ -33,58 +32,16 @@ function toValue(byte: number, band: Band): number {
   return band.min + ((byte - 1) / levels) ** (band.power ?? 1) * (band.max - band.min);
 }
 
-/** The median of left, up and left + up - corner: exact on slopes, safe at edges. */
-function guess(left: number, up: number, corner: number): number {
-  if (corner >= Math.max(left, up)) return Math.min(left, up);
-  if (corner <= Math.min(left, up)) return Math.max(left, up);
-  return left + up - corner;
-}
-
-function guessAt(field: Uint8Array, start: number, x: number, y: number, width: number): number {
-  const i = start + y * width + x;
-  if (x === 0) return y === 0 ? 0 : field[i - width];
-  if (y === 0) return field[i - 1];
-  return guess(field[i - 1], field[i - width], field[i - width - 1]);
-}
-
-export function encodeFrames(frames: Float32Array[][], width: number, height: number, bands: Band[]): Uint8Array {
-  const cells = width * height;
-  const plain = new Uint8Array(frames.length * bands.length * cells);
-  const out = new Uint8Array(plain.length);
+/** One byte a value: for every step, one map after another. */
+export function planesOf(steps: Float32Array[][], bands: Band[]): Uint8Array {
+  const maps = steps.flatMap((step) => step.map((values, b) => values.map((v) => toByte(v, bands[b]))));
+  const out = new Uint8Array(maps.reduce((sum, m) => sum + m.length, 0));
   let start = 0;
-  for (const step of frames) {
-    bands.forEach((band, b) => {
-      for (let i = 0; i < cells; i++) plain[start + i] = toByte(step[b][i], band);
-      for (let y = 0, i = start; y < height; y++) {
-        for (let x = 0; x < width; x++, i++) out[i] = plain[i] - guessAt(plain, start, x, y, width);
-      }
-      start += cells;
-    });
+  for (const map of maps) {
+    out.set(map, start);
+    start += map.length;
   }
   return out;
-}
-
-/** Undoes the guessing, in place. The result has one byte per value, plane after plane. */
-export function restore(bytes: Uint8Array, width: number, height: number): Uint8Array {
-  const cells = width * height;
-  for (let start = 0; start < bytes.length; start += cells) {
-    for (let i = start + 1; i < start + width; i++) bytes[i] += bytes[i - 1];
-    for (let row = start + width; row < start + cells; row += width) {
-      let corner = bytes[row - width];
-      let left = (bytes[row] += corner);
-      left &= 255;
-      // The same guess as above, written out: this runs millions of times.
-      for (let i = row + 1; i < row + width; i++) {
-        const up = bytes[i - width];
-        const high = left > up ? left : up;
-        const low = left > up ? up : left;
-        left = (bytes[i] + (corner >= high ? low : corner <= low ? high : left + up - corner)) & 255;
-        bytes[i] = left;
-        corner = up;
-      }
-    }
-  }
-  return bytes;
 }
 
 /** Turns one plane of bytes into real values. */
@@ -93,20 +50,6 @@ export function valuesOf(plane: Uint8Array, band: Band): Float32Array {
   const out = new Float32Array(plane.length);
   for (let i = 0; i < plane.length; i++) out[i] = table[plane[i]];
   return out;
-}
-
-export function decodeFrames(bytes: Uint8Array, width: number, height: number, bands: Band[], steps: number): Float32Array[][] {
-  const cells = width * height;
-  if (bytes.length !== steps * bands.length * cells) {
-    throw new Error(`weather file has ${bytes.length} bytes, expected ${steps * bands.length * cells}`);
-  }
-  const plain = restore(bytes.slice(), width, height);
-  return Array.from({ length: steps }, (_, s) =>
-    bands.map((band, b) => {
-      const start = (s * bands.length + b) * cells;
-      return valuesOf(plain.subarray(start, start + cells), band);
-    }),
-  );
 }
 
 export async function gunzip(bytes: ArrayBuffer): Promise<Uint8Array> {

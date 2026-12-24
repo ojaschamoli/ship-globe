@@ -3,6 +3,9 @@
  * ("z/x/y" -> [start, length]), then the tiles one after another.
  */
 
+/** The file that holds the coasts for a map zoom: the whole planet, a sea, or a coast. */
+export const landFile = (zoom: number): string => (zoom <= 2 ? 'land-far.json' : zoom <= 4 ? 'land-near.json' : 'land-close.json');
+
 export function writePack(tiles: Map<string, Uint8Array>): Uint8Array {
   const index: Record<string, [number, number]> = {};
   let size = 0;

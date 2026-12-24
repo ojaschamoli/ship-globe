@@ -107,11 +107,6 @@ export class FlowLayer implements CustomLayerInterface {
 
   constructor(private readonly map: GlobeMap) {}
 
-  /** How many lines are on screen. */
-  get count(): number {
-    return this.points.count;
-  }
-
   setFrames(id: ColorLayerId, pair: Pair | null, grid: Grid): void {
     if (id !== this.look) {
       this.look = id;
@@ -119,11 +114,6 @@ export class FlowLayer implements CustomLayerInterface {
       this.points.restart();
     }
     if (pair && LAYERS[id].line !== 'none') this.field = new VectorField(grid, pair);
-  }
-
-  /** Old lines are in the wrong places after the view has jumped. */
-  restart(): void {
-    this.points.restart();
   }
 
   onAdd(_map: unknown, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
