@@ -29,7 +29,7 @@ The owner wants a planet like Google Earth that turns into a Windy-style screen 
 
 ## 3. The main idea: one zoom, three views
 
-The Ship page is one continuous pinch from space to the ship's deck. All numbers in the sketches are examples.
+The Ship page is one continuous pinch from space down to the ship, then a short automatic fly-in to its deck. All numbers in the sketches are examples.
 
 **Earth view**, the whole planet. Real satellite photos, day and night where they really are now, city lights on the dark side, clouds from the current forecast, a thin blue atmosphere and stars behind. The ship glows, with its past track and planned route curving over the planet. One finger spins it.
 
@@ -92,20 +92,31 @@ How the zoom behaves:
 
 - The photos fade out and the weather fades in together, while the panels slide in. Zooming out does the reverse.
 - The planet flattens into a normal map a little after the weather appears.
-- Starting values: fade between map zoom 2.5 and 3.5, flatten between 5 and 6, Ship view past zoom 14 when the ship is on screen. These get tuned by eye in the preview (section 13).
+- Starting values: fade between map zoom 2.5 and 3.5, flatten between 5 and 6, fly-in to Ship view past zoom 14 when the ship is on screen. These get tuned by eye in the preview (section 13).
+- The fly-in takes about a second and is not part of the pinch, because the 3D sea is drawn separately from the map.
 - Tapping the ship flies one view closer. Android's Back button goes one view out.
 - Away from the ship, zooming in keeps going down to streets and berths. In port it does that around the ship too, and Ship view opens only by tapping the ship.
 - [=] opens the logbook, route, settings and backup. [Find] searches ports and cities, and works offline.
 
 ## 4. Ship page
 
+### The ship and you
+
+GPS shows where the phone is, which is not always where the ship is. So the app keeps two positions.
+
+- **On board**, they are the same and GPS moves the ship.
+- **Ashore**, the ship stays at its berth and the owner becomes a separate dot. The recorder, the logbook and the fake GPS warning pause. The port guide and the alarm follow the owner's dot.
+- The app switches to Ashore by itself when the ship has stopped and the phone moves more than 1 km away over land. If it moves away over water, the app takes it that the ship has sailed. Either way a notification says so, and one tap corrects it and the log. The owner can also switch by hand.
+- **Signed off:** the menu has **I've left this ship**, and the app offers it after 24 hours ashore. A new ship gets its own name, size and logbook. Old logbooks are kept.
+
 ### Position
 
 - Only the phone's GPS chip is used, never WiFi or mobile-network location. A ship's WiFi can be on record at an old port and would put the ship there.
 - With the app open, the position updates every second. With **Record voyage** on, it also saves one position every 5 minutes with the screen off. Android requires a permanent notification for this.
-- Steel blocks GPS indoors. After 2 minutes without a fix, the app shows **Estimated**: it moves the last position along the route, or along the last course and speed if there is no route. A circle grows around the ship to show the uncertainty. After 24 hours it stops moving and shows **Last known**.
+- Steel blocks GPS indoors. After 2 minutes without a fix, the app shows **Estimated**: it moves the last position along the route, or along the last course and speed if there is no route. A circle grows around the ship to show the uncertainty. It stops after 24 hours, or 3 days if a route is set, and shows **Last known**.
+- **Type position:** the owner can enter latitude and longitude from a ship's display. It counts as a fix, so the app stays useful if the phone rarely sees the sky.
 - The ship points along its GPS course above 1 knot, and keeps its last heading below that.
-- **Fake GPS warning:** a red banner appears if the position jumps further than the ship could sail, the speed passes 30 knots, or GPS time is more than a minute off internet time. The app then uses the estimated position until GPS makes sense again or the owner taps **Trust GPS**. It can miss a careful fake, and the app says so.
+- **Fake GPS warning**, on board only: a red banner appears if the position jumps further than the ship could sail, the speed passes 30 knots, or GPS time is more than a minute off internet time. The app then uses the estimated position until GPS makes sense again or the owner taps **Trust GPS**. It can miss a careful fake, and the app says so.
 
 ### Weather
 
@@ -142,7 +153,7 @@ How the zoom behaves:
 | * Fish restaurant       4.1 km |
 |   [Call] [WhatsApp] [Map]      |
 |--------------------------------|
-| [Show taxi card]  [Google tab] |
+| [Taxi card] [Google Maps] [3D] |
 |--------------------------------|
 |    Ship   |  Starlink  |  Sky  |
 +--------------------------------+
@@ -151,17 +162,17 @@ How the zoom behaves:
 - **When:** it opens by itself after 30 minutes stopped within 10 km of a port, or any time by tapping a port.
 - **Saved before it is needed:** ashore the owner has neither Starlink nor a mobile network. The guide and the port's street map download when a destination is set, and refresh a day before arrival.
 - **Sections:** See, Eat, Taxi, Needs (pharmacy, cash machine, SIM card, supermarket, hospital, seafarers' centre) and Starred.
-- **Best first:** places the travel guide recommends come first, then the closest ones with a phone number. Permanently closed places are hidden.
-- **Google tab, on board only:** Google's own list with ratings, and its 3D city view where it exists. Google forbids saving its details, so the owner stars favourites on board. A star keeps the owner's note and the matching entry from the open data.
+- **Best first:** places the travel guide recommends come first, then the closest ones with a phone number. Permanently closed places are hidden. This list has no star ratings, so the Google Maps button is there for those.
+- **Google Maps button:** opens Google's own app at the port with the search already typed, showing ratings, reviews, photos and opening hours. It needs no key and no payment. Sharing a place from Google Maps to Ship Globe adds its name and link to Starred. Before arrival the app reminds the owner to save the port's area inside Google Maps too. Google does not allow that in every country. **3D** opens the city in Google Earth.
 - **Taxi:** taxi firms, ride apps that work in that country, the ship's agent, and **My drivers**, where the owner saves people they trust. There is no reliable public list of individual drivers. The app suggests booking over Starlink before leaving the ship, because calls ashore need a mobile network.
-- **Taxi card:** the gate address in large letters, in the local language and English. The owner marks the gate once per port with a long press.
+- **Taxi card:** a full-screen card for the driver. It has a built-in sentence, "Please take me to this port gate", in the local language and English, plus the port's local name, the gate on a map and its coordinates. The owner marks the gate once per port with a long press. The exact address also comes from the owner, typed or as a photo of the agent's card, so it is the one the terminal really uses.
 - **Back-on-board alarm:** the owner sets when to be back. The app works out when to leave from the distance to the gate, updates it as they move, and rings even on silent. Without internet it assumes 1.4 times the straight-line distance at 25 km/h, plus a 30-minute margin the owner can change.
 
 ## 6. Starlink page
 
 ```
 +--------------------------------+
-| 38 above you now               |
+| 412 above your horizon now     |
 |          .  ' . ' .            |
 |       '  .-''''''-.  .         |
 |      .  /          \  '        |
@@ -179,7 +190,7 @@ How the zoom behaves:
 ```
 
 - The planet with every Starlink satellite moving live. The ones above the ship's horizon light up. Tapping one shows its name, launch date, height, speed and distance.
-- **Next you can see** covers the next 24 hours for where the ship will be, not where it is now. A satellite counts only if the sky is dark (sun at least 6° below the horizon), the satellite is in sunlight, and it climbs at least 20° high.
+- **Next you can see** covers the next 24 hours for where the ship will be, not where it is now. Ashore or on leave, it uses the owner's own place. A satellite counts only if the sky is dark (sun at least 6° below the horizon), the satellite is in sunlight, and it climbs at least 20° high.
 - Each entry gives the time, how high to look, the direction by compass and from the bow, and the cloud forecast.
 - **Easy** means a train or brighter than magnitude 4. **Binoculars** means magnitude 4 to 7. Fainter ones are left out. When nothing is visible, the page says so and gives the next chance.
 - A train is ten or more satellites from one recent launch following the same path within 10 minutes.
@@ -200,7 +211,7 @@ How the zoom behaves:
 |                                |
 |           (+)  o Moon          |
 |--------------------------------|
-| [Align: Moon | Star | Bow]     |
+| [Align: Moon | Star | Ship]    |
 |--------------------------------|
 |    Ship   |  Starlink  |  Sky  |
 +--------------------------------+
@@ -208,7 +219,9 @@ How the zoom behaves:
 
 - **Camera** draws constellations over the live camera. **Dark sky** shows a realistic starry sky that also works indoors and by day.
 - Both show constellation lines and names, bright stars, planets, the Moon and the Sun, and any Starlink that can be seen now. Tapping a constellation gives its story and best months.
-- **No compass:** a steel ship bends it. The owner points at the Moon, a bright star or the ship's bow and taps **Align** once. The bow uses the GPS course, so it works by day and under cloud while the ship is moving. After that the phone's gyroscope follows, including when the ship rolls.
+- **No compass:** a steel ship bends it. The owner points at the Moon or a bright star and taps **Align** once. After that the phone's gyroscope follows, including when the ship rolls.
+- **Align: Ship** is a rough option for daylight and cloud. The owner points the phone along the ship's side, the way it is sailing, and the app uses the GPS course. It can be 5 to 10° out. Pointing at the bow itself would add about 6° more from a bridge wing.
+- If the phone has no gyroscope, the owner turns the sky with a finger and only the tilt follows the phone.
 - Before the first Align the sky is marked "direction not set". A reminder to align again appears after 15 minutes.
 - The whole page works offline.
 
@@ -225,16 +238,20 @@ How the zoom behaves:
 
 | Always on the phone | Saved whenever Starlink is there | Online only |
 |---|---|---|
-| Planet photos, coastlines, names, ports, stars, 3D ship, search | 7-day forecast around the ship and route, every 6 hours, up to 25 MB each time | Google ratings and 3D city |
+| Planet photos, coastlines, names, ports, stars, 3D ship, search | 7-day forecast around the ship and route, twice a day, up to 25 MB each time | Google Maps and Google Earth buttons |
 | GPS position, track, logbook | Satellite list, once a day | Forecast for places never opened |
 | Taxi card, alarm, My drivers | Guide and street map for the destination and the last 10 ports | |
+
+- Saving happens by itself over Starlink, even with the app closed. Android picks the exact moment, so it can run an hour or two late.
+- That is about 1.5 GB a month at most. A setting offers **Normal**, **Low** and **Only when I press Save**, and the app shows how much it used this month.
+- Playing 10 days of wind for the whole planet uses about 50 MB more. Zoomed in, it is far less.
 
 ## 10. Privacy and safety
 
 - Position and logbook never leave the phone. No account, no adverts, no tracking.
 - Requests to outside services never contain the ship's name, its numbers or the owner's name. They do show which area the app is asking about, as with any map.
 - The app says on first start that it is not for navigating the ship.
-- It is designed for the bridge wings and accommodation decks. ISGOTT says ordinary phones must stay out of areas that may hold flammable vapour.
+- It is designed for the bridge wings and accommodation decks, and works from inside too. Company and terminal rules on phones come first. ISGOTT says ordinary phones must stay out of areas that may hold flammable vapour.
 
 ## 11. Approaches considered
 
@@ -248,7 +265,7 @@ How the zoom behaves:
 Ways to build D:
 
 - **One map engine for the planet and the weather (chosen).** One zoom with no hand-over. MapLibre's documentation shows custom layers that stay correct while the planet flattens, and the flattening zoom can be set.
-- **Two engines, a 3D planet that hands over to a flat map.** The planet could look slightly better, but matching two cameras in the middle of a pinch breaks easily.
+- **Two engines, a 3D planet that hands over to a flat map.** The planet could look slightly better, but matching two cameras in the middle of a pinch breaks easily. Ship view does use a second engine, which is why it is joined by an automatic fly-in instead.
 - **CesiumJS for everything.** Strong 3D, but heavier on a phone and weaker for Windy-style maps.
 
 ## 12. How it will be made
@@ -256,7 +273,8 @@ Ways to build D:
 These are the builder's calls, not the owner's.
 
 - **App:** Capacitor 9, a web app inside a thin Android app, in TypeScript without a heavy interface framework. Android 10 or newer. The build machine cannot run an Android emulator, but it can test the web part in a browser and send the owner preview links.
-- **Small Android parts in Kotlin:** the voyage recorder, the motion sensors without the compass, and the alarm.
+- **Small Android parts in Kotlin:** the voyage recorder, the motion sensors without the compass, the alarm, and a scheduled saver.
+- **The scheduled saver** has to run the weather reader while the app is closed. Android documents a way to do this (JavaScriptEngine in a scheduled job), but it is untested here, so step 1 starts by proving it. If it fails, the app saves whenever it is open or recording a voyage, and says so.
 - **Main libraries:** MapLibre GL JS 6 (map), three.js (3D ship, satellites, sky), satellite.js, astronomy-engine, searoute-ts.
 - **Moving lines and weather colours** are our own map layers, because the ready-made ones only work on a flat map.
 - **The sea in Ship view** starts from the installed ocean skill, which has waves, wake and adjustable sea state. The tanker is our own model with no company logo.
@@ -268,11 +286,11 @@ These are the builder's calls, not the owner's.
 | Weather, waves, currents | ECMWF, GFS and Météo-France files published by Open-Meteo | Free for personal use | Yes |
 | Port street maps and places | Overture Maps | Free, with credit | Yes |
 | Travel guide text | Wikivoyage | Free, with credit | Yes |
-| Ratings, 3D city | Google, with its free demo key | Free, no card, 100 requests a day per service | No |
+| Ratings, reviews, photos, 3D city | Buttons that open Google Maps and Google Earth | Free, no key | Inside Google Maps only |
 | Satellites | CelesTrak | Free | Yes |
 | Stars, constellations | d3-celestial | Free | Yes, built in |
 
-- Google's demo key is meant for testing and leaves out reviews and photos. If it stops working, the rest of the guide is unaffected.
+- **Google's free demo key is not used.** Its terms say "Production use is strictly prohibited." Ratings inside this app would need the owner's own Google key with a bank card on file. That is an optional extra to decide in step 3.
 - The weather reader has a GPL licence. That is fine for personal use, but it must be looked at again before giving the app to anyone else.
 - **Planet photos:** the build machine cannot reach NASA's site at the moment. The preview starts with a copy 4,096 pixels wide from a free library. Sharper photos need the owner to allow one NASA address when asked.
 - **Settings > Credits** names every source that asks for it.
@@ -287,9 +305,9 @@ A big project, so it is built in steps. Each step has its own plan and ends with
 | Step | What the owner gets | What the owner checks |
 |---|---|---|
 | 0. Preview | A private link for the phone's browser: the planet turning into the weather screen, with real weather saved that day and a sample ship | Is this the look? Is it smooth on this phone? |
-| 1. Ship map | The installed app: real GPS, track, all weather layers, time slider, offline forecast, day/night/red | Position against the bridge, use in the cabin, battery |
+| 1. Ship map | The installed app: real GPS, typed positions, on board or ashore, track, all weather layers, time slider, offline forecast, day/night/red, and a phone check (GPS, gyroscope, camera) | Position against the bridge, how often GPS works in the cabin, battery |
 | 2. Voyage | 3D Ship view, route, arrival time, weather along the route, logbook, fake GPS warning | Arrival time over a few days |
-| 3. Port guide | Guide, Google tab, taxi card, My drivers, alarm | One real shore leave |
+| 3. Port guide | Guide, Google Maps button, taxi card, My drivers, alarm | The taxi card with the agent, then one real shore leave |
 | 4. Starlink | Live satellites, next visible passes | One predicted pass by eye |
 | 5. Sky | Camera and dark sky with alignment | Known stars line up |
 
@@ -298,6 +316,7 @@ A big project, so it is built in steps. Each step has its own plan and ends with
 ## 14. Risks
 
 - **Installing home-made apps:** in some countries Android now needs a one-time setup first: turn on developer mode, wait one day, then confirm. Google also offers free hobbyist accounts. This is done together in step 1.
+- **GPS may only work outside or near a window.** Step 1 shows how often. Typed positions and the estimate cover the gaps.
 - **Taxi numbers are thin in some ports** (section 16), so My drivers and the ship's agent matter most there.
 - **Open place data has mistakes.** The app shows where each entry came from and lets the owner hide bad ones.
 - **Ship WiFi may block some services.** The Data sources screen shows which, and saved data still works.
@@ -312,6 +331,7 @@ Exact colours and type, animation timing, storage format, how the weather is cut
 - One weather layer for the whole world is about 0.4 MB per time step at 25 km detail. The European wind forecast reaches 15 days twice a day (6 days in the runs between), the American one 16 days, currents about 9.
 - A street map of about 12 by 12 km (Fujairah harbour) is about 7.5 MB.
 - The route finder gave Fujairah to Rotterdam as 6,088 nm through Suez and 10,864 nm with the Red Sea avoided.
+- Links that open Google Maps need no key. Google Maps can save an area for use without internet, but not in every country.
 - Open place data within 12 km of eight tanker ports, by rough count:
 
 | Port | Food places | with a phone number | Taxi entries with a number |
@@ -325,10 +345,11 @@ Exact colours and type, animation timing, storage format, how the weather is cut
 | Santos | 5,709 | 4,783 | 83 |
 | Rotterdam (Botlek) | 1,957 | 1,666 | 108 |
 
-Sources: [MapLibre custom layers on a globe](https://maplibre.org/maplibre-gl-js/docs/examples/add-a-simple-custom-layer-on-a-globe/), [Open-Meteo terms](https://open-meteo.com/en/terms), [Overture Maps](https://docs.overturemaps.org/), [Wikivoyage: Fujairah](https://en.wikivoyage.org/wiki/Fujairah), [Google demo key](https://developers.google.com/maps/demo-key), [Google's storage rules](https://developers.google.com/maps/documentation/places/web-service/policies), [Windy prices](https://api.windy.com/map-forecast/pricing), [CelesTrak policy](https://celestrak.org/usage-policy.php), [Android developer verification](https://android-developers.googleblog.com/2026/03/android-developer-verification.html?hl=en), [ISGOTT on phones, via West P&I](https://www.westpandi.com/news-and-resources/news/august-2026/the-hidden-dangers-of-non-approved-portable-electr/)
+Sources: [MapLibre custom layers on a globe](https://maplibre.org/maplibre-gl-js/docs/examples/add-a-simple-custom-layer-on-a-globe/), [Open-Meteo terms](https://open-meteo.com/en/terms), [Overture Maps](https://docs.overturemaps.org/), [Wikivoyage: Fujairah](https://en.wikivoyage.org/wiki/Fujairah), [Google demo key terms](https://cloud.google.com/terms/maps-platform/demo-project-terms), [Google Maps links](https://developers.google.com/maps/documentation/urls/get-started), [Google offline maps](https://support.google.com/maps/answer/6291838), [Windy prices](https://api.windy.com/map-forecast/pricing), [CelesTrak policy](https://celestrak.org/usage-policy.php), [Android background JavaScript](https://developer.android.com/develop/ui/views/layout/webapps/jsengine), [Android developer verification](https://android-developers.googleblog.com/2026/03/android-developer-verification.html?hl=en), [ISGOTT on phones, via West P&I](https://www.westpandi.com/news-and-resources/news/august-2026/the-hidden-dangers-of-non-approved-portable-electr/)
 
 ## 17. Assumed until the owner says otherwise
 
 - A mid-range phone from the last three or four years. The preview shows whether that holds.
 - The first-version extras suggested earlier are all in: saved port guide, back-on-board alarm, taxi card, fake GPS warning, logbook, weather and waves.
+- The owner has said the internet on board is sufficient, so automatic saving is on from the start.
 - No fixed list of usual ports, so guides download for whichever port comes next.
