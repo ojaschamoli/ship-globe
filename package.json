@@ -1,0 +1,33 @@
+{
+  "name": "ship-globe",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "data:weather": "node tools/build-weather.mjs",
+    "data:planet": "node tools/build-planet.mjs",
+    "shots": "node tests/visual/shots.mjs"
+  },
+  "dependencies": {
+    "astronomy-engine": "2.1.19",
+    "maplibre-gl": "6.23.1"
+  },
+  "devDependencies": {
+    "@openmeteo/file-reader": "0.0.21",
+    "@types/geojson": "7946.0.16",
+    "@types/node": "22.20.8",
+    "d3-celestial": "0.7.35",
+    "geojson-vt": "5.0.4",
+    "searoute-ts": "2.3.2",
+    "shapefile": "0.6.6",
+    "sharp": "0.35.6",
+    "three-globe": "2.45.7",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2",
+    "vt-pbf": "3.1.3"
+  }
+}
