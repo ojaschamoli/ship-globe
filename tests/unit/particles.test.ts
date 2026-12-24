@@ -81,7 +81,7 @@ describe('the wind a line follows', () => {
   const frame = (u: Float32Array, v: Float32Array) => ({ time: 0, value: u, u, v });
 
   test('is blended between the two forecast times', () => {
-    const field = new VectorField(grid, { a: frame(flat(10), flat(0)), b: frame(flat(20), flat(-4)), mix: 0.25, exact: true });
+    const field = new VectorField(grid, { a: frame(flat(10), flat(0)), b: frame(flat(20), flat(-4)), mix: 0.25 });
     const out: [number, number] = [0, 0];
     expect(field.at(33, 12, out)).toBe(true);
     expect(out[0]).toBeCloseTo(12.5);
@@ -92,7 +92,7 @@ describe('the wind a line follows', () => {
     const u = flat(5);
     u[1 * 4 + 1] = NaN;
     const out: [number, number] = [0, 0];
-    expect(new VectorField(grid, { a: frame(u, flat(0)), b: frame(u, flat(0)), mix: 0, exact: true }).at(-85, 0, out)).toBe(false);
-    expect(new VectorField(grid, { a: frame(flat(0), flat(0)), b: frame(flat(0), flat(0)), mix: 0, exact: true }).at(10, 0, out)).toBe(false);
+    expect(new VectorField(grid, { a: frame(u, flat(0)), b: frame(u, flat(0)), mix: 0 }).at(-85, 0, out)).toBe(false);
+    expect(new VectorField(grid, { a: frame(flat(0), flat(0)), b: frame(flat(0), flat(0)), mix: 0 }).at(10, 0, out)).toBe(false);
   });
 });

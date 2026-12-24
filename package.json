@@ -16,16 +16,17 @@
     "@capacitor/android": "9.2.1",
     "@capacitor/app": "9.0.3",
     "@capacitor/core": "9.2.1",
+    "@openmeteo/file-reader": "0.0.21",
     "astronomy-engine": "2.1.19",
     "maplibre-gl": "6.23.1"
   },
   "devDependencies": {
     "@capacitor/cli": "9.2.1",
     "@fontsource/b612": "5.3.1",
-    "@openmeteo/file-reader": "0.0.21",
     "@types/geojson": "7946.0.16",
     "@types/node": "22.20.8",
     "d3-celestial": "0.7.35",
+    "fake-indexeddb": "6.2.9",
     "fflate": "0.8.4",
     "geojson-vt": "5.0.4",
     "polylabel": "2.1.0",
