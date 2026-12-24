@@ -19,6 +19,9 @@ export interface ShipNow {
   miles: number;
 }
 
+/** Somebody or something saw the ship there. Anything else is a guess, and the map has to show it as one. */
+export const isKnown = ({ sure }: Pick<ShipNow, 'sure'>): boolean => sure === 'gps' || sure === 'typed' || sure === 'recorded';
+
 /** A position read from a display on the ship. */
 export interface TypedPlace {
   lat: number;

@@ -98,6 +98,7 @@ const checkLayout = (page) =>
     const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.weather-buttons', '.planet-button', '.ship-button', '.console', '.tabs', '.hint', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
     const boxes = panels.map(([name, e]) => [name, e.getBoundingClientRect()]);
     const sheet = document.querySelector('.sheet:not([hidden])');
+    const place = sheet?.scrollTop;
     for (const [name, b] of boxes) {
       if (sheet && !name.startsWith('.sheet')) continue;
       if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) found.push(`${name} is cut off`);
@@ -126,6 +127,8 @@ const checkLayout = (page) =>
       const [b, c] = [range.getBoundingClientRect(), home.getBoundingClientRect()];
       if (b.left < c.left - 1 || b.right > c.right + 1 || b.top < c.top - 1 || b.bottom > c.bottom + 1) found.push(`"${node.textContent.trim()}" sticks out of its panel`);
     }
+    // The next picture shows the sheet as it opened.
+    if (sheet) sheet.scrollTop = place;
     return found;
   });
 

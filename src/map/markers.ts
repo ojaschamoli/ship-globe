@@ -1,5 +1,5 @@
 import { Marker, type Map as GlobeMap } from 'maplibre-gl';
-import type { ShipNow } from '../ship/estimate';
+import { isKnown, type ShipNow } from '../ship/estimate';
 
 /** A tanker seen from above, bow up. Our own drawing. */
 const HULL = `
@@ -55,7 +55,7 @@ export class ShipMarker {
       return;
     }
     const { map } = this;
-    const { lon, lat, course, sure, radiusNm } = ship;
+    const { lon, lat, course, radiusNm } = ship;
     const at = this.marker.setLngLat([lon, lat]).getElement();
     if (!this.shown) this.marker.addTo(map);
     this.shown = true;
@@ -72,7 +72,7 @@ export class ShipMarker {
     const wide = weather > 0.5 && doubt > HALF_SHIP ? `${Math.round(doubt * 2)}px` : '0';
     if (this.range.style.width !== wide) this.range.style.width = this.range.style.height = wide;
     at.classList.toggle('doubt', wide !== '0');
-    at.classList.toggle('unsure', sure === 'estimated' || sure === 'last-known');
+    at.classList.toggle('unsure', !isKnown(ship));
     at.classList.toggle('no-course', course === null);
     at.classList.toggle('named', weather < 0.5);
     at.style.pointerEvents = at.style.opacity === '0' ? 'none' : '';

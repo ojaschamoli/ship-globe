@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { seaAhead, shipAt, typedFix, wayAhead, type ShipNow } from '../../src/ship/estimate';
+import { isKnown, seaAhead, shipAt, typedFix, wayAhead, type ShipNow } from '../../src/ship/estimate';
 import type { Fix, Status } from '../../src/native/position';
 
 const MINUTE = 60_000;
@@ -164,4 +164,9 @@ describe('the line ahead of the ship', () => {
     expect(wayAhead(fix(), 59).at(-1)![2]).toBe(59);
     expect(wayAhead(fix({ speedKn: 0, course: null }), Infinity)).toEqual([]);
   });
+});
+
+test('a guess never looks like a known position', () => {
+  const kinds: ShipNow['sure'][] = ['gps', 'typed', 'recorded', 'estimated', 'last-known', 'unsaved'];
+  expect(kinds.filter((sure) => isKnown({ sure }))).toEqual(['gps', 'typed', 'recorded']);
 });
