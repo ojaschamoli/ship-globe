@@ -275,9 +275,9 @@ Ways to build D:
 
 These are the builder's calls, not the owner's.
 
-- **App:** Capacitor 9, a web app inside a thin Android app, in TypeScript without a heavy interface framework. Android 10 or newer. The build machine cannot run an Android emulator, but it can test the web part in a browser and send the owner preview links.
+- **App:** Capacitor 9, a web app inside a thin Android app, in TypeScript without a heavy interface framework. Android 10 or newer. The build machine can run a slow simulated tablet. Its web engine crashes there, also with an almost empty page, so it tests only the Android parts: GPS, recorder and notifications. The web part is tested in a desktop browser, and the two together on the owner's device.
 - **Small Android parts in Kotlin:** the voyage recorder, the motion sensors without the compass, the alarm, and a scheduled saver.
-- **The scheduled saver** has to run the weather reader while the app is closed. Android documents a way to do this (JavaScriptEngine in a scheduled job), but it is untested here, so step 1 starts by proving it. If it fails, the app saves whenever it is open or recording a voyage, and says so.
+- **The scheduled saver** has to run the weather reader while the app is closed. The way chosen is a hidden page in a scheduled job, because it can use the same code as the app. Only the owner's device can prove it, so the first app file already contains it and shows whether it worked. If it fails, the app saves whenever it is open or recording a voyage, and says so.
 - **Main libraries:** MapLibre GL JS 6 (map), three.js (3D ship, satellites, sky), satellite.js, astronomy-engine, searoute-ts.
 - **Moving lines and weather colours** are our own map layers, because the ready-made ones only work on a flat map.
 - **The sea in Ship view** starts from the installed ocean skill, which has waves, wake and adjustable sea state. The tanker is our own model with no company logo.
