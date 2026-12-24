@@ -16,6 +16,7 @@
     "maplibre-gl": "6.23.1"
   },
   "devDependencies": {
+    "@fontsource/b612": "5.3.1",
     "@openmeteo/file-reader": "0.0.21",
     "@types/geojson": "7946.0.16",
     "@types/node": "22.20.8",

@@ -165,20 +165,27 @@ async function landTiles() {
 // ---- stars ----------------------------------------------------------------
 
 async function stars() {
-  const { features } = JSON.parse(await readFile(new URL('d3-celestial/data/stars.6.json', LIBS), 'utf8'));
+  const { features } = JSON.parse(await readFile(new URL('d3-celestial/data/stars.8.json', LIBS), 'utf8'));
   const list = features
-    .map((f) => [(f.geometry.coordinates[0] + 360) % 360, f.geometry.coordinates[1], f.properties.mag, Number(f.properties.bv) || 0.6])
-    .filter(([, , mag]) => mag <= 5.8)
-    .sort((a, b) => a[2] - b[2])
-    .map(([ra, dec, mag, bv]) => [+ra.toFixed(3), +dec.toFixed(3), +mag.toFixed(1), +bv.toFixed(2)]);
-  await writeFile(new URL('stars.json', OUT), JSON.stringify(list));
-  console.log(`stars.json: ${list.length} stars`);
+    .map((f) => ({ ra: f.geometry.coordinates[0], dec: f.geometry.coordinates[1], mag: f.properties.mag, bv: Number(f.properties.bv) || 0.6 }))
+    .filter((s) => s.mag <= 7)
+    .sort((a, b) => a.mag - b.mag);
+  // Eight bytes a star: direction x, y, z, then brightness and colour.
+  const file = Buffer.alloc(list.length * 8);
+  list.forEach(({ ra, dec, mag, bv }, i) => {
+    const [a, d] = [(ra * Math.PI) / 180, (dec * Math.PI) / 180];
+    [Math.sin(a) * Math.cos(d), Math.sin(d), Math.cos(a) * Math.cos(d)].forEach((v, k) => file.writeInt16LE(Math.round(v * 32767), i * 8 + k * 2));
+    file.writeUInt8(Math.round(((mag + 2) / 10) * 255), i * 8 + 6);
+    file.writeUInt8(Math.round((Math.min(2, Math.max(-0.4, bv)) + 0.4) * 106), i * 8 + 7);
+  });
+  await writeFile(new URL('stars.bin', OUT), file);
+  console.log(`stars.bin: ${list.length} stars, ${mb(file.length)}`);
 }
 
 // ---- sample voyage --------------------------------------------------------
 
 async function voyage() {
-  const HOURS_SAILED = 104;
+  const HOURS_SAILED = 186;
   const line = seaRoute([-94.75, 29.35], [4.05, 51.98], { units: 'nauticalmiles' }).geometry.coordinates;
   // Two rounds of corner cutting turn the lane network's kinks into a ship-like track.
   const soften = (pts) => [pts[0], ...pts.slice(1).flatMap((b, i) => { const a = pts[i]; return [[a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]]; }), pts.at(-1)];

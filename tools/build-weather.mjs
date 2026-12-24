@@ -175,10 +175,9 @@ function shape(id, raw, sw, sh, layer, leadHours) {
     return layer.sea ? growSea(s.field, s.width, s.height) : s.field;
   };
   if (id === 'waves' || id === 'swell') {
-    const [all, from, period, anyWaves] = raw;
-    // Lakes and sea ice have no waves at all. The American model writes 0 there, the
-    // European one 0 with an empty period. Both should be empty.
-    const height = all.map((h, i) => ((anyWaves ? anyWaves[i] > 0 : period[i] > 0) ? h : NaN));
+    // Both models write a wave height of exactly 0 for lakes and sea ice: no data there.
+    const [all, from, period, waves = all] = raw;
+    const height = all.map((h, i) => (waves[i] > 0 ? h : NaN));
     // A place without swell has no direction or period to add to the average.
     const real = (field) => field.map((v, i) => (height[i] > 0 ? v : NaN));
     // Directions are averaged as arrows, so 350 and 10 give 0 and not 180.
