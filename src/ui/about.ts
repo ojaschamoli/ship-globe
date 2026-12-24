@@ -6,7 +6,7 @@ ${sample ? '<p>This is the page in a browser. The ship on it is made up.</p>' : 
 <p>Not for navigating the ship. The bridge has the real position, route and warnings.</p>
 <h2>Where the data comes from</h2>
 <ul>
-  <li>Weather: Open-Meteo.com (CC BY 4.0), from ECMWF, NOAA and Météo-France with the Copernicus Marine Service</li>
+  <li>Weather: Open-Meteo.com (CC BY 4.0), from ECMWF, NOAA, JMA and Météo-France with the Copernicus Marine Service</li>
   <li>Photos of the Earth by day and night: NASA</li>
   <li>Coastlines, ports and names: Natural Earth</li>
   <li>Stars: d3-celestial by Olaf Frohn</li>

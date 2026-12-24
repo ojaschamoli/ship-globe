@@ -4,6 +4,8 @@ export type Range = [number, number];
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+/** On a phone, ten days leave the name of one only just enough room. */
+const NAMED = 15 * HOUR;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -20,10 +22,14 @@ export function dayName(ms: number): string {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()}`;
 }
 
-/** Every day in the range, at its midnight or where the range begins. */
+/** Every day in the range, at its midnight or where the range begins. One of which little is left has no room for its name. */
 export function dayTicks([first, last]: Range): { ms: number; label: string }[] {
   const ticks = [];
-  for (let ms = first; ms < last; ms = Math.floor(ms / DAY) * DAY + DAY) ticks.push({ ms, label: dayName(ms) });
+  for (let ms = first; ms < last; ) {
+    const next = Math.floor(ms / DAY) * DAY + DAY;
+    ticks.push({ ms, label: Math.min(next, last) - ms < NAMED ? '' : dayName(ms) });
+    ms = next;
+  }
   return ticks;
 }
 

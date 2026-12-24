@@ -12,15 +12,16 @@ export class Clock {
   playing = false;
 
   constructor(
-    private readonly range: [number, number],
+    private range: [number, number],
     private readonly now: () => number = Date.now,
   ) {
     this.time = this.hold(now());
   }
 
-  /** True when the real time lies after the last hour of this forecast. */
-  get ended(): boolean {
-    return this.now() > this.range[1];
+  /** The forecast moves on with the real time. */
+  setRange(range: [number, number]): void {
+    this.range = range;
+    this.time = this.hold(this.live ? this.now() : this.time);
   }
 
   seek(ms: number): void {
@@ -36,7 +37,7 @@ export class Clock {
   }
 
   play(on: boolean): void {
-    if (on && this.time >= this.range[1]) this.time = this.ended ? this.range[0] : this.hold(this.now());
+    if (on && this.time >= this.range[1]) this.time = this.hold(this.now());
     this.playing = on;
     if (on) this.live = false;
   }

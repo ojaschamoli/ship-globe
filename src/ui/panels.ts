@@ -2,17 +2,20 @@ import './ui.css';
 import type { ShipNow } from '../ship/estimate';
 import { formatPosition } from '../ship/voyage';
 import type { Conditions } from '../weather/conditions';
-import { LAYERS, rampColors, rampPlace, type ColorLayerId } from '../weather/layers';
+import { LAYERS, placeOn, rampColors, type ColorLayerId } from '../weather/layers';
 import { ICONS } from './icons';
-import { readings } from './readings';
+import { ON_CARD, readings, WHEN_OPEN } from './readings';
 import { Sheets } from './sheets';
 import type { Offer, ShipText } from './ship-text';
+import type { Line } from './status';
 import { dayTicks, formatMoment, timeToX, xToTime, type Range } from './timeline';
 
 /** What the owner can do. The page carries it out. */
 export interface Actions {
   layer(id: ColorLayerId): void;
   pressure(on: boolean): void;
+  /** Changes between the usual forecast and the second one. */
+  opinion(): void;
   play(): void;
   seek(ms: number): void;
   now(): void;
@@ -37,7 +40,10 @@ export interface Place {
 }
 
 const HOUR = 3_600_000;
-const layerIds = Object.keys(LAYERS) as ColorLayerId[];
+/** A phone shows the first ones, and the others behind a button. A tablet has room for all. */
+const FIRST: ColorLayerId[] = ['wind', 'waves', 'swell', 'currents', 'rain'];
+const OTHERS: ColorLayerId[] = ['gusts', 'clouds', 'air', 'sea'];
+const CELLS = [...ON_CARD, ...WHEN_OPEN];
 
 /** Writes only when the text is new, so the browser has nothing to lay out again. */
 function put(element: Element, text: string): void {
@@ -47,22 +53,24 @@ function put(element: Element, text: string): void {
 const cell = `<div class="cell"><dt></dt><dd><i class="arrow">${ICONS.arrow}</i><b></b><span class="unit"></span><span class="more"></span></dd></div>`;
 const button = (name: string, icon: string, label: string, more = ''): string => `<button data-do="${name}" ${more}>${icon}<span>${label}</span></button>`;
 
+const layerButtons = (ids: ColorLayerId[]): string => ids.map((id) => button('layer', ICONS[id], LAYERS[id].label, `data-layer="${id}"`)).join('');
+
 const LAYOUT = `
 <div class="top">
-  <section class="card" aria-label="Ship">
+  <section class="card" aria-label="Ship" data-do="card">
     <header><h1></h1><p class="motion"></p><button class="close" data-do="closePlace" aria-label="Close this place">${ICONS.close}</button></header>
     <div class="where"><p class="position"></p><p class="state" role="status"></p></div>
     <div class="offers"><button data-do="allow"></button><button data-do="type">Type position</button></div>
-    <dl class="cells">${cell.repeat(6)}</dl>
+    <dl class="cells">${cell.repeat(CELLS.length)}</dl>
+    <button class="fold" data-do="card" aria-expanded="false" aria-label="More weather values">${ICONS.fold}</button>
   </section>
   <button class="moment" data-do="now"><b></b><span>Back to now</span></button>
 </div>
 <div class="side">
   <button class="menu-button square" data-do="menu" aria-label="Menu" aria-expanded="false">${ICONS.menu}</button>
   <div class="weather-buttons">
-    <div class="layers" role="group" aria-label="Weather layer">
-      ${layerIds.map((id) => button('layer', ICONS[id], LAYERS[id].label, `data-layer="${id}"`)).join('')}
-    </div>
+    <div class="layers first" role="group" aria-label="Weather layer">${layerButtons(FIRST)}${button('more', ICONS.more, 'More', 'class="more-layers" aria-expanded="false" aria-controls="others"')}</div>
+    <div class="layers others" id="others" role="group" aria-label="More weather layers">${layerButtons(OTHERS)}</div>
     <div class="layers switch">${button('pressure', ICONS.pressure, 'Pressure')}</div>
   </div>
   <div class="go">
@@ -72,7 +80,7 @@ const LAYOUT = `
 </div>
 <p class="hint">Zoom in to see the weather</p>
 <section class="console" aria-label="Time and colours">
-  <div class="key-head"><b></b><span class="status" role="status"></span></div>
+  <div class="key-head"><b></b><button class="source" data-do="opinion" hidden><span></span>${ICONS.swap}</button><span class="status" role="status"></span></div>
   <div class="key" aria-hidden="true"></div>
   <div class="time">
     <button class="play" data-do="play" aria-label="Play">${ICONS.play}</button>
@@ -103,7 +111,7 @@ export class Ui {
 
   constructor(
     host: HTMLElement,
-    private readonly range: Range,
+    private range: Range,
     private readonly actions: Actions,
     about: string,
   ) {
@@ -130,21 +138,32 @@ export class Ui {
     this.view = this.root.dataset.view = view;
   }
 
+  /** True while the card shows all its values. */
+  get opened(): boolean {
+    return this.root.classList.contains('opened');
+  }
+
   setLayer(id: ColorLayerId, pressure: boolean): void {
+    this.showOthers(false);
+    const more = this.find('.more-layers');
+    const other = OTHERS.includes(id);
+    more.setAttribute('aria-pressed', String(other));
+    put(more.querySelector('span')!, other ? LAYERS[id].label : 'More');
     for (const b of this.root.querySelectorAll<HTMLElement>('[data-layer]')) b.setAttribute('aria-pressed', String(b.dataset.layer === id));
     this.find('[data-do=pressure]').setAttribute('aria-pressed', String(pressure));
     const { title, unit, toUnit, ticks } = LAYERS[id];
     put(this.find('.key-head b'), `${title}, ${unit}`);
-    const colors = rampColors(id);
+    const [colors, place] = [rampColors(id), placeOn(id)];
     const css = (i: number): string => `rgb(${colors[i * 4]} ${colors[i * 4 + 1]} ${colors[i * 4 + 2]} / ${(colors[i * 4 + 3] / 255).toFixed(2)})`;
     const key = this.find('.key');
     key.style.backgroundImage = `linear-gradient(to right, ${Array.from({ length: 33 }, (_, i) => css(Math.min(255, i * 8))).join(', ')})`;
     key.innerHTML = ticks
       .map((tick) => {
-        const at = rampPlace(id, tick / toUnit);
+        const at = place(tick / toUnit);
         const i = Math.round(at * 255) * 4;
         const light = ((0.3 * colors[i] + 0.59 * colors[i + 1] + 0.11 * colors[i + 2]) * colors[i + 3]) / 255 > 150;
-        return `<span style="left:${(at * 100).toFixed(1)}%" class="${light ? 'on-light' : ''}">${tick}</span>`;
+        const side = at < 0.02 ? 'first' : at > 0.98 ? 'last' : '';
+        return `<span style="left:${(at * 100).toFixed(1)}%" class="${side} ${light ? 'on-light' : ''}">${String(tick).replace('-', '−')}</span>`;
       })
       .join('');
   }
@@ -172,10 +191,15 @@ export class Ui {
     this.find('.ship-button').setAttribute('aria-pressed', String(on));
   }
 
-  setStatus({ text, warn }: { text: string; warn: boolean }): void {
-    const status = this.find('.status');
-    put(status, text);
-    status.classList.toggle('warn', warn);
+  /** @param other the name of the forecast to change to, if there is one */
+  setStatus({ text, warn, source }: Line, other?: string): void {
+    const [button, status] = [this.find('.source'), this.find('.status')];
+    const tap = source && !!other;
+    button.hidden = !tap;
+    status.hidden = tap;
+    put(tap ? button.querySelector('span')! : status, text);
+    if (tap) button.setAttribute('aria-label', `Forecast: ${text}. Change to ${other}`);
+    for (const e of [button, status]) e.classList.toggle('warn', warn);
   }
 
   /** @param ship null while nobody knows where it is */
@@ -200,11 +224,32 @@ export class Ui {
     put(this.menu.querySelector('.recording')!, on ? 'On' : 'Off');
   }
 
-  /** Marks the hours of daylight on the time slider. */
-  setDays(days: Range[]): void {
+  /** The time that the slider covers, with its hours of daylight. */
+  setRange(range: Range, days: Range[]): void {
+    this.range = range;
+    this.drawScale();
     const at = (ms: number): string => `${timeToX(ms, this.range, 100).toFixed(2)}%`;
     const whole = this.range[1] - this.range[0];
     this.find('.daylight').innerHTML = days.map(([a, b]) => `<i style="left:${at(a)};width:${(((b - a) / whole) * 100).toFixed(2)}%"></i>`).join('');
+  }
+
+  /** Closes the other layers. Says whether they were open. */
+  closeOthers(): boolean {
+    const open = this.root.classList.contains('others-open');
+    this.showOthers(false);
+    return open;
+  }
+
+  private showOthers(on: boolean): void {
+    this.root.classList.toggle('others-open', on);
+    this.find('.more-layers').setAttribute('aria-expanded', String(on));
+  }
+
+  private openCard(on: boolean): void {
+    this.root.classList.toggle('opened', on);
+    const fold = this.find('.fold');
+    fold.setAttribute('aria-expanded', String(on));
+    fold.setAttribute('aria-label', on ? 'Fewer weather values' : 'More weather values');
   }
 
   private sheetChanged(open: string | null): void {
@@ -231,7 +276,9 @@ export class Ui {
     put(card.querySelector('.position')!, position);
     if (!weather) return;
     const cells = card.querySelectorAll<HTMLElement>('.cell');
-    readings(weather).forEach((r, i) => {
+    const all = readings(weather);
+    CELLS.forEach((id, i) => {
+      const r = all[id];
       const [dt, arrow, b, unit, more] = ['dt', '.arrow', 'b', '.unit', '.more'].map((s) => cells[i].querySelector<HTMLElement>(s)!);
       put(dt, r.label);
       put(b, r.value);
@@ -244,6 +291,8 @@ export class Ui {
 
   private tapped(event: MouseEvent): void {
     const b = (event.target as HTMLElement).closest<HTMLElement>('[data-do]');
+    if (b?.dataset.do === 'more') return this.showOthers(!this.root.classList.contains('others-open'));
+    this.showOthers(false);
     if (!b) return;
     const { actions } = this;
     switch (b.dataset.do) {
@@ -256,6 +305,9 @@ export class Ui {
       case 'tab':
         this.sheets.close();
         return b.dataset.tab! in COMING ? this.sheets.show(b.dataset.tab!) : undefined;
+      case 'card':
+        return this.openCard(!this.opened);
+      case 'opinion':
       case 'play':
       case 'now':
       case 'planet':

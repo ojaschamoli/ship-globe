@@ -1,8 +1,7 @@
 import { addProtocol } from 'maplibre-gl';
 import type { LightPictures } from '../map/light-layer';
 import type { VoyageData } from '../ship/voyage';
-import { tellConnection } from '../ui/loading';
-import { gunzip } from './pack';
+import { downloads } from '../ui/loading';
 import { keepTrying } from './retry';
 import { landFile, readPack } from './tilepack';
 
@@ -16,7 +15,7 @@ const load = (name: string, signal?: AbortSignal): Promise<ArrayBuffer> =>
       if (!res.ok) throw new Error(`${res.status} for ${name}`);
       return res.arrayBuffer();
     },
-    { tell: tellConnection, signal },
+    { tell: downloads.one(), signal },
   );
 
 /** Newer browsers have this. It is much faster than a loop, so the picture does not stop. */
@@ -32,12 +31,16 @@ async function loadData(name: string): Promise<ArrayBuffer> {
   return bytes.buffer;
 }
 
+async function gunzip(data: ArrayBuffer): Promise<ArrayBuffer> {
+  return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
 const packs = new Map<string, Promise<Map<string, Uint8Array>>>();
 
 /** Coasts, borders and names. Each file is fetched once, when the map first needs it. */
 function land(zoom: number): Promise<Map<string, Uint8Array>> {
   const name = landFile(zoom);
-  const pack = packs.get(name) ?? loadData(name).then(gunzip).then((bytes) => readPack(bytes.buffer as ArrayBuffer));
+  const pack = packs.get(name) ?? loadData(name).then(gunzip).then(readPack);
   packs.set(name, pack);
   return pack;
 }

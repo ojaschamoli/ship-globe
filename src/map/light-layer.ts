@@ -1,6 +1,5 @@
 import type { CustomLayerInterface, CustomRenderMethodInput } from 'maplibre-gl';
 import type { Vec3 } from '../astro/sun';
-import type { Grid } from '../weather/grid';
 import type { Pair } from '../weather/store';
 import { drawOver, eyeOf, Program, setImage, setTexture, SMOOTH } from './gl';
 import { cloudNoise } from './noise';
@@ -191,7 +190,6 @@ export class LightLayer implements CustomLayerInterface {
   private turn = 0;
   private pictures?: LightPictures;
   private cloudPair?: Pair;
-  private cloudGrid?: Grid;
   private cloudsStale = false;
   private cloudy = 0;
   private last = 0;
@@ -216,15 +214,18 @@ export class LightLayer implements CustomLayerInterface {
     this.pictures = pictures;
   }
 
-  setClouds(pair: Pair | null, grid: Grid): void {
+  setClouds(pair: Pair | null): void {
     if (!pair) return;
     if (pair.a !== this.cloudPair?.a || pair.b !== this.cloudPair?.b) this.cloudsStale = true;
     this.cloudPair = pair;
-    this.cloudGrid = grid;
   }
 
   get ready(): boolean {
-    return !!this.pictures && !!this.cloudTexture;
+    return !!this.pictures;
+  }
+
+  get hasClouds(): boolean {
+    return !!this.cloudTexture;
   }
 
   onAdd(_map: unknown, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
@@ -250,7 +251,7 @@ export class LightLayer implements CustomLayerInterface {
       this.last = now;
       p.vec('u_eye', eye.position).vec('u_centre', eye.centre).vec('u_right', eye.right).vec('u_up', eye.up);
       p.vec('u_sun', this.sun).num('u_cloudy', this.cloudy).num('u_cloudMix', this.cloudPair?.mix ?? 0).num('u_relief', this.relief ? 1 : 0);
-      p.vec('u_cloudSize', [this.cloudGrid?.width ?? 1, this.cloudGrid?.height ?? 1]);
+      p.vec('u_cloudSize', [this.cloudPair?.a.grid.width ?? 1, this.cloudPair?.a.grid.height ?? 1]);
       p.texture('u_lights', 0, this.lightsTexture).texture('u_water', 1, this.waterTexture).texture('u_clouds', 2, this.cloudTexture).texture('u_noise', 3, this.noiseTexture);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (this.starCount && this.weather < 1) {
@@ -285,14 +286,14 @@ export class LightLayer implements CustomLayerInterface {
       gl.bindVertexArray(null);
       this.starCount = this.pictures.stars.byteLength / 8;
     }
-    if (this.cloudsStale && this.cloudPair && this.cloudGrid) {
+    if (this.cloudsStale && this.cloudPair) {
       this.cloudsStale = false;
       const { a, b } = this.cloudPair;
-      const { width, height } = this.cloudGrid;
+      const { width, height } = a.grid;
       const both = new Uint8Array(width * height * 2);
       for (let i = 0; i < width * height; i++) {
-        both[i * 2] = a.seen![i] * 2.55;
-        both[i * 2 + 1] = b.seen![i] * 2.55;
+        both[i * 2] = a.value[i] * 2.55;
+        both[i * 2 + 1] = b.value[i] * 2.55;
       }
       this.cloudTexture = setTexture(gl, this.cloudTexture, { internal: gl.RG8, format: gl.RG, type: gl.UNSIGNED_BYTE, width, height, data: both, wrapX: true });
     }

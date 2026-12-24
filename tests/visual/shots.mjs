@@ -6,12 +6,12 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join, normalize } from 'node:path';
 import { pretendDevice } from './device.mjs';
+import { at, isWeather, playWeather, recorded } from './weather.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = new URL('../../dist/', import.meta.url).pathname;
 const OUT = new URL('./out/', import.meta.url).pathname;
-/** The page service hands out common file types only, so this server refuses every other one too. */
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.wasm': 'application/wasm' };
 
 /** Drawn at one pixel per point: this machine has no graphics chip, and sharper pictures take minutes. */
 export const SCREENS = {
@@ -40,11 +40,23 @@ async function blank(browser, url, screen, problems) {
   const page = await context.newPage();
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|software WebGL|swiftshader/i.test(m.text()) && problems.push(`${m.type()}: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`crash: ${e.message}`));
-  page.on('request', (r) => !r.url().startsWith(url) && !/^(blob|data):/.test(r.url()) && problems.push(`asked another site: ${r.url()}`));
+  page.on('request', (r) => !r.url().startsWith(url) && !isWeather(r.url()) && !/^(blob|data):/.test(r.url()) && problems.push(`asked another site: ${r.url()}`));
+  await playWeather(page);
   return page;
 }
 
 const opened = (page) => page.waitForFunction(() => window.shipGlobe?.ready(), null, { timeout: 60_000 });
+
+/** Everything that belongs on the screen has come: the map, its weather and the numbers. */
+const settled = (page) =>
+  page.waitForFunction(() => {
+    const { ready, globe, clock, store } = window.shipGlobe;
+    if (!ready() || !globe.shown(clock.time)?.exact) return false;
+    if (globe.weather > 0.5 && globe.pressure && !store.pair('pressure', clock.time)?.exact) return false;
+    return ![...document.querySelectorAll('.card .cell b, .pin-flag')].some((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.textContent.includes('…'));
+  }, null, { timeout: 45_000 })
+    // The words follow the map a moment later.
+    .then(() => page.waitForTimeout(200));
 
 export async function open(browser, url, screen, problems) {
   const page = await blank(browser, url, screen, problems);
@@ -65,7 +77,7 @@ export async function look(page, { lon, lat, closer = 0, layer = 'wind', pressur
     map.jumpTo({ center: [lon, lat], zoom: journey.fit + Math.log2(Math.cos((lat * Math.PI) / 180)) + closer });
   }, [lon, lat, closer, layer, pressure]);
   await page.waitForTimeout(600);
-  await page.waitForFunction(() => window.shipGlobe.ready(), null, { timeout: 30_000 });
+  await settled(page);
   await page.waitForTimeout(1500);
 }
 
@@ -109,9 +121,10 @@ const checkLayout = (page) =>
       if (sheet) e.scrollIntoView({ block: 'nearest' });
       const b = e.getBoundingClientRect();
       // Feel for the edges, as a thumb would: some targets are larger than they look.
+      const target = e.className === 'fold' ? e.closest('.card') : e;
       const reach = (dx, dy) => {
         let n = 0;
-        while (n < 60 && e.contains(document.elementFromPoint(b.left + b.width / 2 + dx * n, b.top + b.height / 2 + dy * n))) n++;
+        while (n < 60 && target.contains(document.elementFromPoint(b.left + b.width / 2 + dx * n, b.top + b.height / 2 + dy * n))) n++;
         return n;
       };
       const [wide, high] = [reach(1, 0) + reach(-1, 0) - 1, reach(0, 1) + reach(0, -1) - 1];
@@ -285,17 +298,56 @@ const STEPS = {
     const expect = (ok, what) => ok || problems.push(what);
     const { x, y } = await shipOnScreen(page);
     await page.touchscreen.tap(x, y);
-    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1, null, { timeout: 20_000 });
+    await settled(page);
     problems.push(...(await checkLayout(page)));
     await shot('ship');
+
+    // The card opens and closes, wherever it is tapped.
+    const values = () => page.evaluate(() => [...document.querySelectorAll('.card .cell')].filter((c) => c.checkVisibility()).map((c) => c.textContent.trim()));
+    const few = (await values()).length;
+    await page.tap('.card h1');
+    await settled(page);
+    const all = await values();
+    expect(few < 9 && all.length === 9 && all.every((v) => /^\D+[−\d–]/.test(v)), `the open card shows ${all.join(' | ')}`);
+    problems.push(...(await checkLayout(page)).map((p) => `open card: ${p}`));
+    await shot('card-open');
+    await page.tap('.fold');
+    expect((await values()).length === few, 'the card does not close again');
+
+    // The layers that a phone keeps behind a button.
+    if (await page.isVisible('.more-layers')) {
+      await page.tap('.more-layers');
+      problems.push(...(await checkLayout(page)).map((p) => `more layers: ${p}`));
+      await shot('more');
+      await page.tap('.others [data-layer=air]');
+      expect(!(await page.isVisible('.others')), 'the other layers stay open after a choice');
+      expect((await page.textContent('.more-layers')).trim() === 'Air' && (await page.getAttribute('.more-layers', 'aria-pressed')) === 'true', 'the button does not show the chosen layer');
+      await settled(page);
+      await shot('air');
+      await page.tap('[data-layer=wind]');
+      expect((await page.textContent('.more-layers')).trim() === 'More', 'the button keeps the name of the other layer');
+      await settled(page);
+    }
+
+    // The other forecast, and back.
+    const source = () => page.textContent('.source span');
+    expect((await source()).startsWith('ECMWF'), `the wind comes from ${await source()}`);
+    await page.tap('.source');
+    await settled(page);
+    expect((await source()).startsWith('GFS'), `after a tap the wind comes from ${await source()}`);
+    await shot('second-opinion');
+    await page.tap('.source');
+    await settled(page);
+    expect((await source()).startsWith('ECMWF'), 'a second tap does not bring the usual forecast back');
 
     const before = await clock(page);
     const at = await shipOnScreen(page);
     expect(before.live, 'does not start with the present');
     await page.tap('.play');
-    await page.waitForTimeout(2500);
+    await page.waitForTimeout(6000);
     const during = await clock(page);
-    expect(during.playing && during.time > before.time + 3 * HOUR, 'Play does not move the time');
+    expect(during.playing && during.time > before.time + 12 * HOUR, `Play moves the time by only ${((during.time - before.time) / HOUR).toFixed(1)} hours in 6 seconds`);
     const sailed = await shipOnScreen(page);
     expect(sailed.lon > at.lon, 'the ship does not sail while playing');
     expect(Math.hypot(sailed.x - at.x, sailed.y - at.y) < 12, 'the map does not sail along with the ship');
@@ -309,13 +361,14 @@ const STEPS = {
     await page.mouse.move(scale.x + scale.width * 0.6, y2, { steps: 4 });
     await page.mouse.up();
     const dragged = await clock(page);
-    const range = await page.evaluate(() => window.shipGlobe.store.range('wind'));
+    const range = await page.evaluate(() => window.shipGlobe.store.range(Date.now()));
     expect(Math.abs((dragged.time - range[0]) / (range[1] - range[0]) - 0.6) < 0.02, 'dragging does not set the time');
-    await page.waitForFunction(() => !window.shipGlobe.globe.waiting(window.shipGlobe.clock.time), null, { timeout: 20_000 });
+    await settled(page);
 
     const { width, height } = page.viewportSize();
     await page.touchscreen.tap(width * 0.4, height * 0.45);
     await page.waitForFunction(() => /\d/.test(document.querySelector('.pin-flag')?.textContent ?? '') && document.querySelector('.card').dataset.kind === 'place', null, { timeout: 10_000 });
+    await settled(page);
     problems.push(...(await checkLayout(page)));
     await shot('place');
     await page.tap('.close');
@@ -354,15 +407,28 @@ const STEPS = {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(800);
   },
-  /** Loses the connection while the owner drags the time, and gets it back. */
+  /** Loses the weather server while the owner drags the time, and gets it back. */
   async offline(page, shot, problems) {
-    await page.context().setOffline(true);
+    const expect = (ok, what) => ok || problems.push(what);
+    const says = (text) => page.waitForFunction((text) => (([source, status]) => (source.hidden ? status : source).textContent.startsWith(text))([document.querySelector('.source'), document.querySelector('.status')]), text, { timeout: 15_000 });
+    await look(page, { lon: -40, lat: 45, closer: 2.4, pressure: true });
+    const shown = () => page.evaluate(() => window.shipGlobe.store.pair('wind', window.shipGlobe.clock.time)?.exact);
+    page.link.online = false;
+    // What is here stays, and the page says how old it is.
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await says('Offline, forecast ');
+    expect(await shown(), 'the weather goes away with the connection');
+    await shot('offline');
     const scale = await page.locator('.scale').boundingBox();
     await page.mouse.click(scale.x + scale.width * 0.93, scale.y + scale.height / 2);
-    await page.waitForFunction(() => document.querySelector('.status').textContent.startsWith('No connection'), null, { timeout: 10_000 });
-    await shot('offline');
-    await page.context().setOffline(false);
-    await page.waitForFunction(() => !document.querySelector('.status').textContent.startsWith('No connection') && !window.shipGlobe.globe.waiting(window.shipGlobe.clock.time), null, { timeout: 15_000 });
+    await says('No connection');
+    await page.waitForTimeout(2500);
+    expect(!(await shown()), 'old weather passes as the weather of another day');
+    await shot('offline-later');
+    page.link.online = true;
+    await says('ECMWF');
+    expect(await shown(), 'the weather does not come back with the connection');
+    await page.tap('.now');
     // The browser writes a line for every refused download. That is expected here.
     problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
   },
@@ -378,7 +444,7 @@ const STEPS = {
     await shot('dateline-close');
   },
   async layers(page, shot) {
-    for (const layer of ['waves', 'swell', 'currents', 'rain', 'clouds']) {
+    for (const layer of ['wind', 'gusts', 'waves', 'swell', 'currents', 'rain', 'clouds', 'air', 'sea']) {
       await look(page, { lon: 75, lat: 2, closer: 2.3, layer });
       await shot(layer);
     }
@@ -410,21 +476,46 @@ const STARTS = {
     await opened(page);
     problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
   },
-  /** The link is opened after the forecast has run out: the page holds the last hour and says so. */
+  /** No weather server at the first start: the planet opens without clouds, and the weather comes when it can. */
+  async 'no-weather'(page, url, shot, problems) {
+    page.link.online = false;
+    await page.goto(url);
+    await opened(page);
+    await page.waitForTimeout(2600);
+    await shot('no-weather');
+    await page.evaluate(() => window.shipGlobe.globe.toPlace(-52, 42));
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && document.querySelector('.status').textContent === 'No connection, trying again', null, { timeout: 20_000 });
+    await page.waitForTimeout(1500);
+    problems.push(...(await checkLayout(page)));
+    await shot('no-weather-close');
+    const land = () => page.evaluate(() => window.shipGlobe.map.getLayoutProperty('land', 'visibility'));
+    if ((await land()) !== 'visible') problems.push('without weather nobody can tell land from sea');
+    page.link.online = true;
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await settled(page);
+    if ((await land()) === 'visible') problems.push('land covers the wind');
+    await shot('weather-back');
+    problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
+  },
+  /** More than two weeks without a connection: the forecast has run out. The page still opens, and says so. */
   async 'days-later'(page, url, shot, problems) {
-    await page.clock.setFixedTime(new Date(Date.now() + 14 * 24 * HOUR));
     await page.goto(url);
     await opened(page);
     await page.evaluate(() => window.shipGlobe.globe.toPlace(-52, 42));
-    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
-    await page.waitForFunction(() => /^This forecast ended/.test(document.querySelector('.status').textContent), null, { timeout: 5000 });
-    const [time, end] = await page.evaluate(() => [window.shipGlobe.clock.time, window.shipGlobe.store.range('wind')[1]]);
-    if (time !== end) problems.push('after the forecast has ended the page does not hold its last hour');
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1, null, { timeout: 20_000 });
+    await settled(page);
+    page.link.online = false;
+    await page.clock.setFixedTime(new Date(at + 16 * 24 * HOUR));
+    await page.reload();
+    await opened(page);
+    await page.evaluate(() => window.shipGlobe.globe.toPlace(-52, 42));
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && /^Saved forecast ended/.test(document.querySelector('.status').textContent), null, { timeout: 20_000 });
+    await page.waitForTimeout(500);
     problems.push(...(await checkLayout(page)));
     await shot('days-later');
-    await page.tap('.play');
-    await page.waitForTimeout(1500);
-    if (!(await page.evaluate(() => window.shipGlobe.clock.playing && window.shipGlobe.clock.time < window.shipGlobe.store.range('wind')[1]))) problems.push('an ended forecast cannot be played again');
+    const { time, live } = await clock(page);
+    if (!live || time !== at + 16 * 24 * HOUR) problems.push('without a forecast the page does not show the present');
+    problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
   },
   async 'no-graphics'(page, url, shot) {
     await page.addInitScript(() => {
@@ -553,7 +644,7 @@ const APP = {
     const known = await page.evaluate(() => window.shipGlobe.watch.line.map((piece) => piece.known));
     expect(known.join() === 'true,false,true,true,true' || known.join() === 'true,false,true,true', `the line has the pieces ${known.join()}`);
     await shot('track');
-    const start = await page.evaluate(() => window.shipGlobe.clock.range?.[0] ?? window.shipGlobe.store.range('wind')[0]);
+    const start = await page.evaluate(() => window.shipGlobe.store.range(Date.now())[0]);
     await page.evaluate((ms) => window.shipGlobe.clock.seek(ms), start);
     await page.waitForFunction(() => ['Recorded', 'Estimated, nothing was recorded'].includes(document.querySelector('.state').textContent), null, { timeout: 5000 });
     await shot('past');
@@ -646,25 +737,27 @@ async function run(only) {
       const browser = await launch();
       try {
         const picture = (page) => (what) => page.screenshot({ path: `${OUT}${name}-${what}.png` });
+        let page;
         if (name === 'start') {
-          const page = await blank(browser, url, SCREENS.phone, problems);
+          page = await blank(browser, url, SCREENS.phone, problems);
           await STARTS[steps[0]](page, url, picture(page), problems);
           lap(steps[0]);
         } else if (name === 'app') {
-          const page = await blank(browser, url, SCREENS.phone, problems);
+          page = await blank(browser, url, SCREENS.phone, problems);
           await page.addInitScript(pretendDevice);
           await page.goto(url);
           await opened(page);
           await APP[steps[0]](page, url, picture(page), problems);
           lap(steps[0]);
         } else {
-          const page = await open(browser, url, SCREENS[name], problems);
+          page = await open(browser, url, SCREENS[name], problems);
           lap('open');
           for (const step of steps) {
             await STEPS[step](page, picture(page), problems);
             lap(step);
           }
         }
+        problems.push(...page.link.wrong.map((w) => `weather: ${w}`));
       } catch (error) {
         problems.push(`stopped: ${error.message.split('\n')[0]}`);
       }
@@ -675,6 +768,7 @@ async function run(only) {
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
   server.close();
+  if (recorded.fetched) console.log(`recorded ${recorded.fetched} answers of the weather server`);
   process.exitCode = failed.length ? 1 : 0;
 }
 

@@ -7,7 +7,6 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "data:weather": "node tools/build-weather.mjs",
     "data:planet": "node tools/build-planet.mjs",
     "shots": "node tests/visual/shots.mjs",
     "app": "node tools/build-app.mjs"

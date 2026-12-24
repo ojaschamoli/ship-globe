@@ -1,12 +1,13 @@
-import { sampleGrid } from './grid';
+import { nearestCell, sampleGrid } from './grid';
 import { beaufort } from './layers';
-import type { Frame, LayerId, WeatherStore } from './store';
+import type { LayerId } from './sources';
+import type { Frame, PairSource } from './store';
 
 const KNOTS = 1.943844;
 const HOUR = 3_600_000;
 const DEG = 180 / Math.PI;
 
-export interface Sea {
+export interface Waves {
   metres: number;
   /** Degrees from north. Missing, like the seconds, where there is no swell: an eighth of the oceans at any time. */
   from?: number;
@@ -14,51 +15,68 @@ export interface Sea {
   seconds?: number;
 }
 
-/** The weather at one place and time. undefined: still loading. null: none here, as for waves on land. */
+/** The weather at one place and time. undefined: still loading, or not asked for. null: none here, as for waves on land. */
 export interface Conditions {
   wind?: { knots: number; from: number; force: number } | null;
-  waves?: Sea | null;
-  swell?: Sea | null;
-  current?: { knots: number; towards: number } | null;
+  /** Knots. */
+  gusts?: number | null;
+  waves?: Waves | null;
+  swell?: Waves | null;
+  currents?: { knots: number; towards: number } | null;
   /** Millimetres an hour. */
   rain?: number | null;
   /** Percent of the sky. */
   clouds?: number | null;
   /** Hectopascals. */
   pressure?: number | null;
+  /** Degrees Celsius, like the sea. */
+  air?: number | null;
+  sea?: number | null;
 }
 
-export function conditionsAt(store: Pick<WeatherStore, 'layers' | 'pair' | 'range'>, lon: number, lat: number, ms: number): Conditions {
+const ALL: readonly (keyof Conditions)[] = ['wind', 'gusts', 'waves', 'swell', 'currents', 'rain', 'clouds', 'pressure', 'air', 'sea'];
+
+/** @param wanted anything else is not even asked for */
+export function conditionsAt(source: PairSource, lon: number, lat: number, ms: number, wanted: readonly (keyof Conditions)[] = ALL): Conditions {
   /** One field of a layer at the place, blended between the two forecast times. */
   const read = (id: LayerId, field: 'value' | 'u' | 'v' | 'period'): number | null | undefined => {
-    if (ms > store.range(id)[1] + HOUR) return null;
-    const pair = store.pair(id, ms);
+    if (ms > source.last(id) + HOUR) return null;
+    const pair = source.pair(id, ms);
     if (!pair?.exact) return undefined;
-    const [a, b] = [pair.a, pair.b].map((frame: Frame) => sampleGrid(store.layers[id], frame[field]!, lon, lat));
+    // The colours of the sea go on over the land a little. The numbers do not.
+    const { grid, own } = pair.a;
+    if (own && !own[nearestCell(grid, lon, lat)]) return null;
+    const [a, b] = [pair.a, pair.b].map((frame: Frame) => sampleGrid(frame.grid, frame[field]!, lon, lat));
     // Swell that comes or goes between the two times has its period at one of them only.
     const value = field === 'period' && Number.isNaN(a) ? b : field === 'period' && Number.isNaN(b) ? a : a * (1 - pair.mix) + b * pair.mix;
     return Number.isNaN(value) ? null : value;
   };
   /** Where a layer is going to, in degrees from north. Blending east and north avoids the jump at 360. */
   const heading = (id: LayerId): number => (Math.atan2(read(id, 'u') ?? 0, read(id, 'v') ?? 0) * DEG + 360) % 360;
-  const sea = (id: 'waves' | 'swell'): Sea | null | undefined => {
-    const metres = read(id, 'value');
-    if (metres == null) return metres;
+  const waves = (id: 'waves' | 'swell') => (metres: number): Waves => {
     const seconds = read(id, 'period');
     return seconds == null ? { metres } : { metres, from: (heading(id) + 180) % 360, seconds };
   };
-
-  const wind = read('wind', 'value');
-  const current = read('currents', 'value');
-  return {
-    wind: wind == null ? wind : { knots: wind * KNOTS, from: (heading('wind') + 180) % 360, force: beaufort(wind * KNOTS) },
-    waves: sea('waves'),
-    swell: sea('swell'),
-    current: current == null ? current : { knots: current * KNOTS, towards: heading('currents') },
-    rain: read('rain', 'value'),
-    clouds: read('clouds', 'value'),
-    pressure: read('pressure', 'value'),
+  const same = (value: number): number => value;
+  const ways: { [id in keyof Conditions]-?: (value: number) => Conditions[id] } = {
+    wind: (speed) => ({ knots: speed * KNOTS, from: (heading('wind') + 180) % 360, force: beaufort(speed * KNOTS) }),
+    // Gusts and wind come from two forecasts. Where these disagree, a gust would be weaker than its own wind.
+    gusts: (speed) => Math.max(speed, read('wind', 'value') ?? 0) * KNOTS,
+    waves: waves('waves'),
+    swell: waves('swell'),
+    currents: (speed) => ({ knots: speed * KNOTS, towards: heading('currents') }),
+    rain: same,
+    clouds: same,
+    pressure: same,
+    air: same,
+    sea: same,
   };
+  return Object.fromEntries(
+    wanted.map((id) => {
+      const value = read(id, 'value');
+      return [id, value == null ? value : ways[id](value)];
+    }),
+  );
 }
 
 const POINTS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];

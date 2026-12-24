@@ -1,6 +1,6 @@
 import type { CustomLayerInterface, CustomRenderMethodInput } from 'maplibre-gl';
-import type { Grid } from '../weather/grid';
-import { LAYERS, rampColors, type ColorLayerId } from '../weather/layers';
+import { goesRound, type Grid } from '../weather/grid';
+import { placeOn, rampColors, type ColorLayerId } from '../weather/layers';
 import type { Frame, Pair } from '../weather/store';
 import { drawOver, MapProgram, setTexture, SMOOTH } from './gl';
 
@@ -20,11 +20,17 @@ void main() {
 const GRID_PLACE = /* glsl */ `
 const float PI = 3.141592653589793;
 uniform vec4 u_grid; // longitude of the first column, step, latitude of the first row, step
+uniform vec4 u_edges; // 1 where the window ends: west, south, east, north. 0 where it goes round or reaches a pole
 uniform vec2 u_size;
 vec2 gridPlace(vec2 map) {
-  float lon = map.x * 360.0 - 180.0;
+  float east = mod(map.x * 360.0 - 180.0 - u_grid.x, 360.0);
   float lat = atan(sinh(PI * (1.0 - 2.0 * map.y))) * 180.0 / PI;
-  return (vec2((lon - u_grid.x) / u_grid.y, (lat - u_grid.z) / u_grid.w) + 0.5) / u_size;
+  return (vec2(east / u_grid.y, (lat - u_grid.z) / u_grid.w) + 0.5) / u_size;
+}
+// 1 inside the window. Fades out over the last cells, so that no hard edge shows while more is loading.
+float inside(vec2 uv) {
+  vec4 cells = vec4(uv, 1.0 - uv) * u_size.xyxy + (1.0 - u_edges) * 1000.0;
+  return smoothstep(0.5, 6.0, min(min(cells.x, cells.y), min(cells.z, cells.w)));
 }`;
 
 const COLORS = /* glsl */ `#version 300 es
@@ -41,7 +47,7 @@ void main() {
   // Red: place on the colour scale. Green: 1 where there is data.
   vec2 v = mix(smoothTexture(u_a, uv, u_size).rg, smoothTexture(u_b, uv, u_size).rg, u_mix);
   vec4 c = texture(u_ramp, vec2(v.r / max(v.g, 0.004) * 0.99609375 + 0.001953125, 0.5));
-  float a = c.a * u_opacity * smoothstep(0.12, 0.5, v.g);
+  float a = c.a * u_opacity * smoothstep(0.12, 0.5, v.g) * inside(uv);
   color = vec4(c.rgb * a, a);
 }`;
 
@@ -65,14 +71,15 @@ void main() {
   float edge = 1.0 - smoothstep(half_ + 0.5, half_ + 1.5 * u_ratio, line);
   // Where lines would run together, they thin out.
   float room = 1.0 - smoothstep(0.10, 0.28, slope * u_ratio);
-  float a = max(ink * 0.82, edge * 0.28) * u_opacity * room;
+  float a = max(ink * 0.82, edge * 0.28) * u_opacity * room * inside(uv);
   color = vec4(mix(vec3(0.03, 0.08, 0.11), vec3(1.0), ink) * a, a);
 }`;
 
-interface Shown {
-  pair: Pair;
-  grid: Grid;
-}
+/** Where a window ends, for the shader. */
+const edgesOf = (g: Grid): number[] => {
+  const side = goesRound(g) ? 0 : 1;
+  return [side, g.lat0 <= -89 ? 0 : 1, side, g.lat0 + (g.height - 1) * g.latStep >= 89 ? 0 : 1];
+};
 
 /** Colours the map by the chosen weather, and draws lines of equal pressure on top. */
 export class FieldLayer implements CustomLayerInterface {
@@ -88,8 +95,8 @@ export class FieldLayer implements CustomLayerInterface {
   private appear = 0;
   private sure = 1;
   private last = 0;
-  private field?: Shown;
-  private pressure?: Shown;
+  private field?: Pair;
+  private pressure: Pair | null = null;
 
   private gl?: WebGL2RenderingContext;
   private colors?: MapProgram;
@@ -99,18 +106,18 @@ export class FieldLayer implements CustomLayerInterface {
   private ramp: WebGLTexture | null = null;
   private readonly textures = new Map<Frame, WebGLTexture>();
 
-  setFrames(id: ColorLayerId, pair: Pair | null, grid: Grid): void {
+  setFrames(id: ColorLayerId, pair: Pair | null): void {
     if (id !== this.look) {
       this.look = id;
       this.lookChanged = true;
       this.field = undefined;
       this.appear = 0;
     }
-    if (pair) this.field = { pair, grid };
+    if (pair) this.field = pair;
   }
 
-  setPressure(pair: Pair | null, grid: Grid): void {
-    this.pressure = pair ? { pair, grid } : undefined;
+  setPressure(pair: Pair | null): void {
+    this.pressure = pair;
   }
 
   onAdd(_map: unknown, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
@@ -154,11 +161,12 @@ export class FieldLayer implements CustomLayerInterface {
     }
   }
 
-  private draw(gl: WebGL2RenderingContext, program: ReturnType<MapProgram['use']>, { pair, grid }: Shown, copies: number[], used: Set<Frame>, texture: (frame: Frame) => WebGLTexture): void {
+  private draw(gl: WebGL2RenderingContext, program: ReturnType<MapProgram['use']>, pair: Pair, copies: number[], used: Set<Frame>, texture: (frame: Frame) => WebGLTexture): void {
     const [a, b] = [texture(pair.a), texture(pair.b)];
+    const { grid } = pair.a;
     used.add(pair.a).add(pair.b);
     program.texture('u_a', 0, a).texture('u_b', 1, b).num('u_mix', pair.mix);
-    program.vec('u_grid', [grid.lon0, grid.lonStep, grid.lat0, grid.latStep]).vec('u_size', [grid.width, grid.height]);
+    program.vec('u_grid', [grid.lon0, grid.lonStep, grid.lat0, grid.latStep]).vec('u_size', [grid.width, grid.height]).vec('u_edges', edgesOf(grid));
     gl.bindVertexArray(this.mesh!);
     for (const copy of copies) {
       program.num('u_copy', copy);
@@ -168,27 +176,24 @@ export class FieldLayer implements CustomLayerInterface {
 
   private colorTexture(gl: WebGL2RenderingContext, frame: Frame): WebGLTexture {
     return this.keep(frame, () => {
-      const { ramp, toUnit, power } = LAYERS[this.look];
-      const share = toUnit / ramp[ramp.length - 1][0];
-      const { value } = frame;
+      const place = placeOn(this.look);
+      const { value, grid } = frame;
       const bytes = new Uint8Array(value.length * 2);
       for (let i = 0; i < value.length; i++) {
         const v = value[i];
         if (v !== v) continue; // no data
-        const s = Math.min(1, v * share);
-        bytes[i * 2] = (power === 1 ? s : Math.sqrt(s)) * 255 + 0.5;
+        bytes[i * 2] = place(v) * 255 + 0.5;
         bytes[i * 2 + 1] = 255;
       }
-      const { width, height } = this.field!.grid;
-      return setTexture(gl, null, { internal: gl.RG8, format: gl.RG, type: gl.UNSIGNED_BYTE, width, height, data: bytes, wrapX: true });
+      const { width, height } = grid;
+      return setTexture(gl, null, { internal: gl.RG8, format: gl.RG, type: gl.UNSIGNED_BYTE, width, height, data: bytes, wrapX: goesRound(grid) });
     });
   }
 
   private pressureTexture(gl: WebGL2RenderingContext, frame: Frame): WebGLTexture {
-    return this.keep(frame, () => {
-      const { width, height } = this.pressure!.grid;
-      return setTexture(gl, null, { internal: gl.R16F, format: gl.RED, type: gl.FLOAT, width, height, data: frame.value.map((p) => p - 1000), wrapX: true });
-    });
+    const { grid, value } = frame;
+    const { width, height } = grid;
+    return this.keep(frame, () => setTexture(gl, null, { internal: gl.R16F, format: gl.RED, type: gl.FLOAT, width, height, data: value.map((p) => p - 1000), wrapX: goesRound(grid) }));
   }
 
   private keep(frame: Frame, make: () => WebGLTexture): WebGLTexture {

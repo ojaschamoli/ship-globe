@@ -1,7 +1,6 @@
 import { sunDirection } from './astro/sun';
 import { Clock } from './clock';
 import { loadPictures, loadVoyage, serveTiles } from './data/assets';
-import { keepTrying } from './data/retry';
 import { Globe } from './globe';
 import { PinMarker, ShipMarker } from './map/markers';
 import { zoomFor } from './map/journey';
@@ -17,24 +16,27 @@ import { Voyage } from './ship/voyage';
 import { ShipWatch } from './ship/watch';
 import { testSmoothness } from './smoothness';
 import { aboutText } from './ui/about';
-import { closeLoading, tellConnection } from './ui/loading';
+import { closeLoading } from './ui/loading';
 import { Ui, type Place } from './ui/panels';
 import { PhoneCheck } from './ui/phone-check';
 import { PositionSheet } from './ui/position-sheet';
-import { readings } from './ui/readings';
+import { ON_CARD, readings, WHEN_OPEN } from './ui/readings';
 import { RecorderSheet } from './ui/recorder-sheet';
 import { shipText } from './ui/ship-text';
 import { statusLine } from './ui/status';
 import { daylight } from './ui/timeline';
 import { Welcome } from './ui/welcome';
 import { conditionsAt } from './weather/conditions';
-import { LAYERS, type ColorLayerId } from './weather/layers';
+import type { ColorLayerId } from './weather/layers';
+import { LiveWeather, startWorker } from './weather/live';
+import { MODELS, recipeOf } from './weather/sources';
 import { WeatherStore } from './weather/store';
-import { openReader } from './weather/worker-reader';
 
 const RAD = Math.PI / 180;
-/** Which value of the card belongs on the flag of the pin. */
-const ON_FLAG: Record<ColorLayerId, number> = { wind: 0, waves: 1, swell: 2, currents: 3, rain: 4, clouds: 4 };
+const MINUTE = 60_000;
+/** Milliseconds between looking for a new forecast, and between looking for a lost server. */
+const LOOK = 30 * MINUTE;
+const LOOK_AGAIN = MINUTE;
 
 export async function start(): Promise<void> {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -43,12 +45,29 @@ export async function start(): Promise<void> {
   let back = (): boolean => false;
   onBack(() => back());
   serveTiles();
-  const reader = openReader();
-  const openStore = async (): Promise<WeatherStore> => WeatherStore.open('data/weather/', undefined, undefined, await reader);
-  const [position, store] = await Promise.all([inApp ? openPosition() : loadVoyage().then((data) => samplePosition(new Voyage(data))), keepTrying(openStore, { tell: tellConnection })]);
+  const worker = startWorker();
+  const position = inApp ? await openPosition() : samplePosition(new Voyage(await loadVoyage()));
   const watch = new ShipWatch(position);
   await watch.heard;
-  const range = store.range('wind');
+
+  /** The weather server did not answer the last time. */
+  let lost = false;
+  let lookedAt = -Infinity;
+  const store = new WeatherStore((ask, wait) => weather.frame(ask, wait));
+  const weather = new LiveWeather(worker, () => watch.now(), {
+    runs: (runs) => store.setRuns(runs, watch.now()),
+    reached(yes) {
+      if (yes && lost) store.answered();
+      lost = !yes;
+    },
+  });
+  const lookForWeather = (): void => {
+    lookedAt = performance.now();
+    weather.refresh();
+  };
+  lookForWeather();
+  addEventListener('online', lookForWeather);
+  let range = store.range(watch.now());
   const clock = new Clock(range, () => watch.now());
 
   const quality = new Quality();
@@ -81,6 +100,7 @@ export async function start(): Promise<void> {
       globe.pressure = on;
       ui.setLayer(globe.layer, on);
     },
+    opinion: () => (store.opinion = store.opinion === 'first' ? 'second' : 'first'),
     play: () => clock.play(!clock.playing),
     seek: (ms) => clock.seek(ms),
     now: () => clock.goLive(),
@@ -146,7 +166,7 @@ export async function start(): Promise<void> {
 
   /** What lies on top goes first: a sheet, a tapped place, then one view further out. */
   back = () => {
-    if (ui.sheets.close()) return true;
+    if (ui.sheets.close() || ui.closeOthers()) return true;
     if (!place) return globe.out();
     setPlace(null);
     return true;
@@ -171,14 +191,21 @@ export async function start(): Promise<void> {
     requestAnimationFrame(frame);
     const seconds = (now - last) / 1000;
     last = now;
+    // Also right after the screen was off for longer than this.
+    if (now - lookedAt > (lost ? LOOK_AGAIN : LOOK)) lookForWeather();
+    const next = store.range(watch.now());
+    if (next[0] !== range[0] || next[1] !== range[1]) {
+      clock.setRange((range = next));
+      daysAt = -Infinity;
+    }
     clock.tick(seconds, !globe.waiting(clock.time));
     const { time } = clock;
     const ship = watch.at(time);
     if (ship && !known) shipFound(ship);
-    if (!!ship !== known || now - daysAt > 60_000) {
+    if (!!ship !== known || now - daysAt > MINUTE) {
       known = !!ship;
       daysAt = now;
-      ui.setDays(daylight(range, sunUp, 20 * 60_000));
+      ui.setRange(range, daylight(range, sunUp, 20 * MINUTE));
     }
     if (watch.line !== line) globe.route.setPieces((line = watch.line));
     globe.route.sailed = ship?.miles ?? 0;
@@ -193,9 +220,9 @@ export async function start(): Promise<void> {
     ui.setFollowing(globe.following);
     ui.setRecording(watch.status.recording);
     // Numbers that change faster than this cannot be read.
-    if (now - writtenAt > 120) {
+    if (opened && now - writtenAt > 120) {
       writtenAt = now;
-      writeNumbers(time, view === 'weather');
+      writeNumbers(time);
     }
     // The planet stands still: draw it once a second to save the battery. The weather moves.
     const moving = globe.weather > 0 || clock.playing || !opened || now - fadedAt < 1500;
@@ -204,22 +231,29 @@ export async function start(): Promise<void> {
       map.triggerRepaint();
     }
     if (opened && (moving || map.isMoving()) && quality.tick(seconds)) globe.setQuality(LEVELS[quality.level]);
-    if (opened) return;
-    if (store.failing) tellConnection(true);
-    if (globe.ready) open();
+    if (!opened && globe.ready) open();
   }
 
-  function writeNumbers(time: number, weather: boolean): void {
-    const layer = store.layers[globe.layer];
-    ui.setStatus(statusLine({ failing: store.failing, loading: globe.waiting(time), now: watch.now(), time, run: Date.parse(layer.run), source: layer.source, layer: LAYERS[globe.layer].label, layerEnd: store.range(globe.layer)[1], forecastEnd: range[1] }));
+  function writeNumbers(time: number): void {
+    const { layer } = globe;
+    const pair = globe.shown(time);
+    const from = pair && { name: MODELS[pair.a.model].name, run: Math.min(pair.a.run, pair.b.run) };
+    const other = recipeOf(layer, store.opinion === 'first' ? 'second' : 'first').model;
+    ui.setStatus(
+      statusLine({ lost, loading: !pair?.exact, now: watch.now(), time, from: from ?? undefined, layerEnd: store.last(layer) }),
+      other === recipeOf(layer, store.opinion).model ? undefined : MODELS[other].full,
+    );
+
+    const ship = watch.at(time);
+    const at = place ?? ship;
+    // The ship's numbers are asked for on the planet already, so that they are there when the card slides in.
+    const wanted = [...ON_CARD, 'clouds', layer, ...(ui.opened ? WHEN_OPEN : [])] as const;
+    const conditions = at && conditionsAt(store.near(at.lon, at.lat, !clock.playing), at.lon, at.lat, time, wanted);
     if (place) {
-      const conditions = conditionsAt(store, place.lon, place.lat, time);
-      ui.setPlace(place, conditions);
-      const { value, unit, more } = readings(conditions)[ON_FLAG[globe.layer]];
-      pin.text = globe.layer === 'clouds' ? more : `${value} ${unit}`;
+      ui.setPlace(place, conditions!);
+      const { value, unit } = readings(conditions!)[layer];
+      pin.text = `${value} ${unit}`;
     } else {
-      const ship = watch.at(time);
-      const conditions = weather && ship ? conditionsAt(store, ship.lon, ship.lat, time) : null;
       ui.setShip(name(), ship, shipText(ship, watch.status, watch.now(), time), watch.status.gps === 'off', conditions);
     }
   }
@@ -246,6 +280,9 @@ export async function start(): Promise<void> {
       map, globe, store, watch, clock, quality, back,
       get journey() {
         return globe.journey;
+      },
+      get lost() {
+        return lost;
       },
       setLayer(id: ColorLayerId, isobars = true) {
         globe.pressure = isobars;

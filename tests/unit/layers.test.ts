@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { beaufort, colorAt, LAYERS, rampColors, rampPlace, type ColorLayerId } from '../../src/weather/layers';
+import { beaufort, colorAt, LAYERS, placeOn, rampColors, type ColorLayerId } from '../../src/weather/layers';
 
 const ids = Object.keys(LAYERS) as ColorLayerId[];
 const KNOT = 0.514444;
@@ -37,17 +37,46 @@ describe('weather colours', () => {
   test('the colours on the map are the ones in the key', () => {
     for (const id of ids) {
       const strip = rampColors(id);
-      const top = LAYERS[id].ramp[LAYERS[id].ramp.length - 1][0] / LAYERS[id].toUnit;
+      const { ramp, toUnit } = LAYERS[id];
+      const [low, top] = [ramp[0][0] / toUnit, ramp[ramp.length - 1][0] / toUnit];
       for (const share of [0.1, 0.35, 0.8]) {
-        const i = Math.round(rampPlace(id, top * share) * 255);
-        colorAt(id, top * share).forEach((c, k) => expect(Math.abs(strip[i * 4 + k] - c)).toBeLessThanOrEqual(6));
+        const value = low + (top - low) * share;
+        const i = Math.round(placeOn(id)(value) * 255);
+        colorAt(id, value).forEach((c, k) => expect(Math.abs(strip[i * 4 + k] - c)).toBeLessThanOrEqual(6));
       }
     }
   });
 
   test('stays on the last colour above the scale', () => {
-    expect(rampPlace('wind', 500)).toBe(1);
-    expect(rampPlace('wind', 0)).toBe(0);
+    expect(placeOn('wind')(500)).toBe(1);
+    expect(placeOn('wind')(0)).toBe(0);
+  });
+
+  test('a scale of degrees begins in the frost', () => {
+    for (const id of ['air', 'sea'] as const) {
+      const { ramp } = LAYERS[id];
+      expect(ramp[0][0]).toBeLessThan(0);
+      expect(placeOn(id)(ramp[0][0])).toBe(0);
+      expect(placeOn(id)(ramp[0][0] - 20)).toBe(0);
+      expect(placeOn(id)(ramp[ramp.length - 1][0])).toBe(1);
+      const [zero, ten] = [placeOn(id)(0), placeOn(id)(10)];
+      expect(zero).toBeGreaterThan(0);
+      expect(ten).toBeGreaterThan(zero);
+    }
+  });
+
+  test('cold is blue and warm is red', () => {
+    for (const id of ['air', 'sea'] as const) {
+      expect(hue(colorAt(id, 2))).toBeGreaterThan(190);
+      expect(hue(colorAt(id, 2))).toBeLessThan(260);
+      expect((hue(colorAt(id, 31)) + 20) % 360).toBeLessThan(45);
+    }
+  });
+
+  test('gusts have the colours and the moving lines of the wind', () => {
+    expect(LAYERS.gusts.ramp).toEqual(LAYERS.wind.ramp);
+    expect(LAYERS.gusts.lines).toBe(LAYERS.wind.lines);
+    expect(LAYERS.gusts.lines!.of).toBe('wind');
   });
 
   test('turns metres a second into knots', () => {

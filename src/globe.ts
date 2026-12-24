@@ -9,14 +9,18 @@ import { journeyFor, planetZoom, viewAfter, viewBefore, VIEWS, weatherAmount, zo
 import { LightLayer } from './map/light-layer';
 import { RouteLayer } from './map/route-layer';
 import { buildStyle, projectionFor } from './map/style';
+import { Outlook, viewBox, type View } from './map/view';
 import { photoSize, type LEVELS } from './quality';
 import { LAYERS, type ColorLayerId } from './weather/layers';
 import { highsAndLows } from './weather/pressure';
-import type { Frame, LayerId, WeatherStore } from './weather/store';
+import type { LayerId } from './weather/sources';
+import type { Frame, Pair, WeatherStore } from './weather/store';
 
 setWorkerUrl(workerUrl);
 
 const HOUR = 3_600_000;
+/** The first picture waits this many milliseconds for its clouds. After that they fade in when they come. */
+const PATIENCE = 2500;
 
 /** The planet, its weather and the ship's way on it. */
 export class Globe {
@@ -35,9 +39,15 @@ export class Globe {
   following = true;
 
   private at?: { lon: number; lat: number };
+  private readonly outlook = new Outlook();
+  /** Where the map is flying to. */
+  private bound: View | null = null;
+  private complete = Infinity;
   private styled = false;
   private told = -1;
   private marked: Frame | null = null;
+  /** Nothing to draw over the map yet, or no more. */
+  private bare = false;
 
   constructor(
     private readonly box: HTMLElement,
@@ -69,11 +79,15 @@ export class Globe {
     this.map.on('webglcontextlost', () => (this.styled = false));
     this.map.on('resize', () => this.fitScreen());
     this.map.on('dragstart', () => (this.following = false));
+    this.map.on('moveend', () => (this.bound = null));
   }
 
   /** True when the first picture is complete. */
   get ready(): boolean {
-    return this.styled && this.light.ready && this.map.areTilesLoaded();
+    if (!this.styled || !this.light.ready || !this.map.areTilesLoaded()) return false;
+    const now = performance.now();
+    this.complete = Math.min(this.complete, now);
+    return this.light.hasClouds || now - this.complete > PATIENCE;
   }
 
   setQuality({ ratio, lines, relief }: (typeof LEVELS)[number]): void {
@@ -98,21 +112,37 @@ export class Globe {
     this.weather = weatherAmount(planetZoom(map.getZoom(), map.getCenter().lat), this.journey);
     this.light.weather = this.field.weather = this.flow.weather = this.weather;
     this.light.setTime(sunDirection(time), skyRotation(time));
-    // The planet shows clouds; the weather map shows the chosen layer.
-    if (this.weather < 1) this.light.setClouds(store.pair('clouds', time), store.layers.clouds);
+    const { clientWidth: width, clientHeight: height } = this.box;
+    const { lng, lat } = map.getCenter();
+    const view = this.outlook.next({ lon: lng, lat, zoom: map.getZoom() }, this.bound, ship, this.journey, performance.now());
+    if (view) store.look(viewBox(view, width, height));
+
+    // The planet shows clouds; the weather map shows the chosen layer. It is asked for on the planet already, to be there in time.
+    if (this.weather < 1) this.light.setClouds(store.pair('deck', time));
+    if (this.weather === 0 && !view) return this.tellStyle();
+    const pair = store.pair(layer, time);
+    const { lines } = LAYERS[layer];
+    const moving = !lines ? null : lines.of === layer ? pair : store.pair(lines.of, time);
+    const isobars = this.pressure ? store.pair('pressure', time) : null;
     if (this.weather > 0) {
-      const pair = store.pair(layer, time);
-      this.field.stale = !pair?.exact;
-      this.field.setFrames(layer, pair, store.layers[layer]);
-      this.flow.setFrames(layer, pair, store.layers[layer]);
-      const lines = this.pressure ? store.pair('pressure', time) : null;
-      this.field.setPressure(lines, store.layers.pressure);
-      if (this.styled) this.markCentres(lines && (lines.mix < 0.5 ? lines.a : lines.b));
+      if (this.bare !== !pair) {
+        this.bare = !pair;
+        if (this.styled) this.orderLand();
+      }
+      this.field.stale = !pair || pair.off > HOUR;
+      this.field.setFrames(layer, pair);
+      this.flow.setFrames(layer, moving);
+      this.field.setPressure(isobars);
+      if (this.styled) this.markCentres(isobars && (isobars.mix < 0.5 ? isobars.a : isobars.b));
     }
-    if (this.styled && this.weather !== this.told && (Math.abs(this.weather - this.told) > 0.02 || this.weather === 0 || this.weather === 1)) {
-      this.told = this.weather;
-      map.setGlobalStateProperty('weather', this.weather);
-    }
+    this.tellStyle();
+  }
+
+  private tellStyle(): void {
+    if (!this.styled || this.weather === this.told) return;
+    if (Math.abs(this.weather - this.told) <= 0.02 && this.weather !== 0 && this.weather !== 1) return;
+    this.told = this.weather;
+    this.map.setGlobalStateProperty('weather', this.weather);
   }
 
   /** Moves the view by as much as the ship has moved. */
@@ -128,23 +158,29 @@ export class Globe {
     map.jumpTo({ center: [centre.lng + lon - at.lon, next], zoom: zoomFor(planetZoom(map.getZoom(), centre.lat), next) });
   }
 
-  /** True while the weather for this moment is still loading. */
-  waiting(time: number): boolean {
-    const needed = this.weather > 0.5 ? this.layer : 'clouds';
-    return !this.store.pair(needed, time)?.exact;
+  /** What the screen shows, or the closest there is. */
+  shown(time: number): Pair | null {
+    return this.store.pair(this.weather > 0.5 ? this.layer : 'deck', time);
   }
 
-  /** Playing: gets the next step ready, and downloads what comes a day later. */
+  /** True while there is nothing for this moment yet. Playing waits for it. */
+  waiting(time: number): boolean {
+    const pair = this.shown(time);
+    return !pair || (!pair.exact && pair.off > 0);
+  }
+
+  /** Playing: asks for what comes next. */
   lookAhead(time: number): void {
-    const onMap: LayerId[] = this.weather > 0.5 ? [this.layer] : ['clouds'];
-    if (this.weather > 0.5 && this.pressure) onMap.push('pressure');
-    for (const id of onMap) this.store.prepare(id, time + 6 * HOUR);
-    for (const id of onMap.concat(this.weather > 0.5 ? ['wind', 'waves', 'swell'] : [])) this.store.prefetch(id, time + 24 * HOUR);
+    const { store, layer } = this;
+    if (this.weather <= 0.5) return store.ahead('deck', time);
+    const next = new Set<LayerId>([layer, LAYERS[layer].lines?.of ?? layer]);
+    if (this.pressure) next.add('pressure');
+    for (const id of next) store.ahead(id, time);
   }
 
   /** The whole planet, turned to a place. */
   toPlanet(lon: number, lat: number, duration = 1800): void {
-    this.map.flyTo({ center: [lon, lat], zoom: zoomFor(this.journey.fit, lat), duration });
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit, lat) }, { duration });
   }
 
   /** One view closer to a place, or just back to it if it is out of sight. */
@@ -155,7 +191,7 @@ export class Globe {
     const inSight = this.weather < 0.5 || (at.x > w * 0.1 && at.x < w * 0.8 && at.y > h * 0.2 && at.y < h * 0.8);
     const target = inSight ? viewAfter(size) : Math.max(VIEWS[1], size);
     // The bottom panel covers more of the map than the top one: aim a little higher.
-    this.map.flyTo({ center: [lon, lat], zoom: zoomFor(this.journey.fit + target, lat), offset: [0, -h * 0.03], duration: 1500 });
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + target, lat) }, { offset: [0, -h * 0.03], duration: 1500 });
   }
 
   /** One view further out, around the same place. False when the whole planet is already in sight. */
@@ -164,8 +200,14 @@ export class Globe {
     if (view === null) return false;
     const { lng, lat } = this.map.getCenter();
     if (view === 0) this.toPlanet(lng, lat * 0.6, 1200);
-    else this.map.easeTo({ zoom: zoomFor(this.journey.fit + view, lat), duration: 700 });
+    else this.fly({ lon: lng, lat, zoom: zoomFor(this.journey.fit + view, lat) }, { duration: 700 });
     return true;
+  }
+
+  private fly(to: View, options: { duration: number; offset?: [number, number] }): void {
+    this.map.flyTo({ center: [to.lon, to.lat], zoom: to.zoom, ...options });
+    // Without animations it has arrived already.
+    if (this.map.isMoving()) this.bound = to;
   }
 
   /** How much closer than the whole planet the map is now. */
@@ -185,9 +227,9 @@ export class Globe {
     this.orderLand();
   }
 
-  /** Dark land covers the colours and lines of the sea, or gives rain and clouds a ground to stand on. */
+  /** Dark land covers the colours and lines of the sea, or gives rain and clouds a ground to stand on. Without any weather it is all there is to see. */
   private orderLand(): void {
-    const { land } = LAYERS[this.layer];
+    const land = this.bare ? 'over' : LAYERS[this.layer].land;
     this.map.setLayoutProperty('land', 'visibility', land === 'none' ? 'none' : 'visible');
     this.map.moveLayer('land', land === 'under' ? 'field' : 'border');
     this.map.moveLayer('flow', land === 'over' ? 'land' : 'route');
@@ -197,7 +239,7 @@ export class Globe {
   private markCentres(frame: Frame | null): void {
     if (frame === this.marked) return;
     this.marked = frame;
-    const centres = frame ? highsAndLows(this.store.layers.pressure, frame.value) : [];
+    const centres = frame ? highsAndLows(frame.grid, frame.value) : [];
     (this.map.getSource('centres') as GeoJSONSource).setData({
       type: 'FeatureCollection',
       features: centres.map((c) => ({

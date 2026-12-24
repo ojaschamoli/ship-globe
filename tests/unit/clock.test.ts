@@ -73,12 +73,30 @@ describe('the shown time', () => {
     expect(c.playing).toBe(false);
   });
 
-  test('opened after the forecast has ended, it shows the last moment and plays from the start', () => {
-    const { clock: c } = clock(24 * 13);
-    expect(c.time).toBe(END);
-    c.tick(1, true);
-    expect(c.time).toBe(END);
+  test('when the forecast moves on, now stays now and a picked time stays where it was', () => {
+    const { world, clock: c } = clock(14);
+    world.now += 12 * HOUR;
+    c.setRange([START + 24 * HOUR, END + 24 * HOUR]);
+    expect([hours(c), c.live]).toEqual([26, true]);
+    c.seek(START + 100 * HOUR);
+    c.setRange([START + 48 * HOUR, END + 48 * HOUR]);
+    expect([hours(c), c.live]).toEqual([100, false]);
+    c.seek(END + 48 * HOUR);
+    expect(c.time).toBe(END + 48 * HOUR);
+  });
+
+  test('goes on playing while the forecast moves on', () => {
+    const { clock: c } = clock(14);
     c.play(true);
-    expect(c.time).toBe(START);
+    c.tick(0.5, true);
+    c.setRange([START + 6 * HOUR, END + 6 * HOUR]);
+    expect([hours(c), c.playing]).toEqual([17, true]);
+  });
+
+  test('a picked time that is over moves to the first one there is', () => {
+    const { clock: c } = clock(14);
+    c.seek(START + 15 * HOUR);
+    c.setRange([START + 24 * HOUR, END + 24 * HOUR]);
+    expect(hours(c)).toBe(24);
   });
 });

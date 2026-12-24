@@ -1,4 +1,4 @@
-import { compass, type Conditions, type Sea } from '../weather/conditions';
+import { compass, type Conditions, type Waves } from '../weather/conditions';
 
 /** One value on a card, ready to print. */
 export interface Reading {
@@ -10,24 +10,39 @@ export interface Reading {
   towards?: number;
 }
 
+export type ReadingId = keyof Conditions;
+
+/** The values of a card in the order they stand there, and the ones it shows when it is opened. */
+export const ON_CARD: readonly ReadingId[] = ['wind', 'waves', 'swell', 'currents', 'rain', 'pressure'];
+export const WHEN_OPEN: readonly ReadingId[] = ['gusts', 'air', 'sea'];
+
 const LOADING = '…';
 const NOTHING = '–';
 
-/** The six values of a card, always in the same order. */
-export function readings(c: Conditions): Reading[] {
-  const reading = <T>(label: string, from: T | null | undefined, write: (value: T) => Omit<Reading, 'label'>): Reading =>
-    from == null ? { label, value: from === null ? NOTHING : LOADING, unit: '', more: '' } : { label, ...write(from) };
-  const sea = ({ metres, from, seconds }: Sea): Omit<Reading, 'label'> => {
+/** A whole number, with a real minus sign and without a sign on zero. */
+const whole = (value: number): string => String(Math.round(value) + 0).replace('-', '−');
+
+export function readings(c: Conditions): Record<ReadingId, Reading> {
+  const reading = <T>(label: string, from: T | null | undefined, write: (value: T) => Partial<Reading>): Reading => {
+    const empty = { label, value: from === null ? NOTHING : LOADING, unit: '', more: '' };
+    return from == null ? empty : { ...empty, ...write(from) };
+  };
+  const waves = ({ metres, from, seconds }: Waves): Partial<Reading> => {
     const height = { value: metres.toFixed(1), unit: 'm' };
-    if (from === undefined || seconds === undefined) return { ...height, more: '' };
+    if (from === undefined || seconds === undefined) return height;
     return { ...height, more: `${compass(from)}, ${Math.round(seconds)} s`, towards: (from + 180) % 360 };
   };
-  return [
-    reading('Wind', c.wind, (w) => ({ value: String(Math.round(w.knots)), unit: 'kn', more: `${compass(w.from)}, force ${w.force}`, towards: (w.from + 180) % 360 })),
-    reading('Waves', c.waves, sea),
-    reading('Swell', c.swell, sea),
-    reading('Current', c.current, (s) => ({ value: s.knots.toFixed(1), unit: 'kn', more: `to ${compass(s.towards)}`, towards: s.towards })),
-    reading('Rain', c.rain, (mm) => ({ value: mm.toFixed(1), unit: 'mm/h', more: c.clouds == null ? '' : `${Math.round(c.clouds)}% cloud` })),
-    reading('Pressure', c.pressure, (p) => ({ value: String(Math.round(p)), unit: 'hPa', more: '' })),
-  ];
+  const plain = (unit: string) => (value: number) => ({ value: whole(value), unit });
+  return {
+    wind: reading('Wind', c.wind, (w) => ({ value: whole(w.knots), unit: 'kn', more: `${compass(w.from)}, force ${w.force}`, towards: (w.from + 180) % 360 })),
+    gusts: reading('Gusts', c.gusts, plain('kn')),
+    waves: reading('Waves', c.waves, waves),
+    swell: reading('Swell', c.swell, waves),
+    currents: reading('Current', c.currents, (s) => ({ value: s.knots.toFixed(1), unit: 'kn', more: `to ${compass(s.towards)}`, towards: s.towards })),
+    rain: reading('Rain', c.rain, (mm) => ({ value: mm.toFixed(1), unit: 'mm/h', more: c.clouds == null ? '' : `${whole(c.clouds)}% cloud` })),
+    clouds: reading('Clouds', c.clouds, plain('%')),
+    pressure: reading('Pressure', c.pressure, plain('hPa')),
+    air: reading('Air', c.air, plain('°C')),
+    sea: reading('Sea', c.sea, plain('°C')),
+  };
 }

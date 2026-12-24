@@ -1,7 +1,7 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as GlobeMap } from 'maplibre-gl';
 import { Particles } from '../flow/particles';
-import { VectorField, type Grid } from '../weather/grid';
-import { LAYERS, type ColorLayerId } from '../weather/layers';
+import { VectorField } from '../weather/grid';
+import { LAYERS, type ColorLayerId, type Lines } from '../weather/layers';
 import type { Pair } from '../weather/store';
 import { drawOver, MapProgram, setTexture } from './gl';
 
@@ -107,13 +107,14 @@ export class FlowLayer implements CustomLayerInterface {
 
   constructor(private readonly map: GlobeMap) {}
 
-  setFrames(id: ColorLayerId, pair: Pair | null, grid: Grid): void {
+  /** @param pair the layer that the lines follow, which may be another one than the colours show */
+  setFrames(id: ColorLayerId, pair: Pair | null): void {
     if (id !== this.look) {
       this.look = id;
       this.field = undefined;
       this.points.restart();
     }
-    if (pair && LAYERS[id].line !== 'none') this.field = new VectorField(grid, pair);
+    if (pair) this.field = new VectorField(pair.a.grid, pair);
   }
 
   onAdd(_map: unknown, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
@@ -124,11 +125,12 @@ export class FlowLayer implements CustomLayerInterface {
 
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {
     const gl = this.gl!;
-    const { line } = LAYERS[this.look];
+    const { lines } = LAYERS[this.look];
     const time = performance.now() / 1000;
     const passed = Math.min(0.12, time - this.last);
     this.last = time;
-    if (this.weather <= 0 || !this.field || line === 'none') return;
+    if (this.weather <= 0 || !this.field || !lines) return;
+    const crest = lines.kind === 'crest';
     if (!this.lines) {
       this.lines = new MapProgram(gl, LINES, LINE_COLOR);
       this.empty = gl.createVertexArray();
@@ -136,26 +138,26 @@ export class FlowLayer implements CustomLayerInterface {
       this.points.restart();
     }
     const { clientWidth: width, clientHeight: height } = gl.canvas as HTMLCanvasElement;
-    this.points.setCount((((width + 2 * MARGIN) * (height + 2 * MARGIN)) / (line === 'crest' ? CREST_ROOM : STREAK_ROOM)) * this.density);
+    this.points.setCount((((width + 2 * MARGIN) * (height + 2 * MARGIN)) / (crest ? CREST_ROOM : STREAK_ROOM)) * this.density);
     this.waited += passed;
     while (this.waited >= STEP) {
       this.waited -= STEP;
-      this.advance(gl, width, height);
+      this.advance(gl, width, height, lines);
     }
 
     drawOver(gl);
     const program = this.lines.use(args).texture('u_moments', 0, this.moments).int('u_newest', this.newest);
     program.num('u_between', this.waited / STEP).num('u_middle', this.map.getCenter().lng / 360 + 0.5).vec('u_screen', [width, height]);
-    program.num('u_width', line === 'crest' ? 2.1 : 1.6).num('u_crest', line === 'crest' ? 11 : 0).num('u_opacity', this.weather * (line === 'crest' ? 0.85 : 0.8));
+    program.num('u_width', crest ? 2.1 : 1.6).num('u_crest', crest ? 11 : 0).num('u_opacity', this.weather * (crest ? 0.85 : 0.8));
     gl.bindVertexArray(this.empty!);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, ((line === 'crest' ? CREST_PARTS : STREAK_PARTS) + 1) * 2, this.points.count);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, ((crest ? CREST_PARTS : STREAK_PARTS) + 1) * 2, this.points.count);
     gl.bindVertexArray(null);
   }
 
-  private advance(gl: WebGL2RenderingContext, width: number, height: number): void {
+  private advance(gl: WebGL2RenderingContext, width: number, height: number, { kind, pace }: Lines): void {
     const { map, points, field, spot } = this;
     const centre = map.getCenter();
-    const loose = Math.sqrt(LAYERS[this.look].line === 'crest' ? CREST_ROOM : STREAK_ROOM) * 1.3;
+    const loose = Math.sqrt(kind === 'crest' ? CREST_ROOM : STREAK_ROOM) * 1.3;
     const degreesPerPixel = (360 / (512 * 2 ** map.getZoom())) * Math.cos((centre.lat * Math.PI) / 180);
     const spawn = (out: [number, number]): boolean => {
       // This sequence spreads points evenly, where chance alone would leave clumps and holes.
@@ -171,7 +173,7 @@ export class FlowLayer implements CustomLayerInterface {
       out[1] = at.lat;
       return true;
     };
-    points.step(STEP, (lon, lat, out) => field!.at(lon, lat, out), spawn, degreesPerPixel * LAYERS[this.look].pace);
+    points.step(STEP, (lon, lat, out) => field!.at(lon, lat, out), spawn, degreesPerPixel * pace);
     this.newest = (this.newest + 1) % MOMENTS;
     const rows = Math.ceil(points.count / WIDE);
     if (!rows) return;

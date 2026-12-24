@@ -25,6 +25,8 @@ const LEAST_MARGIN = 3;
 const WIDEST = 160;
 const FINE = 0.25;
 const COARSE = 0.5;
+/** No layer has wider cells than this, in degrees. */
+const WIDEST_CELL = 1;
 
 /** Does the last column meet the first? A window of the world has edges instead. */
 export const goesRound = (g: Grid): boolean => g.width * g.lonStep > 359.9;
@@ -33,15 +35,19 @@ export const isWide = (box: Box): boolean => box.east - box.west >= 360;
 /** Moves an edge out to the end of its block. */
 const outwards = (from: number, to: number, edge: number): [number, number] => [Math.floor((from - edge) / BLOCK) * BLOCK + edge, Math.ceil((to - edge) / BLOCK) * BLOCK + edge];
 
-/** The box to load for a view. It stays the same for as long as it serves. */
-export function wantedBox(view: Box, had?: Box): Box {
-  const besides = Math.max(LEAST_MARGIN, (view.east - view.west) * MARGIN);
-  const above = Math.max(LEAST_MARGIN, (view.north - view.south) * MARGIN);
+/**
+ * The box to load for a view. It stays the same for as long as it serves.
+ * @param least degrees around the view that a layer needs at any rate
+ */
+export function wantedBox(view: Box, had?: Box, least = LEAST_MARGIN): Box {
+  const besides = Math.max(least, (view.east - view.west) * MARGIN);
+  const above = Math.max(least, (view.north - view.south) * MARGIN);
   let [west, east] = outwards(view.west - besides, view.east + besides, -180);
   let [south, north] = outwards(view.south - above, view.north + above, -90);
   south = Math.max(-90, south);
   north = Math.min(90, north);
-  if (east - west > WIDEST || north === 90 || south === -90) [west, east] = [-180, 180];
+  // A view with a pole in it goes all the way round by itself. A pole that is only near just ends the box.
+  if (east - west > WIDEST) [west, east] = [-180, 180];
   const wide = east - west === 360;
   if (had && contains(had, view) && (!isWide(had) || wide)) return had;
   const turn = Math.floor((west + 180) / 360) * 360;
@@ -52,6 +58,12 @@ export function wantedBox(view: Box, had?: Box): Box {
 function contains(box: Box, view: Box): boolean {
   if (view.south < box.south || view.north > (box.north === 90 ? 90 : box.north - COARSE)) return false;
   return isWide(box) || [-360, 0, 360].some((turn) => view.west + turn >= box.west && view.east + turn <= box.east - COARSE);
+}
+
+/** Is a place well inside a box, with cells to blend with on every side? */
+export function covers(box: Box, lon: number, lat: number): boolean {
+  if (lat < box.south || (box.north < 90 && lat > box.north - WIDEST_CELL)) return false;
+  return isWide(box) || [-360, 0, 360].some((turn) => lon + turn >= box.west && lon + turn <= box.east - WIDEST_CELL);
 }
 
 /** The cells for a box. @param finest the forecast's own cells, or the smallest that make sense for a layer */
@@ -97,6 +109,14 @@ function columnAt(g: Grid, lon: number): number {
   if (goesRound(g)) return x;
   if (x <= g.width - 0.5) return Math.min(x, g.width - 1);
   return x - turn >= -0.5 ? 0 : NaN;
+}
+
+/** The cell closest to a place, or -1 when that is outside. */
+export function nearestCell(g: Grid, lon: number, lat: number): number {
+  const y = Math.round((lat - g.lat0) / g.latStep);
+  const x = columnAt(g, lon);
+  if (y < 0 || y >= g.height || Number.isNaN(x)) return -1;
+  return y * g.width + (Math.round(x) % g.width);
 }
 
 /**

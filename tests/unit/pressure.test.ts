@@ -22,3 +22,24 @@ test('finds the storm and the high, across 180 degrees too, and nothing else', (
   expect([high.lat, Math.round(high.hPa)]).toEqual([35, 1036]);
   expect(Math.abs(((high.lon - 179 + 540) % 360) - 180)).toBeLessThanOrEqual(1);
 });
+
+test('marks nothing at the edge of a window, where the air beyond is not known', () => {
+  /** The same air, seen through a window. */
+  const through = (west: number, south: number, size: number) => {
+    const g = { width: size, height: size, lat0: south, latStep: 1, lon0: west, lonStep: 1 };
+    const cells = Float32Array.from({ length: size * size }, (_, i) => field[(Math.floor(i / size) + south + 90) * 360 + (((i % size) + west + 180) % 360)]);
+    return highsAndLows(g, cells);
+  };
+  // The storm at 55 N 30 W is well inside, then cut by the western edge, then just beyond it: the deepest cell of the last two is no centre.
+  expect(through(-60, 30, 50).map((c) => [c.lon, c.lat, c.high])).toEqual([[-30, 55, false]]);
+  expect(through(-33, 30, 50)).toEqual([]);
+  expect(through(-28, 30, 50)).toEqual([]);
+  // Across 180 degrees a window goes on in the same direction.
+  expect(through(160, 15, 40).map((c) => [c.lat, c.high])).toEqual([[35, true]]);
+});
+
+test('looks past cells that are not there', () => {
+  const holes = field.map((v, i) => (Math.floor(i / 360) - 90 > 60 ? NaN : v));
+  expect(highsAndLows(grid, holes).filter((c) => c.lat > 0 && !c.high)).toEqual([]);
+  expect(highsAndLows(grid, holes).filter((c) => c.high)).toHaveLength(1);
+});

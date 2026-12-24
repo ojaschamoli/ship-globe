@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { goesRound, gridFor, isWide, sampleGrid, VectorField, wantedBox, type Box, type Grid } from '../../src/weather/grid';
+import { covers, goesRound, gridFor, isWide, nearestCell, sampleGrid, type Box, type Grid, VectorField, wantedBox } from '../../src/weather/grid';
 
 // Four columns 90 degrees apart, three rows 90 degrees apart.
 const GRID: Grid = { width: 4, height: 3, lat0: -90, latStep: 90, lon0: -180, lonStep: 90 };
@@ -110,14 +110,20 @@ describe('the window that is loaded for a view', () => {
     expect(box.east).toBeGreaterThanOrEqual(63);
   });
 
-  test('is the whole way round for a wide view and at the poles, with coarser cells', () => {
+  test('is the whole way round for a wide view, with coarser cells', () => {
     const wide = wantedBox(view(-60, -30, 60, 60));
     expect([wide.west, wide.east]).toEqual([-180, 180]);
     expect(isWide(wide)).toBe(true);
     expect(gridFor(wide, 0.25).lonStep).toBe(0.5);
-    const pole = wantedBox(view(10, 70, 40, 89));
-    expect(isWide(pole)).toBe(true);
-    expect(pole.north).toBe(90);
+  });
+
+  test('ends at a pole that is near but not in sight, and does not go round the planet for it', () => {
+    const north = wantedBox(view(-10, 20, 20, 78));
+    expect(isWide(north)).toBe(false);
+    expect(north.north).toBe(90);
+    expect(wantedBox(view(-10, -80, 20, -20)).south).toBe(-90);
+    // With the pole itself in sight a view goes all the way round.
+    expect(isWide(wantedBox(view(-170, 60, 190, 90)))).toBe(true);
   });
 
   test('gets fine again after zooming in from the planet', () => {
@@ -133,5 +139,33 @@ describe('the window that is loaded for a view', () => {
 
   test('is never finer than the forecast itself', () => {
     expect(gridFor(view(36, -2, 84, 30), 2)).toMatchObject({ width: 24, height: 16, lonStep: 2 });
+  });
+});
+
+describe('a place in a window', () => {
+  const box = { west: 172, south: -10, east: 188, north: 6 };
+  const grid = gridFor(box, 0.25);
+
+  test('a layer that looks further around gets a wider margin', () => {
+    const view = { west: 10, south: 10, east: 14, north: 13 };
+    const [near, far] = [wantedBox(view), wantedBox(view, undefined, 8)];
+    expect(near.west).toBeLessThanOrEqual(7);
+    expect([far.west, far.south]).toEqual([expect.toSatisfy((v: number) => v <= 2), expect.toSatisfy((v: number) => v <= 2)]);
+    expect([far.east, far.north]).toEqual([expect.toSatisfy((v: number) => v >= 22), expect.toSatisfy((v: number) => v >= 21)]);
+  });
+
+  test('is found on both sides of 180 degrees, and nowhere else', () => {
+    expect(nearestCell(grid, 172, -10)).toBe(0);
+    expect(nearestCell(grid, -179.9, -10)).toBe(32);
+    expect(nearestCell(grid, 180.1, -9.8)).toBe(grid.width + 32);
+    for (const [lon, lat] of [[171, 0], [-171, 0], [180, 7], [180, -11]]) expect(nearestCell(grid, lon, lat)).toBe(-1);
+  });
+
+  test('lies well inside, with cells to blend with on every side', () => {
+    expect(covers(box, 173, 0)).toBe(true);
+    expect(covers(box, -173.5, 0)).toBe(true);
+    expect(covers(box, 187.9, 0)).toBe(false);
+    expect(covers(box, 180, 5.9)).toBe(false);
+    expect(covers({ west: -180, south: -90, east: 180, north: 90 }, 179.99, 89.9)).toBe(true);
   });
 });

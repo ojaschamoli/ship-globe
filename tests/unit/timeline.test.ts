@@ -28,9 +28,15 @@ describe('time slider', () => {
   });
 
   test('names a first day that starts in the middle', () => {
-    const ticks = dayTicks([START + 12 * HOUR, START + 60 * HOUR]);
+    const ticks = dayTicks([START + 9 * HOUR, START + 66 * HOUR]);
     expect(ticks.map((t) => t.label)).toEqual(['Thu 24', 'Fri 25', 'Sat 26']);
-    expect(ticks[0].ms).toBe(START + 12 * HOUR);
+    expect(ticks[0].ms).toBe(START + 9 * HOUR);
+  });
+
+  test('leaves out the name of a day with no room for it, but not its mark', () => {
+    const ticks = dayTicks([START + 18 * HOUR, START + 54 * HOUR]);
+    expect(ticks.map((t) => t.label)).toEqual(['', 'Fri 25', '']);
+    expect(ticks.map((t) => (t.ms - START) / HOUR)).toEqual([18, 24, 48]);
   });
 
   test('finds the hours of daylight', () => {

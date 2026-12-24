@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { keepTrying } from '../../src/data/retry';
+import { Downloads, keepTrying } from '../../src/data/retry';
 
 describe('a download over a shaky connection', () => {
   test('is tried until it works, with growing pauses, and says how it goes', async () => {
@@ -29,7 +29,25 @@ describe('a download over a shaky connection', () => {
       if (++tries === 2) wanted.abort();
       throw new Error('offline');
     };
-    await expect(keepTrying(make, { signal: wanted.signal, pause: async () => {} })).rejects.toThrow(/abort/i);
+    const said: boolean[] = [];
+    await expect(keepTrying(make, { tell: (failing) => said.push(failing), signal: wanted.signal, pause: async () => {} })).rejects.toThrow(/abort/i);
     expect(tries).toBe(2);
+    // Nobody waits for it, so it does not count as failing any more.
+    expect(said.at(-1)).toBe(false);
   });
+});
+
+test('"No connection" stays until every download that failed is through', () => {
+  const said: boolean[] = [];
+  const downloads = new Downloads((failing) => said.push(failing));
+  const [photo, names, stars] = [downloads.one(), downloads.one(), downloads.one()];
+  photo(true);
+  names(true);
+  stars(false);
+  expect(said.at(-1)).toBe(true);
+  photo(false);
+  expect(said.at(-1)).toBe(true);
+  names(true);
+  names(false);
+  expect(said.at(-1)).toBe(false);
 });
