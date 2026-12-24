@@ -120,7 +120,7 @@ void main() {
     }
   }
 
-  over(acc, vec3(0.012, 0.026, 0.052), 0.925 * (1.0 - day));
+  over(acc, vec3(0.018, 0.040, 0.078), 0.78 * (1.0 - day));
   acc.rgb += vec3(1.0, 0.76, 0.44) * lamps * (1.0 - day) * (1.0 - cloud * 0.7) * 1.15;
 
   float cloudDay = smoothstep(-0.10, 0.26, sun);
@@ -238,7 +238,8 @@ export class LightLayer implements CustomLayerInterface {
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {
     const gl = this.gl!;
     this.prepare(gl);
-    const globe = args.shaderData.variantName !== 'mercator' && args.defaultProjectionData.projectionTransition > 0.999;
+    // Under the full weather map there is nothing to see but its dark base.
+    const globe = this.weather < 1 && args.shaderData.variantName !== 'mercator' && args.defaultProjectionData.projectionTransition > 0.999;
     drawOver(gl);
     gl.bindVertexArray(this.empty!);
     const p = this.light!.use().num('u_weather', this.weather).num('u_globe', globe ? 1 : 0);

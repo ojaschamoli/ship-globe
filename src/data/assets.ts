@@ -1,24 +1,20 @@
 import { addProtocol } from 'maplibre-gl';
 import type { LightPictures } from '../map/light-layer';
 import type { VoyageData } from '../ship/voyage';
+import { tellConnection } from '../ui/loading';
 import { gunzip } from './pack';
+import { keepTrying } from './retry';
 import { readPack } from './tilepack';
 
 const PLANET = 'data/planet/';
 
-/** Fetches one of our own files, and tries again if the connection drops. */
-async function load(name: string): Promise<ArrayBuffer> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const res = await fetch(PLANET + name);
-      if (!res.ok) throw new Error(`${res.status} for ${name}`);
-      return await res.arrayBuffer();
-    } catch (error) {
-      if (attempt === 5) throw error;
-      await new Promise((go) => setTimeout(go, 800 * 2 ** attempt));
-    }
-  }
-}
+/** Fetches one of our own files, however long the connection takes to come back. */
+const load = (name: string): Promise<ArrayBuffer> =>
+  keepTrying(async () => {
+    const res = await fetch(PLANET + name);
+    if (!res.ok) throw new Error(`${res.status} for ${name}`);
+    return res.arrayBuffer();
+  }, tellConnection);
 
 const once = <T>(make: () => Promise<T>): (() => Promise<T>) => {
   let made: Promise<T> | undefined;

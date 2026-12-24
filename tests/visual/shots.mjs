@@ -1,6 +1,6 @@
 // Opens the built page at the owner's screen sizes, takes pictures, and fails on any
 // error or any request to another site.
-// Run: npm run build && npm run shots -- [name ...]      Pictures: tests/visual/out/
+// Run: npm run build && npm run shots -- [screen or screen:step ...]      Pictures: tests/visual/out/
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -14,6 +14,8 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 /** Drawn at one pixel per point: this machine has no graphics chip, and sharper pictures take minutes. */
 export const SCREENS = {
   phone: { width: 360, height: 800, deviceScaleFactor: 1 },
+  /** What is left of a phone's screen between the bars of a browser. */
+  short: { width: 360, height: 640, deviceScaleFactor: 1 },
   tall: { width: 412, height: 915, deviceScaleFactor: 1 },
   tablet: { width: 800, height: 1280, deviceScaleFactor: 1 },
   wide: { width: 1280, height: 800, deviceScaleFactor: 1 },
@@ -29,18 +31,26 @@ export function serve() {
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, url: `http://127.0.0.1:${server.address().port}/` })));
 }
 
-export async function open(browser, url, screen, problems) {
+/** A new page that writes down every error and every request to another site. */
+async function blank(browser, url, screen, problems) {
   const context = await browser.newContext({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: screen.deviceScaleFactor, hasTouch: true, reducedMotion: screen.reducedMotion });
   const page = await context.newPage();
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|software WebGL|swiftshader/i.test(m.text()) && problems.push(`${m.type()}: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`crash: ${e.message}`));
   page.on('request', (r) => !r.url().startsWith(url) && !/^(blob|data):/.test(r.url()) && problems.push(`asked another site: ${r.url()}`));
-  await page.goto(url);
-  await page.waitForFunction(() => window.shipGlobe?.ready(), null, { timeout: 60_000 });
   return page;
 }
 
-export const launch = () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const opened = (page) => page.waitForFunction(() => window.shipGlobe?.ready(), null, { timeout: 60_000 });
+
+export async function open(browser, url, screen, problems) {
+  const page = await blank(browser, url, screen, problems);
+  await page.goto(url);
+  await opened(page);
+  return page;
+}
+
+export const launch = (args = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']) => chromium.launch({ args });
 
 mkdirSync(OUT, { recursive: true });
 
@@ -113,6 +123,18 @@ const checkLayout = (page) =>
     return found;
   });
 
+/** Average brightness of the map, from 0 to 255. Runs in the page. */
+const brightness = async () => {
+  const { map } = window.shipGlobe;
+  const shown = new Promise((ok) => map.once('render', () => createImageBitmap(map.getCanvas(), { resizeWidth: 64, resizeHeight: 64 }).then(ok)));
+  map.triggerRepaint();
+  const canvas = new OffscreenCanvas(64, 64);
+  const c = canvas.getContext('2d');
+  c.drawImage(await shown, 0, 0);
+  const { data } = c.getImageData(0, 0, 64, 64);
+  return data.reduce((sum, v, i) => (i % 4 < 3 ? sum + v : sum), 0) / (64 * 64 * 3);
+};
+
 const shipOnScreen = (page) =>
   page.evaluate(() => {
     const { map, voyage, clock } = window.shipGlobe;
@@ -128,6 +150,78 @@ const STEPS = {
   async planet(page, shot, problems) {
     problems.push(...(await checkLayout(page)));
     await shot('planet');
+  },
+  /** Every panel at many sizes: browsers and split screens take their share of a screen. */
+  async layout(page, shot, problems) {
+    const sizes = [[360, 740], [360, 640], [360, 560], [412, 700], [600, 700], [800, 1130], [1000, 560], [1280, 700], [1280, 620], [800, 360], [800, 300], [915, 330]];
+    const check = async (what) => {
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(250);
+        problems.push(...(await checkLayout(page)).map((p) => `${what} at ${width} by ${height}: ${p}`));
+        if (what !== 'planet') await shot(`${what}-${width}x${height}`);
+      }
+    };
+    await check('planet');
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(() => window.shipGlobe.globe.toPlace(-52, 42));
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await check('ship');
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.waitForTimeout(300);
+    await page.touchscreen.tap(60, 340);
+    await page.waitForFunction(() => document.querySelector('.card').dataset.kind === 'place', null, { timeout: 5000 });
+    await check('place');
+  },
+  /** Nothing moves on the resting planet, so it must hardly cost any battery. */
+  async rest(page, shot, problems) {
+    await page.waitForTimeout(1600);
+    const drawn = await page.evaluate(async () => {
+      let n = 0;
+      const count = () => n++;
+      window.shipGlobe.map.on('render', count);
+      await new Promise((go) => setTimeout(go, 3000));
+      window.shipGlobe.map.off('render', count);
+      return n;
+    });
+    if (drawn > 5) problems.push(`the resting planet is drawn ${drawn} times in 3 seconds`);
+  },
+  /** The graphics chip forgets everything. Android does this when another app needs the memory. */
+  async lost(page, shot, problems) {
+    await look(page, { lon: -40, lat: 25 });
+    const before = await page.evaluate(brightness);
+    await page.evaluate(() => {
+      window.chip = window.shipGlobe.map.getCanvas().getContext('webgl2').getExtension('WEBGL_lose_context');
+      window.chip.loseContext();
+    });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.chip.restoreContext());
+    await page.waitForTimeout(400);
+    await page.waitForFunction(() => window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await page.waitForTimeout(1200);
+    await shot('planet-again');
+    const missing = await page.evaluate(() => ['light', 'field', 'flow', 'route'].filter((id) => !window.shipGlobe.map.getLayer(id)));
+    if (missing.length) problems.push(`after a reset of the graphics chip these are gone: ${missing.join(', ')}`);
+    const after = await page.evaluate(brightness);
+    if (Math.abs(after - before) > before * 0.1) problems.push(`after a reset of the graphics chip the planet looks different (${before.toFixed(1)} before, ${after.toFixed(1)} after)`);
+    await look(page, { lon: -40, lat: 45, closer: 2.4, pressure: true });
+    await shot('wind-again');
+    if ((await moved(page)) < 0.004) problems.push('after a reset of the graphics chip the wind lines do not move');
+    // The browser reports the lost chip, as asked. Our own layers cannot be saved by the map, so the page adds them again.
+    problems.splice(0, problems.length, ...problems.filter((p) => !/WebGL context|CONTEXT_LOST|custom layer/i.test(p)));
+  },
+  /** The test the owner runs from the menu, up to copying its result. */
+  async smoothness(page, shot, problems) {
+    await page.tap('.menu-button');
+    await page.tap('[data-do=test]');
+    await page.waitForFunction(() => /\d/.test(document.querySelector('.result').textContent), null, { timeout: 45_000 });
+    const report = await page.textContent('.result');
+    if (!/^\d+ pictures a second on average, \d+ in the slowest moments\nQuality [1-4] of 4\nScreen \d+ by \d+, drawn at \d+ by \d+\nGraphics: \S/.test(report)) problems.push(`the report of the smoothness test is wrong: ${report}`);
+    await shot('report');
+    await page.tap('[data-do=copy]');
+    await page.waitForTimeout(300);
+    if (!/Copied|Hold the text/.test(await page.textContent('[data-do=copy]'))) problems.push('the copy button says nothing');
+    await page.tap('#menu [data-do=closeSheets]');
   },
   /** Taps the ship, plays, drags the time, drops a pin, and goes back to the whole planet. */
   async controls(page, shot, problems) {
@@ -234,18 +328,59 @@ const STEPS = {
   },
 };
 
-/** Which steps run on which screen. Together they cover every step and every screen. */
+/** What can go wrong before the planet is there. Each starts with a page that has not loaded anything. */
+const STARTS = {
+  /** No connection at first: the page says so and opens by itself once it is back. */
+  async 'no-connection'(page, url, shot, problems) {
+    let online = false;
+    await page.route('**/data/**', (route) => (online ? route.continue() : route.abort('internetdisconnected')));
+    await page.goto(url);
+    await page.waitForFunction(() => /No connection/.test(document.querySelector('#loading').textContent), null, { timeout: 5000 });
+    await shot('no-connection');
+    online = true;
+    await opened(page);
+    await shot('connection-back');
+    problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
+  },
+  /** The connection drops while the page itself loads: a button loads it again. */
+  async 'half-loaded'(page, url, shot, problems) {
+    await page.route('**/*.js', (route) => route.abort('internetdisconnected'));
+    await page.goto(url);
+    await page.waitForSelector('#loading button:visible', { timeout: 5000 });
+    await shot('half-loaded');
+    await page.unroute('**/*.js');
+    await page.tap('#loading button');
+    await opened(page);
+    problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
+  },
+  async 'no-graphics'(page, url, shot) {
+    await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...more) {
+        return /webgl/.test(kind) ? null : get.call(this, kind, ...more);
+      };
+    });
+    await page.goto(url);
+    await page.waitForFunction(() => /cannot draw/.test(document.querySelector('#loading').textContent), null, { timeout: 5000 });
+    await shot('no-graphics');
+  },
+};
+
+/** Which steps run on which screen, the longest first. Together they cover every step and every screen. */
 const PLAN = {
-  phone: ['planet', 'controls', 'layers'],
-  tall: ['planet', 'dateline', 'turn'],
   tablet: ['planet', 'controls'],
-  wide: ['planet', 'weather', 'turn', 'offline'],
+  phone: ['planet', 'rest', 'controls', 'smoothness'],
+  tall: ['planet', 'dateline', 'turn', 'lost'],
+  short: ['layout'],
+  wide: ['planet', 'weather', 'turn', 'offline', 'layers'],
+  start: Object.keys(STARTS),
 };
 
 async function run(only) {
   const { server, url } = await serve();
   const failed = [];
-  const queue = Object.keys(PLAN).filter((name) => !only.length || only.includes(name));
+  const queue = Object.keys(PLAN).filter((name) => !only.length || only.some((o) => o.split(':')[0] === name));
+  const stepsOf = (name) => PLAN[name].filter((step) => only.includes(`${name}:${step}`) || only.includes(name) || !only.length);
   const worker = async () => {
     for (let name = queue.shift(); name; name = queue.shift()) {
       const problems = [];
@@ -254,12 +389,21 @@ async function run(only) {
       const lap = (what) => times.push(`${what} ${((Date.now() - last) / 1000).toFixed(0)}s`) && (last = Date.now());
       const browser = await launch();
       try {
-        const page = await open(browser, url, SCREENS[name], problems);
-        const shot = (what) => page.screenshot({ path: `${OUT}${name}-${what}.png` });
-        lap('open');
-        for (const step of PLAN[name]) {
-          await STEPS[step](page, shot, problems);
-          lap(step);
+        const picture = (page) => (what) => page.screenshot({ path: `${OUT}${name}-${what}.png` });
+        if (name === 'start') {
+          for (const step of stepsOf(name)) {
+            const page = await blank(browser, url, SCREENS.phone, problems);
+            await STARTS[step](page, url, picture(page), problems).catch((error) => problems.push(`${step}: ${error.message.split('\n')[0]}`));
+            await page.context().close();
+            lap(step);
+          }
+        } else {
+          const page = await open(browser, url, SCREENS[name], problems);
+          lap('open');
+          for (const step of stepsOf(name)) {
+            await STEPS[step](page, picture(page), problems);
+            lap(step);
+          }
         }
       } catch (error) {
         problems.push(`stopped: ${error.message.split('\n')[0]}`);
@@ -269,7 +413,7 @@ async function run(only) {
       failed.push(...problems);
     }
   };
-  await Promise.all([worker(), worker()]);
+  await Promise.all([worker(), worker(), worker(), worker()]);
   server.close();
   process.exitCode = failed.length ? 1 : 0;
 }

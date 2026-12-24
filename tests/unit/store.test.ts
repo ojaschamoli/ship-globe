@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { gzipSync } from 'node:zlib';
 import { encodeFrames, type Band } from '../../src/data/pack';
+import { LocalReader, type Reader } from '../../src/weather/reader';
 import { WeatherStore } from '../../src/weather/store';
 
 const HOUR = 3_600_000;
@@ -97,7 +98,7 @@ describe('weather store', () => {
   test('shows the nearest loaded time when nothing has been shown yet', async () => {
     const { fetcher, state } = site();
     const store = await WeatherStore.open('data/', fetcher);
-    store.prefetch('wind', START);
+    store.prepare('wind', START);
     await settle();
     state.online = false;
     const pair = store.pair('wind', START + 25 * HOUR)!;
@@ -105,6 +106,63 @@ describe('weather store', () => {
     expect(pair.a.time).toBe(START + 6 * HOUR);
     await settle();
     expect(store.failing).toBe(true);
+  });
+
+  test('has the next step ready before it is needed', async () => {
+    const { fetcher } = site();
+    const store = await WeatherStore.open('data/', fetcher);
+    store.prepare('wind', START + 9 * HOUR);
+    await settle();
+    expect(store.pair('wind', START + 9 * HOUR)?.exact).toBe(true);
+  });
+
+  test('downloads ahead without making frames, and downloads nothing twice', async () => {
+    const { fetcher, asked } = site();
+    const store = await WeatherStore.open('data/', fetcher);
+    store.prefetch('wind', START + 25 * HOUR);
+    store.prefetch('wind', START + 25 * HOUR);
+    await settle();
+    expect(asked.filter((n) => n.startsWith('wind'))).toEqual(['wind-2.bin']);
+    store.pair('wind', START + 25 * HOUR);
+    await settle();
+    expect(store.pair('wind', START + 25 * HOUR)!.exact).toBe(true);
+    expect(asked.filter((n) => n.startsWith('wind'))).toEqual(['wind-2.bin']);
+  });
+
+  test('plays through the whole forecast without ever asking twice for a step', async () => {
+    const { fetcher } = site();
+    const made: string[] = [];
+    const local = new LocalReader();
+    const reader: Reader = { add: (name, zipped) => local.add(name, zipped), frame: (name, shape, index) => (made.push(`${name}#${index}`), local.frame(name, shape, index)) };
+    const store = await WeatherStore.open('data/', fetcher, () => 0, reader);
+    for (let h = 0; h <= 30; h += 3) {
+      store.prepare('wind', START + (h + 6) * HOUR);
+      store.pair('wind', START + h * HOUR);
+      await settle();
+      expect(store.pair('wind', START + h * HOUR)!.exact).toBe(true);
+    }
+    expect(new Set(made).size).toBe(made.length);
+    expect(made).toHaveLength(6);
+  });
+
+  test('downloads a damaged file again', async () => {
+    const { fetcher, asked } = site();
+    let now = 0;
+    let broken = true;
+    const local = new LocalReader();
+    const reader: Reader = { add: (name, zipped) => local.add(name, zipped), frame: (...job) => (broken ? Promise.reject(new Error('damaged')) : local.frame(...job)) };
+    const store = await WeatherStore.open('data/', fetcher, () => now, reader);
+    store.pair('wind', START);
+    await settle();
+    expect(store.pair('wind', START)).toBeNull();
+    expect(store.failing).toBe(true);
+    broken = false;
+    now = 3001;
+    store.pair('wind', START);
+    await settle();
+    expect(asked.filter((n) => n === 'wind-0.bin')).toHaveLength(2);
+    expect(store.pair('wind', START)!.exact).toBe(true);
+    expect(store.failing).toBe(false);
   });
 
   test('says when something new has arrived', async () => {

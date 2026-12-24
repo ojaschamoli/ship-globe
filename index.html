@@ -12,13 +12,32 @@
       #loading b { font-size: 24px; }
       #loading i { width: 180px; height: 3px; background: linear-gradient(90deg, transparent, #ffb43b, transparent) no-repeat #2b4a5c; background-size: 60px 3px; animation: seek 1.4s infinite; }
       #loading.stopped i { display: none; }
-      #loading button { min-height: 50px; padding: 0 26px; border: 0; border-radius: 5px; background: #f1f6f7; color: #0c2230; font: inherit; font-weight: 700; }
+      #loading button:not([hidden]) { min-height: 50px; padding: 0 26px; border: 0; border-radius: 5px; background: #f1f6f7; color: #0c2230; font: inherit; font-weight: 700; }
       @keyframes seek { from { background-position: -60px 0; } to { background-position: 240px 0; } }
     </style>
   </head>
   <body>
     <div id="map"></div>
-    <div id="loading"><b>Ship Globe</b><span>Loading the planet and the weather</span><i></i></div>
+    <div id="loading"><b>Ship Globe</b><span>Loading the planet and the weather</span><i></i><button hidden onclick="location.reload()">Try again</button></div>
+    <script>
+      // Written here, so that it also works when the rest of the page did not arrive.
+      function stopLoading(title, text, again) {
+        const box = document.getElementById('loading');
+        if (box.matches('.done, .stopped')) return;
+        box.classList.add('stopped');
+        box.querySelector('b').textContent = title;
+        box.querySelector('span').textContent = text;
+        box.querySelector('button').hidden = !again;
+      }
+      addEventListener('error', (e) => {
+        if (!e.message) stopLoading('The page did not load completely', 'Check the connection, then try again.', true);
+        // Browsers report this one as an error although nothing is wrong.
+        else if (!e.message.startsWith('ResizeObserver')) stopLoading('The globe could not start', e.message, true);
+      }, true);
+      addEventListener('unhandledrejection', (e) => stopLoading('The globe could not start', String(e.reason?.message ?? e.reason), true));
+      // Whatever else may go wrong: never leave anyone waiting without a way on.
+      setTimeout(() => (document.querySelector('#loading button').hidden = false), 45000);
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

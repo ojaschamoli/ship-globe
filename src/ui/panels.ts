@@ -16,6 +16,8 @@ export interface Actions {
   planet(): void;
   ship(): void;
   closePlace(): void;
+  /** Runs the smoothness test and gives its report. */
+  test(): Promise<string>;
 }
 
 export interface Place {
@@ -80,8 +82,7 @@ const COMING: Record<string, [string, string]> = {
 };
 
 export class Ui {
-  /** Filled by the page: the rows of the menu. */
-  readonly menu: HTMLElement;
+  private readonly menu: HTMLElement;
   private readonly root: HTMLElement;
   private readonly scale: HTMLElement;
   private readonly thumb: HTMLElement;
@@ -92,10 +93,13 @@ export class Ui {
     private readonly range: Range,
     days: Range[],
     private readonly actions: Actions,
+    about: string,
   ) {
     host.insertAdjacentHTML('beforeend', `<div id="ui">${LAYOUT}</div><nav class="tabs" aria-label="Pages">${TABS}</nav><div class="veil" hidden></div><div class="sheet" id="menu" role="dialog" aria-label="Menu" hidden></div><div class="sheet" id="coming" role="dialog" aria-label="Coming later" hidden></div>`);
     this.root = host.querySelector<HTMLElement>('#ui')!;
     this.menu = host.querySelector<HTMLElement>('#menu')!;
+    this.menu.innerHTML = `<h2>Smoothness test</h2><p>Flies around for 15 seconds and measures how smoothly this device draws the map.</p><p class="result" hidden></p>
+      <button class="wide" data-do="test">Start the test</button><button class="wide quiet" data-do="copy" hidden>Copy the result</button>${about}<button class="wide" data-do="closeSheets">Close</button>`;
     this.scale = this.find('.scale');
     this.thumb = this.find('.thumb');
     this.drawScale(days);
@@ -220,6 +224,10 @@ export class Ui {
         return this.openTab(b.dataset.tab!);
       case 'closeSheets':
         return this.closeSheets();
+      case 'test':
+        return void this.runTest();
+      case 'copy':
+        return void this.copyResult(b);
       case 'play':
       case 'now':
       case 'planet':
@@ -227,6 +235,25 @@ export class Ui {
       case 'closePlace':
         return actions[b.dataset.do]();
     }
+  }
+
+  private async runTest(): Promise<void> {
+    this.closeSheets();
+    document.body.classList.add('testing');
+    const report = await this.actions.test();
+    document.body.classList.remove('testing');
+    const result = this.menu.querySelector<HTMLElement>('.result')!;
+    result.textContent = report;
+    result.hidden = this.menu.querySelector<HTMLElement>('[data-do=copy]')!.hidden = false;
+    this.openSheet('menu');
+  }
+
+  private async copyResult(button: HTMLElement): Promise<void> {
+    const result = this.menu.querySelector<HTMLElement>('.result')!;
+    getSelection()?.selectAllChildren(result);
+    // Inside some frames only the older way of copying is allowed.
+    const copied = await navigator.clipboard?.writeText(result.textContent ?? '').then(() => true, () => document.execCommand('copy'));
+    put(button.querySelector('span') ?? button, copied ? 'Copied' : 'Hold the text above to copy it');
   }
 
   private openTab(tab: string): void {

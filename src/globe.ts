@@ -9,13 +9,15 @@ import { journeyFor, planetZoom, weatherAmount, zoomFor, type Journey } from './
 import { LightLayer } from './map/light-layer';
 import { RouteLayer } from './map/route-layer';
 import { buildStyle } from './map/style';
+import type { LEVELS } from './quality';
 import type { Voyage } from './ship/voyage';
 import { LAYERS, type ColorLayerId } from './weather/layers';
 import { highsAndLows } from './weather/pressure';
-import type { Frame, WeatherStore } from './weather/store';
+import type { Frame, LayerId, WeatherStore } from './weather/store';
 
 setWorkerUrl(workerUrl);
 
+const HOUR = 3_600_000;
 /** Zoom steps closer than the whole planet: a sea, a coast, a port. */
 const VIEWS = [2.5, 4.3, 6.2];
 
@@ -44,7 +46,7 @@ export class Globe {
     private readonly box: HTMLElement,
     private readonly store: WeatherStore,
     private readonly voyage: Voyage,
-    pixelRatio: number,
+    private readonly pixelRatio: number,
   ) {
     this.journey = journeyFor(box.clientWidth, box.clientHeight);
     this.map = new GlobeMap({
@@ -64,7 +66,9 @@ export class Globe {
     this.map.keyboard.disableRotation();
     this.flow = new FlowLayer(this.map);
     this.route = new RouteLayer(this.map, voyage.path);
-    this.map.once('load', () => this.addLayers());
+    // Also after the graphics chip was reset: the map then loads its style again, without our layers.
+    this.map.on('style.load', () => this.addLayers());
+    this.map.on('webglcontextlost', () => (this.styled = false));
     this.map.on('resize', () => this.fitScreen());
     this.map.on('dragstart', () => (this.following = false));
   }
@@ -72,6 +76,12 @@ export class Globe {
   /** True when the first picture is complete. */
   get ready(): boolean {
     return this.styled && this.light.ready && this.map.areTilesLoaded();
+  }
+
+  setQuality({ ratio, lines, relief }: (typeof LEVELS)[number]): void {
+    this.map.setPixelRatio(this.pixelRatio * ratio);
+    this.flow.density = lines;
+    this.light.relief = relief;
   }
 
   setPictures(pictures: LightPictures): void {
@@ -112,8 +122,11 @@ export class Globe {
   private sailAlong(time: number): void {
     const { map, at } = this;
     const { lon, lat } = this.voyage.at(time);
+    const pixels = at ? Math.hypot(lon - at.lon, lat - at.lat) * ((512 * 2 ** map.getZoom()) / 360) : Infinity;
+    // Every move draws the map again. Steps too small to see would only cost battery.
+    if (pixels < 0.1) return;
     this.at = { lon, lat };
-    if (!this.following || !at || (lon === at.lon && lat === at.lat) || map.isMoving()) return;
+    if (!this.following || !at || map.isMoving()) return;
     const centre = map.getCenter();
     const next = Math.min(80, Math.max(-80, centre.lat + lat - at.lat));
     map.jumpTo({ center: [centre.lng + lon - at.lon, next], zoom: zoomFor(planetZoom(map.getZoom(), centre.lat), next) });
@@ -125,9 +138,12 @@ export class Globe {
     return !this.store.pair(needed, time)?.exact;
   }
 
-  /** Asks for the weather that playing will need next. */
+  /** Playing: gets the next step ready, and downloads what comes a day later. */
   lookAhead(time: number): void {
-    for (const id of this.weather > 0.5 ? [this.layer, ...(this.pressure ? (['pressure'] as const) : [])] : (['clouds'] as const)) this.store.prefetch(id, time);
+    const onMap: LayerId[] = this.weather > 0.5 ? [this.layer] : ['clouds'];
+    if (this.weather > 0.5 && this.pressure) onMap.push('pressure');
+    for (const id of onMap) this.store.prepare(id, time + 6 * HOUR);
+    for (const id of onMap.concat(this.weather > 0.5 ? ['wind', 'waves', 'swell'] : [])) this.store.prefetch(id, time + 24 * HOUR);
   }
 
   /** The whole planet, turned to a place. */

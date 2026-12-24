@@ -68,8 +68,20 @@ export function encodeFrames(frames: Float32Array[][], width: number, height: nu
 export function restore(bytes: Uint8Array, width: number, height: number): Uint8Array {
   const cells = width * height;
   for (let start = 0; start < bytes.length; start += cells) {
-    for (let y = 0, i = start; y < height; y++) {
-      for (let x = 0; x < width; x++, i++) bytes[i] += guessAt(bytes, start, x, y, width);
+    for (let i = start + 1; i < start + width; i++) bytes[i] += bytes[i - 1];
+    for (let row = start + width; row < start + cells; row += width) {
+      let corner = bytes[row - width];
+      let left = (bytes[row] += corner);
+      left &= 255;
+      // The same guess as above, written out: this runs millions of times.
+      for (let i = row + 1; i < row + width; i++) {
+        const up = bytes[i - width];
+        const high = left > up ? left : up;
+        const low = left > up ? up : left;
+        left = (bytes[i] + (corner >= high ? low : corner <= low ? high : left + up - corner)) & 255;
+        bytes[i] = left;
+        corner = up;
+      }
     }
   }
   return bytes;
