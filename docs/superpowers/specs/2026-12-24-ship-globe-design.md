@@ -3,6 +3,8 @@
 24 December 2026. Approved by the owner on the same day.
 
 > This repository is public. The ship's name, its position and any keys stay on the owner's phone and never go in here.
+>
+> Building the preview settled some details differently from this document: see [the decisions](../plans/2026-12-24-step-0-decisions.md).
 
 ## 1. What it is and why
 
