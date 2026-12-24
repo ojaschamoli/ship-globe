@@ -5,7 +5,7 @@ import { skyRotation, sunDirection } from './astro/sun';
 import type { LightPictures } from './map/light-layer';
 import { FieldLayer } from './map/field-layer';
 import { FlowLayer } from './map/flow-layer';
-import { journeyFor, planetZoom, weatherAmount, zoomFor, type Journey } from './map/journey';
+import { journeyFor, planetZoom, viewAfter, viewBefore, VIEWS, weatherAmount, zoomFor, type Journey } from './map/journey';
 import { LightLayer } from './map/light-layer';
 import { RouteLayer } from './map/route-layer';
 import { buildStyle, projectionFor } from './map/style';
@@ -18,8 +18,6 @@ import type { Frame, LayerId, WeatherStore } from './weather/store';
 setWorkerUrl(workerUrl);
 
 const HOUR = 3_600_000;
-/** Zoom steps closer than the whole planet: a sea, a coast, a port. */
-const VIEWS = [2.5, 4.3, 6.2];
 
 /** The planet, its weather and the voyage on it. */
 export class Globe {
@@ -155,14 +153,28 @@ export class Globe {
 
   /** One view closer to a place, or just back to it if it is out of sight. */
   toPlace(lon: number, lat: number): void {
-    const size = planetZoom(this.map.getZoom(), this.map.getCenter().lat) - this.journey.fit;
+    const { size } = this;
     const at = this.map.project([lon, lat]);
     const { clientWidth: w, clientHeight: h } = this.box;
     const inSight = this.weather < 0.5 || (at.x > w * 0.1 && at.x < w * 0.8 && at.y > h * 0.2 && at.y < h * 0.8);
-    const closer = VIEWS.find((v) => v > size + 0.3) ?? VIEWS[VIEWS.length - 1];
-    const target = inSight ? closer : Math.max(VIEWS[0], size);
+    const target = inSight ? viewAfter(size) : Math.max(VIEWS[1], size);
     // The bottom panel covers more of the map than the top one: aim a little higher.
     this.map.flyTo({ center: [lon, lat], zoom: zoomFor(this.journey.fit + target, lat), offset: [0, -h * 0.03], duration: 1500 });
+  }
+
+  /** One view further out, around the same place. False when the whole planet is already in sight. */
+  out(): boolean {
+    const view = viewBefore(this.size);
+    if (view === null) return false;
+    const { lng, lat } = this.map.getCenter();
+    if (view === 0) this.toPlanet(lng, lat * 0.6, 1200);
+    else this.map.easeTo({ zoom: zoomFor(this.journey.fit + view, lat), duration: 700 });
+    return true;
+  }
+
+  /** How much closer than the whole planet the map is now. */
+  private get size(): number {
+    return planetZoom(this.map.getZoom(), this.map.getCenter().lat) - this.journey.fit;
   }
 
   private addLayers(): void {

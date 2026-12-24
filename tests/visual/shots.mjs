@@ -175,6 +175,52 @@ const STEPS = {
     await page.waitForFunction(() => document.querySelector('.card').dataset.kind === 'place', null, { timeout: 5000 });
     await check('place');
   },
+  /** The camera hole and Android's own bars cover the edges of the screen. Our panels keep clear, the map does not. */
+  async edges(page, shot, problems) {
+    const cases = [['phone', 360, 800, [32, 0, 48, 0]], ['tall', 412, 915, [40, 0, 24, 0]], ['tall-sideways', 915, 412, [24, 48, 24, 44]], ['sideways', 800, 360, [24, 48, 0, 32]], ['small-tablet', 1280, 800, [32, 0, 48, 0]], ['tablet-upright', 960, 1536, [32, 0, 60, 0]], ['tablet', 1536, 960, [32, 0, 60, 0]]];
+    for (const [name, width, height, edges] of cases) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate((edges) => ['top', 'right', 'bottom', 'left'].forEach((side, i) => document.documentElement.style.setProperty(`--safe-area-inset-${side}`, `${edges[i]}px`)), edges);
+      await look(page, { lon: -40, lat: 45, closer: 2.4 });
+      problems.push(...(await checkLayout(page)).map((p) => `${name}: ${p}`));
+      const under = await page.evaluate(([top, right, bottom, left]) => {
+        const words = [...document.querySelectorAll('.card, .square, .weather-buttons, .key, .play, .scale, .now, .tabs button svg, .tabs button span')].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+        const covered = words.filter((e) => ((b) => b.top < top || b.left < left || b.right > innerWidth - right || b.bottom > innerHeight - bottom)(e.getBoundingClientRect())).map((e) => e.getAttribute('class') || e.textContent || e.parentElement.textContent);
+        const map = document.getElementById('map').getBoundingClientRect();
+        if (map.top > 0 || map.right < innerWidth) covered.push('the map leaves an empty strip, and is');
+        return covered;
+      }, edges);
+      problems.push(...under.map((what) => `${name}: ${what} under the edge of the screen`));
+      await shot(`edges-${name}`);
+    }
+    await page.evaluate(() => document.documentElement.removeAttribute('style'));
+  },
+  /** Android's Back button: a sheet, a tapped place, then one view out at a time, and at last out of the app. */
+  async back(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const back = () => page.evaluate(() => window.shipGlobe.back());
+    const settled = async () => {
+      await page.waitForTimeout(200);
+      await page.waitForFunction(() => window.shipGlobe.ready(), null, { timeout: 20_000 });
+    };
+    const { width, height } = page.viewportSize();
+    await look(page, { lon: -40, lat: 45, closer: 6.2 });
+    await page.touchscreen.tap(width * 0.4, height * 0.45);
+    await page.waitForFunction(() => document.querySelector('.card').dataset.kind === 'place', null, { timeout: 5000 });
+    await page.tap('.menu-button');
+    expect(await back(), 'Back leaves the app while the menu is open');
+    expect(!(await page.isVisible('#menu')), 'Back does not close the menu');
+    expect((await page.locator('.pin').count()) === 1, 'Back closes the tapped place together with the menu');
+    expect(await back(), 'Back leaves the app while a place is open');
+    await page.waitForTimeout(300);
+    expect((await page.locator('.pin').count()) === 0, 'Back does not close the tapped place');
+    const views = [];
+    while (views.length < 6 && (await back())) {
+      await settled();
+      views.push(await page.evaluate(() => +(window.shipGlobe.map.getZoom() - Math.log2(Math.cos((window.shipGlobe.map.getCenter().lat * Math.PI) / 180)) - window.shipGlobe.journey.fit).toFixed(1)));
+    }
+    expect(views.join() === '4.3,2.5,0', `Back goes through ${views.join()} instead of 4.3,2.5,0`);
+  },
   /** Nothing moves on the resting planet, so it must hardly cost any battery. */
   async rest(page, shot, problems) {
     await page.waitForTimeout(1600);
@@ -390,7 +436,7 @@ const PLAN = {
   wide: ['planet', 'weather', 'turn', 'offline', 'layers'],
   short: ['layout'],
   tablet: ['planet', 'controls'],
-  tall: ['planet', 'dateline', 'turn', 'lost'],
+  tall: ['planet', 'back', 'edges', 'dateline', 'turn', 'lost'],
   start: Object.keys(STARTS),
 };
 

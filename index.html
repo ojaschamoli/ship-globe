@@ -2,8 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Ship Globe preview</title>
-    <meta name="claude:search" content="A 3D planet that turns into a moving wind and wave map as you zoom in. Switch between wind, waves, swell, currents, rain, clouds and pressure, slide or play through a ten-day forecast, tap any place for its numbers, and follow a sample ship along its route. A dark globe with day, night and city lights from far away, a colourful marine weather map from close by." />
+    <title>Ship Globe</title>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0c2230" />
     <style>
@@ -18,7 +17,7 @@
     </style>
   </head>
   <body>
-    <div id="map"></div>
+    <div id="screen"><div id="map"></div></div>
     <div id="loading"><b>Ship Globe</b><span>Loading the planet and the weather</span><i></i><button hidden onclick="location.reload()">Try again</button></div>
     <script>
       // Written here, so that it also works when the rest of the page did not arrive.

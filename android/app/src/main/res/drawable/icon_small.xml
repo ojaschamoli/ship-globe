@@ -1,0 +1,7 @@
+<!-- For the notification bar: the ship alone, as large as it can be. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <group android:rotation="45" android:translateX="12" android:translateY="12">
+        <path android:fillColor="#fff" android:fillType="evenOdd" android:pathData="M0,-11.5C2.4,-9 3.8,-6.2 3.8,-2.6V9Q3.8,11.2 1.8,11.4H-1.8Q-3.8,11.2 -3.8,9V-2.6C-3.8,-6.2 -2.4,-9 0,-11.5ZM-1.9,5.2V8.4H1.9V5.2Z" />
+    </group>
+</vector>

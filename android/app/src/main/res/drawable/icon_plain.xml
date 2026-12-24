@@ -1,0 +1,8 @@
+<!-- One colour only: for notifications and for phones that tint their icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#fff" android:strokeWidth="4" android:pathData="M54,24A30,30 0 1,1 53.99,24Z" />
+    <group android:rotation="45" android:translateX="54" android:translateY="54">
+        <path android:fillColor="#fff" android:fillType="evenOdd" android:pathData="M0,-22C4.6,-17.4 7.4,-12 7.4,-5V17.4Q7.4,21.6 3.4,22H-3.4Q-7.4,21.6 -7.4,17.4V-5C-7.4,-12 -4.6,-17.4 0,-22ZM-3.4,10V16H3.4V10Z" />
+    </group>
+</vector>

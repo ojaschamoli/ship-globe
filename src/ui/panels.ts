@@ -172,6 +172,13 @@ export class Ui {
     this.card('place', formatPosition(lat, lon).join('  '), '', '', weather);
   }
 
+  /** Closes what lies over the map. False when there was nothing. */
+  back(): boolean {
+    const open = !document.querySelector<HTMLElement>('.veil')!.hidden;
+    if (open) this.closeSheets();
+    return open;
+  }
+
   closeSheets(): void {
     for (const sheet of document.querySelectorAll<HTMLElement>('.sheet, .veil')) sheet.hidden = true;
     this.find('.menu-button').setAttribute('aria-expanded', 'false');

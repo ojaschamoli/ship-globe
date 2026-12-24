@@ -1,0 +1,24 @@
+<!-- A tanker on the planet, with wind lines. Our own drawing. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#387cc8ec" android:pathData="M54,19.8A34.2,34.2 0 1,1 53.99,19.8Z" />
+    <path android:pathData="M54,22A32,32 0 1,1 53.99,22Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="42" android:centerY="38" android:gradientRadius="50">
+                <item android:offset="0" android:color="#58b4dc" />
+                <item android:offset="0.45" android:color="#1f6d9e" />
+                <item android:offset="1" android:color="#0a2437" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <group>
+        <clip-path android:pathData="M54,22A32,32 0 1,1 53.99,22Z" />
+        <path android:strokeColor="#d9ffffff" android:strokeWidth="2.6" android:strokeLineCap="round" android:pathData="M20,45C32,33 47,31 60,35M52,81C66,79 78,72 86,60" />
+        <path android:strokeColor="#8cffffff" android:strokeWidth="2.6" android:strokeLineCap="round" android:pathData="M25,57C31,50 36,46 41,44M68,65C72,62 76,57 78,52" />
+    </group>
+    <group android:rotation="45" android:translateX="54" android:translateY="54">
+        <path android:fillColor="#c4492f" android:strokeColor="#fff" android:strokeWidth="2.6" android:pathData="M0,-24C4.6,-19.4 7.8,-13.6 7.8,-6V18.4Q7.8,23.4 3.4,24H-3.4Q-7.8,23.4 -7.8,18.4V-6C-7.8,-13.6 -4.6,-19.4 0,-24Z" />
+        <path android:strokeColor="#ffd9c9" android:strokeWidth="1.8" android:pathData="M0,-14V10" />
+        <path android:fillColor="#fff" android:pathData="M-5.4,11.4H5.4V14.4H3.9V20.4H-3.9V14.4H-5.4Z" />
+    </group>
+</vector>

@@ -1,6 +1,6 @@
 {
   "name": "ship-globe",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,13 +9,18 @@
     "test": "vitest run",
     "data:weather": "node tools/build-weather.mjs",
     "data:planet": "node tools/build-planet.mjs",
-    "shots": "node tests/visual/shots.mjs"
+    "shots": "node tests/visual/shots.mjs",
+    "app": "node tools/build-app.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/app": "9.0.3",
+    "@capacitor/core": "9.2.1",
     "astronomy-engine": "2.1.19",
     "maplibre-gl": "6.23.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "9.2.1",
     "@fontsource/b612": "5.3.1",
     "@openmeteo/file-reader": "0.0.21",
     "@types/geojson": "7946.0.16",

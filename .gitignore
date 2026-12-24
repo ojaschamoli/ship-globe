@@ -3,3 +3,4 @@ dist/
 public/data/
 tests/visual/out/
 .superpowers/
+out/

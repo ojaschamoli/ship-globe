@@ -5,6 +5,7 @@ import { keepTrying } from './data/retry';
 import { Globe } from './globe';
 import { PinMarker, ShipMarker } from './map/markers';
 import { zoomFor } from './map/journey';
+import { onBack } from './native/app';
 import { LEVELS, Quality, startRatio } from './quality';
 import { Voyage } from './ship/voyage';
 import { testSmoothness } from './smoothness';
@@ -28,6 +29,8 @@ export async function start(): Promise<void> {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const box = document.getElementById('map')!;
 
+  let back = (): boolean => false;
+  onBack(() => back());
   serveTiles();
   const reader = openReader();
   const openStore = async (): Promise<WeatherStore> => WeatherStore.open('data/weather/', undefined, undefined, await reader);
@@ -50,7 +53,7 @@ export async function start(): Promise<void> {
   };
 
   let place: Place | null = null;
-  const ui = new Ui(document.body, range, daylight(range, sunUp, 20 * 60_000), {
+  const ui = new Ui(document.getElementById('screen')!, range, daylight(range, sunUp, 20 * 60_000), {
     layer(id) {
       globe.setLayer(id);
       ui.setLayer(id, globe.pressure);
@@ -87,6 +90,14 @@ export async function start(): Promise<void> {
     if (next) globe.following = false;
     pin.put(next && [next.lon, next.lat]);
   }
+
+  /** What lies on top goes first: a sheet, a tapped place, then one view further out. */
+  back = () => {
+    if (ui.back()) return true;
+    if (!place) return globe.out();
+    setPlace(null);
+    return true;
+  };
 
   map.on('click', ({ lngLat }) => {
     if (globe.weather < 0.5) return;
@@ -163,7 +174,7 @@ export async function start(): Promise<void> {
 
   Object.assign(window, {
     shipGlobe: {
-      map, globe, store, voyage, clock, quality,
+      map, globe, store, voyage, clock, quality, back,
       get journey() {
         return globe.journey;
       },

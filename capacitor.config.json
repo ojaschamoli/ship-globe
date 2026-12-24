@@ -1,0 +1,15 @@
+{
+  "appId": "app.shipglobe",
+  "appName": "Ship Globe",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#02040a"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover",
+      "style": "DARK"
+    }
+  }
+}

@@ -35,3 +35,18 @@ export function planetZoom(zoom: number, latitude: number): number {
 export function zoomFor(size: number, latitude: number): number {
   return size + Math.log2(Math.cos((latitude * Math.PI) / 180));
 }
+
+/** How much closer than the whole planet each view is: the planet itself, a sea, a coast, a port. */
+export const VIEWS = [0, 2.5, 4.3, 6.2];
+/** A view this close counts as reached. */
+const NEAR = 0.3;
+
+/** The next view closer to a place, or the closest one. */
+export function viewAfter(size: number): number {
+  return VIEWS.find((view) => view > size + NEAR) ?? VIEWS[VIEWS.length - 1];
+}
+
+/** The next view further out, or null when the whole planet is in sight. */
+export function viewBefore(size: number): number | null {
+  return [...VIEWS].reverse().find((view) => view < size - NEAR) ?? null;
+}
