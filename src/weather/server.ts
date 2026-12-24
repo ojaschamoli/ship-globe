@@ -87,8 +87,9 @@ export class Server {
       this.options.spent?.(bytes);
       wish.spent?.(bytes);
     };
+    let failed: number | undefined;
     for (let tried = 0; ; tried++) {
-      const host = await this.turn(wish);
+      const host = await this.turn(wish, failed);
       try {
         const limit = AbortSignal.timeout(PATIENCE);
         const signal = wish.signal ? AbortSignal.any([wish.signal, limit]) : limit;
@@ -104,6 +105,7 @@ export class Server {
       } catch (error) {
         if (error instanceof Refused || wish.signal?.aborted) throw error;
         this.lost = true;
+        failed = host;
         if (tried === waits.length) {
           reached?.(false);
           throw error;
@@ -115,11 +117,11 @@ export class Server {
     }
   }
 
-  /** Waits for a free connection, and tells to which name. */
-  private async turn({ later = false, signal }: Wish): Promise<number> {
+  /** Waits for a free connection, and tells to which name. @param failed the name that has just not answered */
+  private async turn({ later = false, signal }: Wish, failed?: number): Promise<number> {
     signal?.throwIfAborted();
     // The first name as long as it has room: its connections are open already, and a new one takes three times as long.
-    const free = this.open.findIndex((n) => n < EACH);
+    const free = this.open.findIndex((n, host) => n < EACH && host !== failed);
     if (free >= 0) {
       this.open[free]++;
       return free;

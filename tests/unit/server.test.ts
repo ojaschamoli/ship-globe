@@ -24,6 +24,13 @@ describe('asking the weather server', () => {
     expect(asked).toHaveLength(3);
   });
 
+  test('asks under the other name after a failure', async () => {
+    const { fetcher, state, busy } = weatherServer();
+    state.cut = 1;
+    await new Server(fetcher, quick).part(PATH, { from: 0, to: 1000 });
+    expect(Object.values(busy)).toEqual([1, 1]);
+  });
+
   test('gives up after three times', async () => {
     const { fetcher, state, asked } = weatherServer();
     state.cut = 9;
