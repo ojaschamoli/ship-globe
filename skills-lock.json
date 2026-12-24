@@ -1,10 +1,73 @@
 {
   "skills": {
+    "3d-ultra-realistic-water": {
+      "commit": "e822e1e038c94172ed35ecf986c81249795bb7a8",
+      "computedHash": "04b17167ceb42b1c632e3af467bcd319dd31fa825ec3ef867209a9d48b82d627",
+      "skillPath": "agent-skills/3d/3d-ultra-realistic-water/SKILL.md",
+      "source": "mengto/skills",
+      "sourceType": "github"
+    },
+    "capacitor-plugin-development": {
+      "commit": "ccf77d4ba0e376008e87abb805c2ee4b601b5dd0",
+      "computedHash": "2f748480da6ec1c1ce126af81a635cd189b9b8a1978751b3484bcb1b71265882",
+      "skillPath": "skills/capacitor-plugin-development/SKILL.md",
+      "source": "capawesome-team/skills",
+      "sourceType": "github"
+    },
     "find-skills": {
       "commit": "cf40f6eb937e8ec9212250622e95d59b276f6802",
       "computedHash": "049631f8f56e3cab50f24a50e0f05aaa2ba8f0181e68e15b4566dad0e5c03883",
       "skillPath": "skills/find-skills/SKILL.md",
       "source": "vercel-labs/skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "google-maps-platform": {
+      "commit": "9cabc73ddf8408994659c901ad54eb8dfd4fbaa9",
+      "computedHash": "cdf60528339bdf722e6ea3595a14de6c98f0231b0a8a040aab42ae07999fb4ea",
+      "skillPath": "skills/google-maps-platform/SKILL.md",
+      "source": "googlemaps/agent-skills",
+      "sourceType": "github"
+    },
+    "maplibre-cartography": {
+      "commit": "fcad4412cdee9b535c2a004bc3bfbacb91eaea23",
+      "computedHash": "37eceacce32b65f018761c8198b41e799eebfa87194cd2857d10a6dc4f90c443",
+      "skillPath": "skills/maplibre-cartography/SKILL.md",
+      "source": "maplibre/maplibre-agent-skills",
+      "sourceType": "github"
+    },
+    "maplibre-v6-migration": {
+      "commit": "fcad4412cdee9b535c2a004bc3bfbacb91eaea23",
+      "computedHash": "d82e44b726113da568e0042ac23f08341dd960a6a7285a7c263ac1bb68cc2243",
+      "skillPath": "skills/maplibre-v6-migration/SKILL.md",
+      "source": "maplibre/maplibre-agent-skills",
+      "sourceType": "github"
+    },
+    "threejs-fundamentals": {
+      "commit": "9dd1234d3a3bbc23be6d0d46bce63c2962b940c6",
+      "computedHash": "b84e9a843942805948af3d5895236764a5fe3905623fc58dcb739b9584f627dd",
+      "skillPath": "skills/threejs-fundamentals/SKILL.md",
+      "source": "cloudai-x/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-performance": {
+      "commit": "9dd1234d3a3bbc23be6d0d46bce63c2962b940c6",
+      "computedHash": "801d83f1a11d831bdb5fe5085a0a53f4fb6682b0f3e3f811bf0f774ce4a9ca1c",
+      "skillPath": "skills/threejs-performance/SKILL.md",
+      "source": "cloudai-x/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-shaders": {
+      "commit": "9dd1234d3a3bbc23be6d0d46bce63c2962b940c6",
+      "computedHash": "8d658b87650699a6620d49696ba5a79bcdd9265f1a9495669e91a12534c51397",
+      "skillPath": "skills/threejs-shaders/SKILL.md",
+      "source": "cloudai-x/threejs-skills",
       "sourceType": "github"
     }
   },
