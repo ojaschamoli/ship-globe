@@ -194,6 +194,7 @@ export class LightLayer implements CustomLayerInterface {
   private cloudGrid?: Grid;
   private cloudsStale = false;
   private cloudy = 0;
+  private last = 0;
 
   private gl?: WebGL2RenderingContext;
   private light?: Program;
@@ -243,7 +244,9 @@ export class LightLayer implements CustomLayerInterface {
     const p = this.light!.use().num('u_weather', this.weather).num('u_globe', globe ? 1 : 0);
     if (globe) {
       const eye = eyeOf(args.defaultProjectionData.mainMatrix as ArrayLike<number>);
-      if (this.cloudTexture) this.cloudy = Math.min(1, this.cloudy + 0.06);
+      const now = performance.now();
+      if (this.cloudTexture) this.cloudy = Math.min(1, this.cloudy + Math.min(100, now - this.last) / 700);
+      this.last = now;
       p.vec('u_eye', eye.position).vec('u_centre', eye.centre).vec('u_right', eye.right).vec('u_up', eye.up);
       p.vec('u_sun', this.sun).num('u_cloudy', this.cloudy).num('u_cloudMix', this.cloudPair?.mix ?? 0).num('u_relief', this.relief ? 1 : 0);
       p.vec('u_cloudSize', [this.cloudGrid?.width ?? 1, this.cloudGrid?.height ?? 1]);

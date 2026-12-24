@@ -1,4 +1,6 @@
 /** Small helpers shared by our own WebGL layers. */
+import type { CustomRenderMethodInput } from 'maplibre-gl';
+
 
 export class Program {
   readonly handle: WebGLProgram;
@@ -174,4 +176,33 @@ export function eyeOf(m: ArrayLike<number>): Eye {
   const centre = scaled(cross(X, Y), 1 / det);
   const position = [0, 1, 2].map((i) => -(right[i] * m[12] + up[i] * m[13] + centre[i] * m[15])) as [number, number, number];
   return { position, centre, right, up };
+}
+
+/** One shader program for each way the map can draw the world, made when first needed. */
+export class MapProgram {
+  private readonly made = new Map<string, Program>();
+
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    private readonly vertex: string,
+    private readonly fragment: string,
+  ) {}
+
+  /** Ready to draw with places given as map positions from 0 to 1. */
+  use(args: CustomRenderMethodInput): Program {
+    const { variantName, vertexShaderPrelude, define } = args.shaderData;
+    let program = this.made.get(variantName);
+    if (!program) {
+      program = new Program(this.gl, `#version 300 es\nprecision highp float;\n${vertexShaderPrelude}\n${define}\n${this.vertex}`, this.fragment);
+      this.made.set(variantName, program);
+    }
+    const d = args.defaultProjectionData;
+    return program
+      .use()
+      .matrix('u_projection_matrix', d.mainMatrix as ArrayLike<number>)
+      .matrix('u_projection_fallback_matrix', d.fallbackMatrix as ArrayLike<number>)
+      .vec('u_projection_tile_mercator_coords', d.tileMercatorCoords)
+      .vec('u_projection_clipping_plane', d.clippingPlane)
+      .num('u_projection_transition', d.projectionTransition);
+  }
 }
