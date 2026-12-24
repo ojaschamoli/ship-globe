@@ -9,22 +9,28 @@ export interface Band {
   max: number;
   /** Directions: 0 to 360 uses all 256 values, and there is no "no data" value. */
   wrap?: boolean;
+  /** Above 1, small values get finer steps than large ones. Used for rain. */
+  power?: number;
+  /** How many steps to use, when fewer than the byte allows are enough. */
+  levels?: number;
 }
 
 /** Byte 0 means "no data" in ordinary bands, which leaves 1 to 255 for values. */
-const LEVELS = 254;
+const levelsOf = (band: Band): number => band.levels ?? (band.wrap ? 256 : 254);
 
 function toByte(value: number, band: Band): number {
   if (Number.isNaN(value)) return 0;
-  if (band.wrap) return Math.round((value / 360) * 256) & 255;
+  const levels = levelsOf(band);
+  if (band.wrap) return ((Math.round((value / 360) * levels) % levels) + levels) % levels;
   const share = (value - band.min) / (band.max - band.min);
-  return 1 + Math.round(Math.min(1, Math.max(0, share)) * LEVELS);
+  return 1 + Math.round(Math.min(1, Math.max(0, share)) ** (1 / (band.power ?? 1)) * levels);
 }
 
 function toValue(byte: number, band: Band): number {
-  if (band.wrap) return (byte / 256) * 360;
+  const levels = levelsOf(band);
+  if (band.wrap) return (byte / levels) * 360;
   if (byte === 0) return NaN;
-  return band.min + ((byte - 1) / LEVELS) * (band.max - band.min);
+  return band.min + ((byte - 1) / levels) ** (band.power ?? 1) * (band.max - band.min);
 }
 
 /** The median of left, up and left + up - corner: exact on slopes, safe at edges. */
@@ -58,23 +64,35 @@ export function encodeFrames(frames: Float32Array[][], width: number, height: nu
   return out;
 }
 
+/** Undoes the guessing, in place. The result has one byte per value, plane after plane. */
+export function restore(bytes: Uint8Array, width: number, height: number): Uint8Array {
+  const cells = width * height;
+  for (let start = 0; start < bytes.length; start += cells) {
+    for (let y = 0, i = start; y < height; y++) {
+      for (let x = 0; x < width; x++, i++) bytes[i] += guessAt(bytes, start, x, y, width);
+    }
+  }
+  return bytes;
+}
+
+/** Turns one plane of bytes into real values. */
+export function valuesOf(plane: Uint8Array, band: Band): Float32Array {
+  const table = Float32Array.from({ length: 256 }, (_, byte) => toValue(byte, band));
+  const out = new Float32Array(plane.length);
+  for (let i = 0; i < plane.length; i++) out[i] = table[plane[i]];
+  return out;
+}
+
 export function decodeFrames(bytes: Uint8Array, width: number, height: number, bands: Band[], steps: number): Float32Array[][] {
   const cells = width * height;
   if (bytes.length !== steps * bands.length * cells) {
     throw new Error(`weather file has ${bytes.length} bytes, expected ${steps * bands.length * cells}`);
   }
-  const plain = new Uint8Array(bytes.length);
-  let start = 0;
-  return Array.from({ length: steps }, () =>
-    bands.map((band) => {
-      for (let y = 0, i = start; y < height; y++) {
-        for (let x = 0; x < width; x++, i++) plain[i] = bytes[i] + guessAt(plain, start, x, y, width);
-      }
-      const values = Float32Array.from({ length: 256 }, (_, byte) => toValue(byte, band));
-      const field = new Float32Array(cells);
-      for (let i = 0; i < cells; i++) field[i] = values[plain[start + i]];
-      start += cells;
-      return field;
+  const plain = restore(bytes.slice(), width, height);
+  return Array.from({ length: steps }, (_, s) =>
+    bands.map((band, b) => {
+      const start = (s * bands.length + b) * cells;
+      return valuesOf(plain.subarray(start, start + cells), band);
     }),
   );
 }

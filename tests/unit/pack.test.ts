@@ -46,6 +46,30 @@ describe('weather file format', () => {
     field.forEach((v, i) => expect(apart(back[i], v)).toBeLessThanOrEqual(1.5));
   });
 
+  test('gives light rain finer steps than heavy rain', () => {
+    const RAIN: Band = { min: 0, max: 40, power: 2 };
+    const field = fill((x) => [0, 0.1, 0.5, 5, 40][x]);
+    const [[back]] = decodeFrames(encodeFrames([[field]], W, H, [RAIN]), W, H, [RAIN], 1);
+    expect(back[0]).toBe(0);
+    expect(Math.abs(back[1] - 0.1)).toBeLessThan(0.01);
+    expect(Math.abs(back[2] - 0.5)).toBeLessThan(0.02);
+    expect(Math.abs(back[3] - 5)).toBeLessThan(0.1);
+    expect(back[4]).toBeCloseTo(40, 3);
+  });
+
+  test('can use coarser steps where fine ones only cost space', () => {
+    const COVER: Band = { min: 0, max: 100, levels: 50 };
+    const POINTS: Band = { min: 0, max: 360, wrap: true, levels: 128 };
+    const cover = fill((x, y) => x * 20 + y * 3.3);
+    const from = fill((x, y) => x * 71 + y * 13);
+    const bytes = encodeFrames([[cover, from]], W, H, [COVER, POINTS]);
+    const [[a, b]] = decodeFrames(bytes, W, H, [COVER, POINTS], 1);
+    cover.forEach((v, i) => expect(Math.abs(a[i] - v)).toBeLessThanOrEqual(1.001));
+    from.forEach((v, i) => expect(Math.abs(((b[i] - v + 540) % 360) - 180)).toBeLessThanOrEqual(1.41));
+    expect(new Set(a).size).toBeLessThan(new Set(cover).size + 1);
+    expect(a.every((v) => Math.abs(v / 2 - Math.round(v / 2)) < 1e-4)).toBe(true);
+  });
+
   test('smooth weather packs much smaller than one byte a value', () => {
     const w = 180;
     const h = 90;
