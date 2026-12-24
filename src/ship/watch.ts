@@ -1,24 +1,33 @@
 import type { PositionSource, Status } from '../native/position';
 import { seaAhead, shipAt, wayAhead, type ShipNow } from './estimate';
+import { TrackLine, type Piece, type Point } from './track';
 
-const NOTHING: Status = { mode: 'aboard', ship: null, me: null, heading: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0 } };
+const NOTHING: Status = { mode: 'aboard', ship: null, me: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } };
+/** The line behind the ship goes back this far. */
+const SHOWN = 30 * 24 * 3_600_000;
 
-/** Knows where the ship is at any moment, as far as the device can tell. */
+/** Knows where the ship is, was and will be, as far as the device can tell. */
 export class ShipWatch {
   status = NOTHING;
-  /** The line ahead of the ship: longitude, latitude and sea miles from its last position. A new one with every position. */
-  way: [number, number, number][] = [];
+  /** What the map draws: the way behind the ship and the line ahead. Miles count from the newest saved position. A new one with every position. */
+  line: Piece[] = [];
   /** Resolves when the device has answered for the first time. */
   readonly heard: Promise<void>;
   /** Sea miles until the ship would meet land. */
   private room = Infinity;
   private isSea: ((lon: number, lat: number) => boolean) | null = null;
+  private points: Point[] = [];
+  private saved = new TrackLine([]);
+  /** From the newest saved position to the ship. */
+  private last = new TrackLine([]);
+  private asking = false;
 
-  constructor(source: PositionSource) {
+  constructor(private readonly source: PositionSource) {
     this.heard = new Promise((heard) =>
       source.watch((status) => {
         this.status = status;
         this.measure();
+        void this.readTrack();
         heard();
       }),
     );
@@ -36,12 +45,37 @@ export class ShipWatch {
   }
 
   at(ms: number): ShipNow | null {
-    return shipAt(this.status, this.now(), ms, this.room);
+    const { ship } = this.status;
+    if (!ship) return null;
+    if (ms < ship.time) {
+      const was = this.last.at(ms) ?? this.saved.at(ms);
+      if (was) return was;
+    }
+    const known = shipAt(this.status, this.now(), Math.max(ms, ship.time), this.room)!;
+    return { ...known, sure: ms < ship.time ? 'unsaved' : known.sure, miles: known.miles + this.last.miles };
+  }
+
+  /** Asks for the positions that are new, or for all when an old one was taken back. */
+  private async readTrack(): Promise<void> {
+    const newest = this.points.at(-1)?.time;
+    if (this.asking || this.status.saved === (newest ?? null)) return;
+    this.asking = true;
+    try {
+      const more = await this.source.track(newest ?? this.now() - SHOWN);
+      this.points = more[0]?.time === newest ? [...this.points, ...more.slice(1)] : newest ? await this.source.track(this.now() - SHOWN) : more;
+      this.saved = new TrackLine(this.points);
+      this.measure();
+    } finally {
+      this.asking = false;
+    }
   }
 
   private measure(): void {
     const { ship } = this.status;
+    const newest = this.points.at(-1);
+    this.last = new TrackLine(ship && newest && newest.time < ship.time ? [newest, ship] : [], true);
     this.room = ship && this.isSea ? seaAhead(ship, this.isSea) : Infinity;
-    this.way = ship ? wayAhead(ship, this.room) : [];
+    const ahead = ship ? wayAhead(ship, this.room).map(([lon, lat, miles]): [number, number, number] => [lon, lat, miles + this.last.miles]) : [];
+    this.line = [...this.saved.pieces, ...this.last.pieces, { points: ahead, known: true }];
   }
 }

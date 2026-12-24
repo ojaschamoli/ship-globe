@@ -265,15 +265,17 @@ const STEPS = {
   /** The test the owner runs from the menu, up to copying its result. */
   async smoothness(page, shot, problems) {
     await page.tap('.menu-button');
+    await page.tap('[data-do=check]');
+    await page.waitForSelector('#check:visible');
+    problems.push(...(await checkLayout(page)));
     await page.tap('[data-do=test]');
-    await page.waitForFunction(() => /\d/.test(document.querySelector('.result').textContent), null, { timeout: 45_000 });
-    const report = await page.textContent('.result');
+    const report = await page.waitForFunction(() => /^\d+ pictures.*/s.exec([...document.querySelectorAll('.checks dd')].map((d) => d.textContent).find((t) => /pictures a second/.test(t)) ?? '')?.[0], null, { timeout: 45_000 }).then((h) => h.jsonValue());
     if (!/^\d+ pictures a second on average, \d+ in the slowest moments\nQuality [1-4] of 4\nScreen \d+ by \d+, drawn at \d+ by \d+\nGraphics: \S/.test(report)) problems.push(`the report of the smoothness test is wrong: ${report}`);
     await shot('report');
-    await page.tap('[data-do=copy]');
+    await page.tap('#check [data-do=copy]');
     await page.waitForTimeout(300);
-    if (!/Copied|Hold the text/.test(await page.textContent('[data-do=copy]'))) problems.push('the copy button says nothing');
-    await page.tap('#menu [data-do=closeSheets]');
+    if (!/Copied|Hold the text/.test(await page.textContent('#check [data-do=copy]'))) problems.push('the copy button says nothing');
+    await page.tap('#check [data-do=closeSheets]');
   },
   /** Taps the ship, plays, drags the time, drops a pin, and goes back to the whole planet. */
   async controls(page, shot, problems) {
@@ -510,6 +512,66 @@ const APP = {
     problems.push(...(await checkLayout(page)));
     await page.waitForTimeout(500);
     await shot('stopped');
+  },
+  /** Turns the recorder on, sails for two days with a gap, and looks at the line and at the check. */
+  async recorder(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = (selector) => page.textContent(selector);
+    await page.fill('[name=ship]', 'Example Star');
+    await page.tap('#welcome .wide');
+    await page.evaluate(() => device.tell({ gps: 'ok', heading: 284, ship: device.fix() }));
+    await page.tap('.menu-button');
+    expect((await text('.recording')) === 'Off', 'the menu says that the recorder is on');
+    problems.push(...(await checkLayout(page)));
+    await shot('menu');
+    await page.tap('[data-do=recorder]');
+    await page.waitForSelector('#recorder:visible');
+    problems.push(...(await checkLayout(page)));
+    await shot('off');
+    await page.tap('[data-do=start]');
+    await page.waitForFunction(() => window.device.status.recording && !document.querySelector('.sheet:not([hidden])'), null, { timeout: 3000 });
+
+    // Two days at 12.6 knots, with ten hours of which nobody knows anything.
+    await page.evaluate(() => {
+      const HOUR = 3_600_000;
+      const now = Math.floor(Date.now() / 300_000) * 300_000;
+      const [east, north] = [Math.sin((284 * Math.PI) / 180), Math.cos((284 * Math.PI) / 180)].map((x) => (x * 12.6) / 60);
+      for (let hours = -48; hours <= 0; hours += 1 / 12) {
+        if (hours > -30 && hours < -20) continue;
+        const bend = hours < -30 ? (hours + 30) * 0.1 : 0;
+        device.track.push([now + hours * HOUR, 18.7 + north * hours + bend, 65.2 + (east * hours) / Math.cos((18.7 * Math.PI) / 180), 12.6, 284]);
+      }
+      device.tell({ saved: now });
+    });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.shipGlobe.globe.toPlace(66, 18));
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await page.waitForTimeout(1200);
+    const known = await page.evaluate(() => window.shipGlobe.watch.line.map((piece) => piece.known));
+    expect(known.join() === 'true,false,true,true,true' || known.join() === 'true,false,true,true', `the line has the pieces ${known.join()}`);
+    await shot('track');
+    const start = await page.evaluate(() => window.shipGlobe.clock.range?.[0] ?? window.shipGlobe.store.range('wind')[0]);
+    await page.evaluate((ms) => window.shipGlobe.clock.seek(ms), start);
+    await page.waitForFunction(() => ['Recorded', 'Estimated, nothing was recorded'].includes(document.querySelector('.state').textContent), null, { timeout: 5000 });
+    await shot('past');
+    await page.evaluate(() => window.shipGlobe.clock.goLive());
+
+    await page.tap('.menu-button');
+    expect((await text('.recording')) === 'On', 'the menu does not say that the recorder is on');
+    await page.tap('[data-do=recorder]');
+    await page.waitForSelector('#recorder:visible');
+    expect(/281 of 288 tries.*1 h 35 min/s.test(await text('#recorder')), `the recorder says ${await text('#recorder')}`);
+    problems.push(...(await checkLayout(page)));
+    await shot('on');
+    await page.tap('#recorder [data-do=unrestrict]');
+    await page.tap('.menu-button');
+    await page.tap('[data-do=check]');
+    await page.waitForSelector('#check:visible');
+    await page.evaluate(() => dispatchEvent(Object.assign(new Event('devicemotion'), { rotationRate: { alpha: 30, beta: 40, gamma: 0 } })));
+    await page.waitForFunction(() => /turning 50°/.test(document.querySelector('.checks').textContent), null, { timeout: 3000 });
+    expect(/May always run/.test(await text('.checks')), 'the check does not know that the recorder may always run');
+    problems.push(...(await checkLayout(page)));
+    await shot('check');
   },
   /** The owner reads the position from a display on the ship and types it. */
   async typed(page, url, shot, problems) {

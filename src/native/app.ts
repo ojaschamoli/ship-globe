@@ -11,3 +11,9 @@ export function onBack(handler: () => boolean): void {
     if (!handler()) void App.minimizeApp();
   });
 }
+
+export async function appVersion(): Promise<string> {
+  if (!inApp) return 'in a browser';
+  const { version, build } = await App.getInfo();
+  return `${version} (${build})`;
+}

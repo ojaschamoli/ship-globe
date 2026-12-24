@@ -7,7 +7,11 @@ export function pretendDevice() {
   const device = (window.device = {
     /** Every call from the page, newest last. */
     calls: [],
-    status: { mode: 'aboard', ship: null, me: null, heading: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0 } },
+    status: { mode: 'aboard', ship: null, me: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } },
+    /** Saved positions, oldest first: time, latitude, longitude, speed, course. */
+    track: [],
+    cabin: { tries: 288, found: 281, longestGapMin: 95 },
+    facts: { model: 'samsung SM-X510', android: '16', memoryGb: 5.8, webView: '143.0.7499.34', gps: true, gyroscope: true, rotation: true, camera: true, unrestricted: false },
     tell(change = {}) {
       Object.assign(device.status, change);
       heard['Position.status']?.(structuredClone(device.status));
@@ -19,6 +23,12 @@ export function pretendDevice() {
   const answers = {
     'Position.status': () => structuredClone(device.status),
     'Position.type': (fix) => device.tell({ ship: fix }),
+    'Position.record': ({ on }) => device.tell({ recording: on }),
+    'Position.track': ({ since }) => ({ rows: device.track.filter(([time]) => time >= since) }),
+    'Position.cabin': () => device.cabin,
+    'Device.facts': () => device.facts,
+    'Device.unrestrict': () => void (device.facts.unrestricted = true),
+    'App.getInfo': () => ({ name: 'Ship Globe', id: 'app.shipglobe', version: '0.1.0', build: '17' }),
   };
   const plugin = (name, ...methods) => ({
     name,
@@ -26,7 +36,7 @@ export function pretendDevice() {
   });
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
   window.Capacitor = {
-    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type')],
+    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'unrestrict')],
     nativePromise: async (name, method, options) => {
       device.calls.push([`${name}.${method}`, options]);
       return answers[`${name}.${method}`]?.(options);

@@ -7,7 +7,7 @@ const HOUR = 60 * MINUTE;
 const NOON = Date.parse('2026-12-24T12:00:00Z');
 
 const fix = (more: Partial<Fix> = {}): Fix => ({ time: NOON, lat: 0, lon: 0, accuracy: 10, speedKn: 12, course: 90, source: 'gps', ...more });
-const status = (ship: Fix | null, heading: number | null = null): Status => ({ mode: 'aboard', ship, me: null, heading, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 14, used: 9 } });
+const status = (ship: Fix | null, heading: number | null = null): Status => ({ mode: 'aboard', ship, me: null, heading, saved: null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 14, used: 9, firstFixMs: null } });
 /** The ship as shown at a moment, some time after its last position. */
 const after = (ms: number, more: Partial<Fix> = {}, heading: number | null = null): ShipNow => shipAt(status(fix(more), heading), NOON + ms, NOON + ms)!;
 

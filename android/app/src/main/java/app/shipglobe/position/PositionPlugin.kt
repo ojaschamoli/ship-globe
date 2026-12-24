@@ -2,21 +2,34 @@ package app.shipglobe.position
 
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import app.shipglobe.device.mayAlwaysRun
+import app.shipglobe.device.runWithoutLimits
+import app.shipglobe.navigator
 import com.getcapacitor.JSObject
+import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Tells the page where the ship is, every second while the app is on the screen. */
-@CapacitorPlugin(name = "Position", permissions = [Permission(alias = "gps", strings = [ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION])])
+@CapacitorPlugin(
+    name = "Position",
+    permissions = [
+        Permission(alias = "gps", strings = [ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION]),
+        Permission(alias = "notices", strings = [POST_NOTIFICATIONS]),
+    ],
+)
 class PositionPlugin : Plugin() {
     private lateinit var navigator: Navigator
     private lateinit var chip: GpsChip
@@ -24,7 +37,7 @@ class PositionPlugin : Plugin() {
     private var askedAt = 0L
 
     override fun load() {
-        navigator = Navigator.of(context)
+        navigator = context.navigator
         chip = GpsChip(context, navigator)
         navigator.listen(tell)
     }
@@ -34,7 +47,15 @@ class PositionPlugin : Plugin() {
         tell()
     }
 
-    override fun handleOnStop() = chip.stop()
+    /** Android stops the recorder now and then, and only lets it start while the app is on the screen. */
+    override fun handleOnResume() {
+        if (Recorder.wanted(context) && !navigator.recording) Recorder.start(context)
+    }
+
+    override fun handleOnStop() {
+        chip.stop()
+        navigator.rest()
+    }
 
     override fun handleOnDestroy() {
         chip.stop()
@@ -46,9 +67,45 @@ class PositionPlugin : Plugin() {
 
     /** The owner's own reading from a display on the ship. */
     @PluginMethod
-    fun type(call: PluginCall) {
+    fun type(call: PluginCall) = bridge.executeOnMainThread {
         navigator.typed(fixFrom(call.data))
         call.resolve()
+    }
+
+    /** Turns the recorder on or off. */
+    @PluginMethod
+    fun record(call: PluginCall) {
+        when {
+            call.data.getBoolean("on").not() -> {
+                Recorder.stop(context)
+                call.resolve()
+            }
+            Build.VERSION.SDK_INT >= 33 && getPermissionState("notices") != PermissionState.GRANTED -> requestPermissionForAlias("notices", call, "mayRecord")
+            else -> mayRecord(call)
+        }
+    }
+
+    /** Without notifications it records all the same. Only the sign that it does is missing. */
+    @PermissionCallback
+    fun mayRecord(call: PluginCall) {
+        if (Recorder.start(context) && !context.mayAlwaysRun) runWithoutLimits(activity)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun track(call: PluginCall) {
+        val rows = navigator.track.since(call.data.getLong("since")).map { fix ->
+            JSONArray(listOf(fix.time, fix.lat, fix.lon, fix.speed?.div(KNOT), fix.course))
+        }
+        call.resolve(JSObject().put("rows", JSONArray(rows)))
+    }
+
+    /** How often GPS worked while recording in the last seven days. */
+    @PluginMethod
+    fun cabin(call: PluginCall) {
+        val now = navigator.time.now()
+        val (tries, found, gap) = navigator.track.cabin(now - WEEK, now)
+        call.resolve(JSObject().put("tries", tries).put("found", found).put("longestGapMin", gap))
     }
 
     /** Does what is missing for GPS to work. */
@@ -81,6 +138,7 @@ class PositionPlugin : Plugin() {
 
     private companion object {
         const val SECOND = 1_000L
+        const val WEEK = 7 * 24 * 3_600_000L
     }
 }
 
@@ -90,10 +148,11 @@ fun Navigator.status(): JSObject = JSObject()
     .put("ship", ship?.json() ?: JSONObject.NULL)
     .put("me", JSONObject.NULL)
     .put("heading", heading ?: JSONObject.NULL)
-    .put("recording", false)
+    .put("saved", savedTime ?: JSONObject.NULL)
+    .put("recording", recording)
     .put("clockOffset", time.now() - System.currentTimeMillis())
     .put("gps", gps)
-    .put("satellites", JSObject().put("seen", satellites.first).put("used", satellites.second))
+    .put("satellites", JSObject().put("seen", satellites.first).put("used", satellites.second).put("firstFixMs", firstFixMs ?: JSONObject.NULL))
 
 fun Fix.json(): JSObject = JSObject()
     .put("time", time)

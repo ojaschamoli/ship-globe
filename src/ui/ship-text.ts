@@ -33,6 +33,9 @@ export function shipText(ship: ShipNow | null, { ship: last, gps, satellites: { 
     const waiting = WAITING[gps];
     return gps === 'searching' && seen ? { ...waiting, text: `${waiting.text}, ${used} of ${seen} satellites` } : waiting;
   }
+  if (ship.sure === 'recorded') return { text: 'Recorded', warn: false };
+  if (ship.sure === 'unsaved') return { text: 'Nothing was recorded at this time', warn: true };
+  if (at < last.time && ship.sure === 'estimated') return { text: 'Estimated, nothing was recorded', warn: true };
   if (at - now > 2 * MINUTE) return { text: ship.sure === 'last-known' ? 'The estimate ends after 24 hours' : 'If it keeps this course and speed', warn: false };
   if (ship.sure === 'gps') return { text: 'GPS ok', warn: false };
   if (ship.sure === 'typed') return { text: `Typed ${new Date(ship.since).toISOString().slice(11, 16)}`, warn: false };

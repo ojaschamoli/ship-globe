@@ -1,17 +1,36 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Fix, PositionSource, Status } from '../../src/native/position';
+import type { Point } from '../../src/ship/track';
 import { ShipWatch } from '../../src/ship/watch';
 
 const HOUR = 3_600_000;
 const NOW = Date.parse('2026-12-24T12:00:00Z');
 const fix = (change: Partial<Fix> = {}): Fix => ({ time: NOW, lat: 0, lon: 0, accuracy: 5, speedKn: 12, course: 90, source: 'gps', ...change });
 
+/** Every five minutes one position, sailing east at 12 knots until some hours before now. */
+const sailed = (hours: number, until = 0): Point[] =>
+  Array.from({ length: hours * 12 + 1 }, (_, i) => ({ time: NOW - (until + hours) * HOUR + (i * HOUR) / 12, lat: 0, lon: (i / 12 - hours - until) * 0.2, speedKn: 12, course: 90 }));
+
 /** The device: tells what the test wants it to tell. */
-function device() {
+function device(track: Point[] = []) {
   let say: (status: Status) => void = () => {};
-  const source: PositionSource = { watch: (tell) => void (say = tell), allow: async () => {}, type: async () => {} };
-  const tell = (change: Partial<Status>): void => say({ mode: 'aboard', ship: null, me: null, heading: null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 20, used: 12 }, ...change });
-  return { source, tell };
+  const asked: number[] = [];
+  const source: PositionSource = {
+    watch: (tell) => void (say = tell),
+    allow: async () => {},
+    type: async () => {},
+    record: async () => {},
+    cabin: async () => ({ tries: 0, found: 0, longestGapMin: 0 }),
+    async track(since) {
+      asked.push(since);
+      return track.filter((p) => p.time >= since);
+    },
+  };
+  const tell = async (change: Partial<Status>): Promise<void> => {
+    say({ mode: 'aboard', ship: null, me: null, heading: null, saved: track.at(-1)?.time ?? null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 20, used: 12, firstFixMs: null }, ...change });
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  return { source, tell, track, asked };
 }
 
 beforeEach(() => vi.useFakeTimers({ now: NOW }));
@@ -44,7 +63,7 @@ describe('following the ship', () => {
     expect(watch.at(NOW + 10 * HOUR)!.lon).toBeCloseTo(2);
     watch.sea = (lon) => lon < 1;
     expect(watch.at(NOW + 10 * HOUR)!.lon).toBeCloseTo(1, 1);
-    expect(watch.way.at(-1)![2]).toBeLessThanOrEqual(60);
+    expect(watch.line.at(-1)!.points.at(-1)![2]).toBeLessThanOrEqual(60);
     tell({ ship: fix({ course: 270 }) });
     expect(watch.at(NOW + 10 * HOUR)!.lon, 'measured again for every new position').toBeCloseTo(-2);
   });
@@ -56,8 +75,57 @@ describe('following the ship', () => {
     void watch.heard.then(() => (heard = true));
     await Promise.resolve();
     expect(heard).toBe(false);
-    tell({});
-    await Promise.resolve();
+    await tell({});
     expect(heard).toBe(true);
+  });
+});
+
+describe('the way the ship has come', () => {
+  test('joins the ship, and the miles run on through it', async () => {
+    const { source, tell } = device(sailed(10, 0.05));
+    const watch = new ShipWatch(source);
+    await tell({ ship: fix() });
+    const [behind, last, ahead] = watch.line;
+    expect(behind.points[0][2]).toBeCloseTo(-120, 0);
+    expect(last.points.map(([, , miles]) => Math.round(miles * 10) / 10)).toEqual([0, 0.6]);
+    expect(ahead.points[0]).toEqual([0, 0, expect.closeTo(0.6)]);
+    expect(watch.at(NOW)!.miles).toBeCloseTo(0.6);
+    expect(watch.at(NOW + HOUR)!.miles).toBeCloseTo(12.6);
+  });
+
+  test('shows where the ship was', async () => {
+    const { source, tell } = device(sailed(10));
+    const watch = new ShipWatch(source);
+    await tell({ ship: fix() });
+    expect(watch.at(NOW - 5 * HOUR)).toMatchObject({ lon: expect.closeTo(-1), sure: 'recorded' });
+    // Nothing is known about yesterday.
+    expect(watch.at(NOW - 24 * HOUR)).toMatchObject({ lon: 0, sure: 'unsaved' });
+  });
+
+  test('asks only for what is new', async () => {
+    const { source, tell, track, asked } = device(sailed(10));
+    const watch = new ShipWatch(source);
+    await tell({ ship: fix() });
+    await tell({ ship: fix() });
+    expect(asked).toHaveLength(1);
+    vi.setSystemTime(NOW + HOUR / 12);
+    track.push({ ...track.at(-1)!, time: NOW + HOUR / 12, lon: 0.0167 });
+    await tell({ ship: fix({ time: NOW + HOUR / 12, lon: 0.0167 }) });
+    expect(asked).toEqual([expect.any(Number), NOW]);
+    expect(watch.at(NOW - 5 * HOUR)!.sure).toBe('recorded');
+    expect(watch.at(NOW + HOUR / 24)!.lon).toBeCloseTo(0.00833);
+  });
+
+  test('starts again when a position was taken back', async () => {
+    const { source, tell, track } = device(sailed(2));
+    const watch = new ShipWatch(source);
+    // Typed with a wrong degree, and corrected.
+    track.push({ time: NOW + 60_000, lat: 40, lon: 0, speedKn: null, course: null });
+    await tell({ ship: fix({ time: NOW + 60_000, lat: 40, source: 'typed' }) });
+    expect(watch.line[0].points.at(-1)![1]).toBe(40);
+    track.pop();
+    track.push({ time: NOW + 120_000, lat: 0.1, lon: 0, speedKn: null, course: null });
+    await tell({ ship: fix({ time: NOW + 120_000, lat: 0.1, source: 'typed' }) });
+    expect(Math.max(...watch.line.flatMap((piece) => piece.points.map(([, lat]) => lat)))).toBeCloseTo(0.1);
   });
 });

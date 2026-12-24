@@ -6,7 +6,8 @@ import { Globe } from './globe';
 import { PinMarker, ShipMarker } from './map/markers';
 import { zoomFor } from './map/journey';
 import { seaFrom } from './map/sea';
-import { inApp, onBack } from './native/app';
+import { appVersion, inApp, onBack } from './native/app';
+import { browserDevice, openDevice } from './native/device';
 import { openPosition } from './native/position';
 import { LEVELS, Quality, startRatio } from './quality';
 import { choose, settings } from './settings';
@@ -18,8 +19,10 @@ import { testSmoothness } from './smoothness';
 import { aboutText } from './ui/about';
 import { closeLoading, tellConnection } from './ui/loading';
 import { Ui, type Place } from './ui/panels';
+import { PhoneCheck } from './ui/phone-check';
 import { PositionSheet } from './ui/position-sheet';
 import { readings } from './ui/readings';
+import { RecorderSheet } from './ui/recorder-sheet';
 import { shipText } from './ui/ship-text';
 import { statusLine } from './ui/status';
 import { daylight } from './ui/timeline';
@@ -90,7 +93,8 @@ export async function start(): Promise<void> {
     allow: () => void position.allow(),
     type: () => positionSheet.open(watch.status.ship),
     rename: () => welcome.open(settings.ship),
-    test: () => testSmoothness(globe, clock, home(), quality),
+    recorder: () => void recorder.open(),
+    check: () => void check.open(),
   }, aboutText(!inApp));
   ui.setLayer(globe.layer, globe.pressure);
 
@@ -110,6 +114,10 @@ export async function start(): Promise<void> {
     marker.name = name();
     if (watch.status.gps !== 'ok') void position.allow();
   });
+
+  const device = inApp ? openDevice() : browserDevice();
+  const recorder = new RecorderSheet(ui.sheets, position, device, watch);
+  const check = new PhoneCheck(ui.sheets, device, position, watch, appVersion(), () => testSmoothness(globe, clock, home(), quality));
 
   const marker = new ShipMarker(map, goToShip);
   marker.name = name();
@@ -155,7 +163,7 @@ export async function start(): Promise<void> {
   let writtenAt = 0;
   let daysAt = -Infinity;
   let known = false;
-  let way: typeof watch.way | null = null;
+  let line: typeof watch.line | null = null;
   let opened = false;
   let fadedAt = 0;
 
@@ -172,7 +180,7 @@ export async function start(): Promise<void> {
       daysAt = now;
       ui.setDays(daylight(range, sunUp, 20 * 60_000));
     }
-    if (watch.way !== way) globe.route.setPath((way = watch.way));
+    if (watch.line !== line) globe.route.setPieces((line = watch.line));
     globe.route.sailed = ship?.miles ?? 0;
     globe.update(time, ship);
     if (clock.playing) globe.lookAhead(time);
@@ -183,6 +191,7 @@ export async function start(): Promise<void> {
     if (view === 'planet' && place) setPlace(null);
     ui.setTime(time, clock.live, clock.playing, watch.now());
     ui.setFollowing(globe.following);
+    ui.setRecording(watch.status.recording);
     // Numbers that change faster than this cannot be read.
     if (now - writtenAt > 120) {
       writtenAt = now;

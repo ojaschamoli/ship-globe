@@ -178,8 +178,13 @@ button:active { filter: brightness(1.25); }
 .sheet .wide { display: block; width: 100%; min-height: 50px; margin-top: 16px; border-radius: 5px; background: var(--foam); color: var(--deep); font-weight: 700; }
 .sheet .quiet { background: none; border: 1px solid var(--haze); color: var(--foam); }
 .sheet .list { display: grid; margin: -6px 0 20px; }
-.sheet .list button { min-height: 50px; text-align: left; border-bottom: 1px solid var(--line); }
-.sheet .result { margin-top: 12px; padding: 12px; border-radius: 5px; background: #132f40; font-size: 14px; white-space: pre-line; user-select: text; }
+.sheet .list button { display: flex; justify-content: space-between; align-items: center; min-height: 50px; text-align: left; border-bottom: 1px solid var(--line); }
+.sheet .list span { color: var(--haze); }
+.sheet .warn { color: var(--lamp); }
+.checks { display: grid; grid-template-columns: 104px 1fr; gap: 9px 14px; margin: 10px 0 4px; font-size: 15px; line-height: 1.4; user-select: text; }
+.checks dt { color: var(--haze); }
+.checks dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.sheet .wide + p { margin-top: 6px; font-size: 14px; }
 
 /* ---- Typing: at the top, because the keyboard comes from below ---- */
 .sheet.typing { inset: calc(var(--edge-top) + 12px) auto auto 50%; max-height: calc(100dvh - var(--edge-top) - 24px); }

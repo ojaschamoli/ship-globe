@@ -25,8 +25,10 @@ export interface Actions {
   type(): void;
   /** Opens the sheet with the ship's name. */
   rename(): void;
-  /** Runs the smoothness test and gives its report. */
-  test(): Promise<string>;
+  /** Opens the sheet that turns the recorder on and off. */
+  recorder(): void;
+  /** Opens the sheet with what this device can do. */
+  check(): void;
 }
 
 export interface Place {
@@ -93,8 +95,8 @@ const COMING: Record<string, [string, string]> = {
 
 export class Ui {
   readonly sheets: Sheets;
-  private readonly menu: HTMLElement;
   private readonly root: HTMLElement;
+  private readonly menu: HTMLElement;
   private readonly scale: HTMLElement;
   private readonly thumb: HTMLElement;
   private view = '';
@@ -108,9 +110,10 @@ export class Ui {
     host.insertAdjacentHTML('beforeend', `<div id="ui">${LAYOUT}</div><nav class="tabs" aria-label="Pages">${TABS}</nav>`);
     this.root = host.querySelector<HTMLElement>('#ui')!;
     this.sheets = new Sheets(host, (open) => this.sheetChanged(open));
-    this.menu = this.sheets.add('menu', 'Menu', `<div class="list"><button data-do="type">Type position</button><button data-do="rename">Name of the ship</button></div>
-      <h2>Smoothness test</h2><p>Flies around for 15 seconds and measures how smoothly this device draws the map.</p><p class="result" hidden></p>
-      <button class="wide" data-do="test">Start the test</button><button class="wide quiet" data-do="copy" hidden>Copy the result</button>${about}<button class="wide" data-do="closeSheets">Close</button>`);
+    this.menu = this.sheets.add('menu', 'Menu', `<div class="list">
+      <button data-do="recorder">Record voyage<span class="recording"></span></button><button data-do="type">Type position</button>
+      <button data-do="rename">Name of the ship</button><button data-do="check">Device check</button></div>
+      ${about}<button class="wide" data-do="closeSheets">Close</button>`);
     for (const [name, [title, text]] of Object.entries(COMING)) this.sheets.add(name, title, `<h2>${title}</h2><p>${text}</p><button class="wide" data-do="closeSheets">Back to the ship</button>`);
     this.scale = this.find('.scale');
     this.thumb = this.find('.thumb');
@@ -193,6 +196,10 @@ export class Ui {
     this.card('place', formatPosition(lat, lon).join('  '), '', '', weather);
   }
 
+  setRecording(on: boolean): void {
+    put(this.menu.querySelector('.recording')!, on ? 'On' : 'Off');
+  }
+
   /** Marks the hours of daylight on the time slider. */
   setDays(days: Range[]): void {
     const at = (ms: number): string => `${timeToX(ms, this.range, 100).toFixed(2)}%`;
@@ -249,10 +256,6 @@ export class Ui {
       case 'tab':
         this.sheets.close();
         return b.dataset.tab! in COMING ? this.sheets.show(b.dataset.tab!) : undefined;
-      case 'test':
-        return void this.runTest();
-      case 'copy':
-        return void this.copyResult(b);
       case 'play':
       case 'now':
       case 'planet':
@@ -261,28 +264,10 @@ export class Ui {
       case 'allow':
       case 'type':
       case 'rename':
+      case 'recorder':
+      case 'check':
         return actions[b.dataset.do]();
     }
-  }
-
-  private async runTest(): Promise<void> {
-    this.sheets.close();
-    document.body.classList.add('testing');
-    const report = await this.actions.test();
-    document.body.classList.remove('testing');
-    const result = this.menu.querySelector<HTMLElement>('.result')!;
-    result.textContent = report;
-    result.hidden = this.menu.querySelector<HTMLElement>('[data-do=copy]')!.hidden = false;
-    this.sheets.show('menu');
-    result.scrollIntoView({ block: 'center' });
-  }
-
-  private async copyResult(button: HTMLElement): Promise<void> {
-    const result = this.menu.querySelector<HTMLElement>('.result')!;
-    getSelection()?.selectAllChildren(result);
-    // Inside some frames only the older way of copying is allowed.
-    const copied = await navigator.clipboard?.writeText(result.textContent ?? '').then(() => true, () => document.execCommand('copy'));
-    put(button.querySelector('span') ?? button, copied ? 'Copied' : 'Hold the text above to copy it');
   }
 
   /** The border of a chart. The days are light and the nights dark, where the ship will be. */

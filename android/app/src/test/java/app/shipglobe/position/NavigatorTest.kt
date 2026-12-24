@@ -91,6 +91,34 @@ class NavigatorTest {
     }
 
     @Test
+    fun `turns the bow with every position, not only with those it saves`() {
+        chip.start(1_000)
+        seen(12.0, 65.0, course = 284f)
+        seen(12.001, 65.0, course = 90f, after = 200)
+        assertEquals(90f, navigator.heading!!, 1f)
+    }
+
+    @Test
+    fun `knows the last place and bow again after the app was closed`() {
+        chip.start(1_000)
+        seen(12.0, 65.0, course = 284f)
+        seen(12.1, 65.0, speed = 0.3f, course = 17f, utc = UTC + 200_000, after = 200)
+        navigator.rest()
+        val next = Navigator(app)
+        assertEquals(12.1, next.ship!!.lat, 0.0)
+        assertEquals(284f, next.heading)
+        assertEquals("the page asks for the saved positions when this is new", next.ship!!.time, next.savedTime)
+    }
+
+    @Test
+    fun `saves a position every five minutes, however often the chip answers`() {
+        chip.start(1_000)
+        for (i in 0..600 step 10) seen(12 + i / 1e4, 65.0, utc = UTC + i * 1000L, after = 10)
+        // Android may answer up to half a minute early.
+        assertEquals(listOf(0L, 270L, 540L), navigator.track.since(0).map { (it.time - UTC) / 1000 })
+    }
+
+    @Test
     fun `a typed position counts until GPS has a newer one`() {
         val typed = Fix(UTC, 18.7, 65.2, 200f, null, null, Source.TYPED)
         navigator.typed(typed)
@@ -98,6 +126,15 @@ class NavigatorTest {
         chip.start(1_000)
         seen(18.8, 65.3, utc = UTC + 5_000)
         assertEquals(Source.GPS, navigator.ship!!.source)
+    }
+
+    @Test
+    fun `typing again soon corrects the first reading`() {
+        fun typed(minutes: Int, lat: Double) = Fix(UTC + minutes * 60_000L, lat, 65.2, 200f, null, null, Source.TYPED)
+        navigator.typed(typed(0, 18.7))
+        navigator.typed(typed(40, -18.8))
+        navigator.typed(typed(42, 18.8))
+        assertEquals(listOf(18.7, 18.8), navigator.track.since(0).map { it.lat })
     }
 
     @Test
