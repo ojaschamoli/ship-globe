@@ -19,13 +19,15 @@
     "@capacitor/core": "9.2.1",
     "@openmeteo/file-reader": "0.0.21",
     "astronomy-engine": "2.1.19",
-    "maplibre-gl": "6.23.1"
+    "maplibre-gl": "6.23.1",
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@capacitor/cli": "9.2.1",
     "@fontsource/b612": "5.3.1",
     "@types/geojson": "7946.0.16",
     "@types/node": "22.20.8",
+    "@types/three": "0.188.0",
     "d3-celestial": "0.7.35",
     "fake-indexeddb": "6.2.9",
     "fflate": "0.8.4",
