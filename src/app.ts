@@ -216,7 +216,7 @@ export async function start(): Promise<void> {
     void saver.plan(saving);
     keep();
   });
-  const check = new PhoneCheck(ui.sheets, device, position, saver, keeper, watch, appVersion(), () => testSmoothness(globe, clock, home(), quality));
+  const check = new PhoneCheck(ui.sheets, device, position, saver, keeper, watch, appVersion(), () => testSmoothness(globe, clock, home(), quality), () => fadedAt);
 
   const sources = new SourcesSheet(ui.sheets, { net: () => device.net(), weather: lookForWeather, runs: () => forecasts, device: check.report, errors: lastErrors });
   ui.sheets.add('credits', 'Credits', CREDITS);
@@ -363,7 +363,6 @@ export async function start(): Promise<void> {
     opened = true;
     fadedAt = performance.now();
     keepAt = fadedAt + KEEP_FIRST;
-    performance.mark('planet');
     closeLoading();
     const { lon, lat } = home();
     if (!calm) map.easeTo({ center: [lon, lat], zoom: zoomFor(globe.journey.fit, lat), duration: 2200, easing: (t) => 1 - (1 - t) ** 4 });

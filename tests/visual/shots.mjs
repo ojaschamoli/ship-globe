@@ -16,6 +16,8 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 /** Drawn at one pixel per point: this machine has no graphics chip, and sharper pictures take minutes. */
 export const SCREENS = {
   phone: { width: 360, height: 800, deviceScaleFactor: 1 },
+  /** A page of its own, where no layer has been open yet. */
+  fresh: { width: 360, height: 800, deviceScaleFactor: 1 },
   /** What is left of a phone's screen between the bars of a browser. */
   short: { width: 360, height: 640, deviceScaleFactor: 1 },
   tall: { width: 412, height: 915, deviceScaleFactor: 1 },
@@ -1313,7 +1315,8 @@ const APP = {
 
 /** Which steps run on which screen, the longest first. Together they cover every step and every screen. */
 const PLAN = {
-  phone: ['lines', 'planet', 'rest', 'controls', 'smoothness'],
+  phone: ['planet', 'rest', 'controls', 'smoothness'],
+  fresh: ['lines'],
   wide: ['planet', 'weather', 'find', 'light', 'turn', 'offline', 'layers'],
   short: ['layout'],
   tablet: ['planet', 'controls'],

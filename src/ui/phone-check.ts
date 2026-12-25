@@ -101,6 +101,7 @@ export class PhoneCheck {
     private readonly watch: ShipWatch,
     private readonly version: Promise<string>,
     private readonly test: () => Promise<string>,
+    private readonly started: () => number,
   ) {
     this.sheet = sheets.add('check', 'Device check', `<h2>Device check</h2><dl class="checks"></dl>
       <button class="wide" data-do="unrestrict" hidden>Let the recorder always run</button>
@@ -120,8 +121,7 @@ export class PhoneCheck {
 
   private async findings(): Promise<Findings> {
     const [facts, cabin, closed, version] = await Promise.all([this.device.facts(), this.position.cabin(), this.saver.last(), this.version]);
-    const [{ startTime: started }] = performance.getEntriesByName('planet');
-    return { facts, cabin, closed, version, started, savedUntil: this.keeper.saved?.until ?? 0, status: this.watch.status, turning: 0, smoothness: this.all?.smoothness ?? '', screen: `${innerWidth} by ${innerHeight}, ${devicePixelRatio.toFixed(2)} pixels to a point` };
+    return { facts, cabin, closed, version, started: this.started(), savedUntil: this.keeper.saved?.until ?? 0, status: this.watch.status, turning: 0, smoothness: this.all?.smoothness ?? '', screen: `${innerWidth} by ${innerHeight}, ${devicePixelRatio.toFixed(2)} pixels to a point` };
   }
 
   /** The same as a text, without opening the sheet. */
