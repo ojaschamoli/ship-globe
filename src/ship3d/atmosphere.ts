@@ -140,11 +140,11 @@ void main() {
 /** Columns round from the light to the opposite side, and rows up. Both need AIR and THROUGH. */
 export const CLEAR_SIZE = [32, 64] as const;
 
-/** The clear sky for one altitude of the light: scattered evenly (o0), and the glow around the light without its shape (o1). */
+/** The clear sky for one altitude and power of the light: scattered evenly (o0), and the glow around the light without its shape (o1). */
 export const CLEAR_TABLE = /* glsl */ `
 uniform sampler2D uMany;
 uniform vec2 uSize;
-uniform float uSun;
+uniform float uSun, uPower;
 layout(location = 0) out vec4 o0;
 layout(location = 1) out vec4 o1;
 vec3 manyAt(float h, float sun) {
@@ -166,7 +166,7 @@ void main() {
     glow += part * MIE * dust * light;
     left *= step_;
   }
-  o0 = vec4(even, 1.0);
-  o1 = vec4(glow, 1.0);
+  o0 = vec4(even * uPower, 1.0);
+  o1 = vec4(glow * uPower, 1.0);
 }
 `;

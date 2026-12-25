@@ -1,4 +1,4 @@
-import { DataTexture, DataUtils, FloatType, LinearMipmapLinearFilter, NearestFilter, RepeatWrapping, RGFormat, Vector2, Vector3, Vector4, type Texture, type WebGLRenderTarget } from 'three';
+import { DataTexture, DataUtils, FloatType, LinearMipmapLinearFilter, NearestFilter, RepeatWrapping, RGFormat, Vector2, Vector3, Vector4, type RawShaderMaterial, type Texture, type WebGLRenderTarget } from 'three';
 import { brush, sheet, type Painter, type Uniforms } from './gpu';
 import { FIRST_K, measure, rippling, scaleOf, SLOPE_STEPS, slopeStep, type Surface, type WaveSystem } from './sea-state';
 
@@ -161,7 +161,7 @@ void main() {
   ivec2 p = ivec2(gl_FragCoord.xy), q = p + ivec2(uPatch * uN, 0);
   vec4 a = texelFetch(uA, q, 0) / uGain[uPatch], b = texelFetch(uB, q, 0) / uGain[uPatch];
   float fold = (1.0 + b.z) * (1.0 + b.w) - a.w * a.w, edge = uFolds[uPatch];
-  float now = clamp(0.5 + (edge - fold) / max(0.02, 0.3 * (1.0 - edge)), 0.0, 1.0);
+  float now = clamp(0.5 + (edge - fold) / max(0.02, 0.6 * (1.0 - edge)), 0.0, 1.0);
   o0 = vec4(a.x, a.z, a.y, min(1.0, max(now, texelFetch(uBefore, p, 0).a * uStays)));
   o1 = vec4(b.xy, b.zw);
 }
@@ -216,7 +216,8 @@ export class Waves {
   private readonly finished: WebGLRenderTarget[][];
   private readonly steps: [done: number, once: number][] = [];
   private readonly brushes;
-  private reading: WebGLRenderTarget | null = null;
+  /** Stays the same from call to call, so that nothing is built anew while the sea moves. */
+  private probe: { count: number; target: WebGLRenderTarget; list: DataTexture; look: RawShaderMaterial } | null = null;
 
   constructor(private readonly painter: Painter, readonly size: WaveSize) {
     const patches = (this.patches = PATCHES[size]);
@@ -311,25 +312,30 @@ export class Waves {
   async heights(points: readonly (readonly [number, number])[]): Promise<Float32Array> {
     const width = Math.min(64, points.length);
     const height = Math.ceil(points.length / width);
-    if (this.reading?.width !== width || this.reading.height !== height) {
-      this.reading?.dispose();
-      this.reading = sheet(width, height, { minFilter: NearestFilter, magFilter: NearestFilter });
+    if (this.probe?.count !== points.length) {
+      this.forget();
+      const list = new DataTexture(new Float32Array(width * height * 2), width, height, RGFormat, FloatType);
+      const target = sheet(width, height, { minFilter: NearestFilter, magFilter: NearestFilter });
+      this.probe = { count: points.length, target, list, look: brush(HEIGHTS, { ...this.uniforms, uPoints: { value: list as Texture } }) };
     }
-    const places = new Float32Array(width * height * 2);
+    const { target, list, look } = this.probe;
+    const places = list.image.data as Float32Array;
     points.forEach((p, i) => places.set(p, i * 2));
-    const list = new DataTexture(places, width, height, RGFormat, FloatType);
     list.needsUpdate = true;
-    const look = brush(HEIGHTS, { ...this.uniforms, uPoints: { value: list as Texture } });
-    this.painter.paint(look, this.reading);
-    look.dispose();
-    list.dispose();
+    this.painter.paint(look, target);
     const raw = new Uint16Array(width * height * 4);
-    await this.painter.renderer.readRenderTargetPixelsAsync(this.reading, 0, 0, width, height, raw);
+    await this.painter.renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height, raw);
     return Float32Array.from(points, (_, i) => DataUtils.fromHalfFloat(raw[i * 4]));
   }
 
   dispose(): void {
-    for (const target of [this.spectrum, ...this.work, ...this.finished.flat(), this.reading]) target?.dispose();
+    this.forget();
+    for (const target of [this.spectrum, ...this.work, ...this.finished.flat()]) target.dispose();
     for (const material of Object.values(this.brushes)) material.dispose();
+  }
+
+  private forget(): void {
+    for (const part of [this.probe?.target, this.probe?.list, this.probe?.look]) part?.dispose();
+    this.probe = null;
   }
 }

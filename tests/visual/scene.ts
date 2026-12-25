@@ -1,7 +1,8 @@
-// Ship view alone, for scene.mjs: measures what the graphics chip has drawn.
+// Ship view alone, for scene.mjs: shows it in any weather, and measures what the graphics chip has drawn.
 import { WebGLRenderer } from 'three';
 import { Painter } from '../../src/ship3d/gpu';
 import { systemsOf, type SeaState } from '../../src/ship3d/sea-state';
+import { ShipView, type Moment } from '../../src/ship3d/view';
 import { Waves, type WaveSize } from '../../src/ship3d/waves';
 
 let bench: { renderer: WebGLRenderer; painter: Painter } | undefined;
@@ -42,6 +43,78 @@ const scene = {
   },
 };
 
+/** One picture on the screen. */
+interface Shot {
+  moment: Moment;
+  /** Where the eye is: degrees from north around the ship, metres away and up, and what it looks at. */
+  eye: { around: number; far: number; up: number; at?: [number, number, number]; fov?: number };
+  size?: WaveSize;
+  ratio?: number;
+  /** Brighter or darker than usual, in steps of the camera. */
+  ev?: number;
+  /** The sky as it is while time runs. */
+  quick?: boolean;
+}
+
+let view: ShipView | undefined;
+
+async function look({ moment, eye, size = 128, ratio = 1, ev = 0, quick = false }: Shot): Promise<object> {
+  const file = await fetch('/public/data/planet/stars.json').then((r) => r.json());
+  const stars = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
+  view?.dispose();
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'display:block;width:100vw;height:100vh';
+  document.body.replaceChildren(canvas);
+  const began = performance.now();
+  view = new ShipView(canvas, stars, size);
+  view.resize(innerWidth, innerHeight, ratio);
+  view.set(moment);
+  view.sky.bias = 2 ** ev;
+  const { camera } = view;
+  const a = (eye.around * Math.PI) / 180;
+  camera.position.set(Math.sin(a) * eye.far, eye.up, -Math.cos(a) * eye.far);
+  camera.fov = eye.fov ?? 40;
+  camera.updateProjectionMatrix();
+  camera.lookAt(...(eye.at ?? [0, 8, 0]));
+  await view.start(quick ? 'quick' : 'fine');
+  for (let i = 0; i < 3; i++) view.draw(0.05, false, 0);
+  const gl = view.renderer.getContext();
+  gl.finish();
+  return { ms: Math.round(performance.now() - began), error: gl.getError(), exposure: view.sky.uniforms.uSkyMix.value.z, eye: view.sky.eye };
+}
+
+/**
+ * Plays the forecast as the app does, and measures how bright each picture is.
+ * @returns for each picture the mean of the screen, from 0 to 1, and some of the pictures side by side
+ */
+async function film({ moment, eye }: Shot, hours: number, perSecond: number): Promise<{ bright: number[]; ms: number[]; error: number; strip: string }> {
+  await look({ moment, eye, quick: true });
+  const show = view!;
+  const { canvas } = show.renderer.domElement.getContext('webgl2')!;
+  const small = new OffscreenCanvas(48, 30).getContext('2d', { willReadFrequently: true })!;
+  const [bright, ms]: number[][] = [[], []];
+  const fps = 30;
+  const last = (hours / perSecond) * fps;
+  const strip = document.createElement('canvas');
+  [strip.width, strip.height] = [innerWidth * 6, innerHeight * 5];
+  for (let i = 0; i <= last; i++) {
+    const began = performance.now();
+    show.set({ ...moment, ms: moment.ms + (i / fps) * perSecond * 3_600_000 });
+    show.draw(1 / fps, true);
+    small.drawImage(canvas, 0, 0, 48, 30);
+    const k = (i * 29) / last;
+    if (k % 1 < 29 / last) strip.getContext('2d')!.drawImage(canvas, (Math.floor(k) % 6) * innerWidth, Math.floor(k / 6) * innerHeight, innerWidth, innerHeight);
+    const { data } = small.getImageData(0, 0, 48, 30);
+    let sum = 0;
+    for (let k = 0; k < data.length; k += 4) sum += data[k] + data[k + 1] + data[k + 2];
+    bright.push(sum / (48 * 30 * 765));
+    ms.push(performance.now() - began);
+    // The light meter answers between two pictures, as it does in the app.
+    await new Promise((done) => setTimeout(done, 0));
+  }
+  return { bright, ms, error: show.renderer.getContext().getError(), strip: strip.toDataURL('image/png').split(',')[1] };
+}
+
 /** The part of the two larger patches that is more white than not. */
 async function white(waves: Waves): Promise<number> {
   const { renderer } = tools();
@@ -59,7 +132,7 @@ async function white(waves: Waves): Promise<number> {
 
 declare global {
   interface Window {
-    scene: typeof scene;
+    scene: typeof scene & { look: typeof look; film: typeof film };
   }
 }
-window.scene = scene;
+window.scene = { ...scene, look, film };
