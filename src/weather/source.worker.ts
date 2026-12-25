@@ -1,11 +1,19 @@
 import type { Runs } from './catalogue';
+import { meter } from './meter';
+import { runSave, type Order, type Outcome } from './save';
 import { Server } from './server';
 import { WeatherSource, type Ask, type Frame } from './source';
 import { DiskVault } from './vault';
 
-/** From the page. refresh carries the right time: the clock of the device may be wrong. */
-export type Job = { id: number; ask: Ask } | { stop: number } | { refresh: number };
-export type News = { id: number; frame: Frame; last: boolean } | { id: number; error: string } | { runs: Runs } | { reached: boolean };
+/** From the page. refresh and now are the right time: the clock of the device may be wrong. */
+export type Job = { id: number; ask: Ask } | { id: number; save: Order; now: number } | { stop: number } | { refresh: number };
+export type News =
+  | { id: number; frame: Frame; last: boolean }
+  | { id: number; share: number }
+  | { id: number; saved: Outcome | null }
+  | { id: number; error: string }
+  | { runs: Runs }
+  | { reached: boolean };
 
 const tell = (news: News, transfer: ArrayBuffer[] = []): void => (self as unknown as Worker).postMessage(news, transfer);
 
@@ -13,21 +21,8 @@ const tell = (news: News, transfer: ArrayBuffer[] = []): void => (self as unknow
 let off = 0;
 const now = (): number => Date.now() + off;
 const vault = new DiskVault(indexedDB);
-let unwritten = 0;
-
-/** Adds up what this month has cost, a few seconds at a time. */
-function spent(bytes: number): void {
-  if (!unwritten) {
-    setTimeout(() => {
-      void vault.addUp(`used ${new Date(now()).toISOString().slice(0, 7)}`, unwritten);
-      unwritten = 0;
-    }, 3000);
-  }
-  unwritten += bytes;
-}
-
-const server = new Server((...a) => fetch(...a), { spent, reached: (reached) => tell({ reached }) });
-const source = new WeatherSource(server, vault, now);
+const server = new Server((...a) => fetch(...a), { spent: meter(vault, now), reached: (reached) => tell({ reached }) });
+const source = new WeatherSource(server, vault, now, { runs: (runs) => tell({ runs }) });
 const working = new Map<number, AbortController>();
 
 /** The page gets the numbers themselves, not a copy. */
@@ -37,14 +32,19 @@ const hand = (id: number, frame: Frame, last: boolean): void =>
 self.addEventListener('message', async ({ data }: MessageEvent<Job>) => {
   if ('refresh' in data) {
     off = data.refresh - Date.now();
-    return source.refresh((runs) => tell({ runs }));
+    return source.refresh();
   }
   if ('stop' in data) return working.get(data.stop)?.abort();
-  const { id, ask } = data;
+  const { id } = data;
   const stop = new AbortController();
   working.set(id, stop);
   try {
-    hand(id, await source.frame(ask, { signal: stop.signal, early: (frame) => hand(id, frame, false) }), true);
+    if ('save' in data) {
+      off = data.now - Date.now();
+      tell({ id, saved: await runSave({ source, vault, now }, data.save, { signal: stop.signal, tell: (share) => tell({ id, share }) }) });
+    } else {
+      hand(id, await source.frame(data.ask, { signal: stop.signal, early: (frame) => hand(id, frame, false) }), true);
+    }
   } catch (error) {
     if (!stop.signal.aborted) tell({ id, error: String(error) });
   }

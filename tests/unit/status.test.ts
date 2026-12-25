@@ -22,6 +22,13 @@ describe('the line that says where the weather comes from', () => {
     expect(statusLine({ ...fine, loading: true, lost: true })).toEqual({ text: 'No connection, trying again', warn: true, source: false });
   });
 
+  test('without a connection it says where the saved forecast ends, not that it is on its way', () => {
+    const beyond = { ...fine, from: undefined, loading: true, lost: true, time: RUN + 190 * HOUR };
+    expect(statusLine({ ...beyond, savedUntil: RUN + 175 * HOUR })).toEqual({ text: 'Nothing saved after Thu 31 Dec', warn: true, source: false });
+    expect(statusLine({ ...beyond, savedUntil: RUN + 195 * HOUR }).text).toBe('No connection, trying again');
+    expect(statusLine({ ...beyond, lost: false, savedUntil: RUN + 175 * HOUR }).text).toBe('Loading weather');
+  });
+
   test('without a connection it says how old the forecast is', () => {
     expect(statusLine({ ...fine, lost: true })).toEqual({ text: 'Offline, forecast 8 h old', warn: true, source: true });
     expect(statusLine({ ...fine, lost: true, now: RUN + 80 * HOUR })).toEqual({ text: 'Offline, forecast 3 days old', warn: true, source: true });

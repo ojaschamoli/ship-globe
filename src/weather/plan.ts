@@ -29,7 +29,7 @@ const BLOCK = 8;
 /** Degrees that stay in the box behind the ship, or beside it: more than a day's sailing. */
 const BEHIND = 8;
 /** What a sailor needs first. If time or data run out, the rest is what is missing. */
-const MUST: LayerId[] = ['wind', 'waves', 'swell', 'rain', 'pressure'];
+export const MUST: LayerId[] = ['wind', 'waves', 'swell', 'rain', 'pressure'];
 /** The limits leave room for the few steps that are still on their way when they are reached. */
 const LEVELS: Record<Level, { degrees: number; days: number; limit: number; rest: LayerId[] }> = {
   normal: { degrees: 48, days: 7, limit: 24_000_000, rest: ['currents', 'gusts', 'clouds', 'air', 'sea'] },

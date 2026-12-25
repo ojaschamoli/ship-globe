@@ -7,6 +7,8 @@ const FOLDER = '/data_spatial/';
 const EACH = 6;
 /** Milliseconds for one answer to arrive in full. */
 const PATIENCE = 25_000;
+/** What the server says when it does not have something. Other refusals, such as 403, come from a WiFi that lets nothing through. */
+const GONE = [404, 410, 416];
 /** What a request costs besides its contents: the headers both ways, in bytes. */
 const ENVELOPE = 1500;
 
@@ -95,7 +97,7 @@ export class Server {
         const signal = wish.signal ? AbortSignal.any([wish.signal, limit]) : limit;
         spent(ENVELOPE);
         const res = await this.fetcher(HOSTS[host] + FOLDER + path, { headers, signal, cache });
-        if (res.status >= 400 && res.status < 500 && res.status !== 429) throw new Refused(`${res.status} for ${path}`);
+        if (GONE.includes(res.status)) throw new Refused(`${res.status} for ${path}`);
         if (!res.ok) throw new Error(`${res.status} for ${path}`);
         const { answer, bytes } = await read(res);
         spent(bytes);

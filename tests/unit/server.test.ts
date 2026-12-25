@@ -46,6 +46,15 @@ describe('asking the weather server', () => {
     await expect(server.list('ecmwf_ifs025/latest.json')).rejects.toThrow();
   });
 
+  test('a WiFi that lets nothing through counts as no connection', async () => {
+    const { fetcher, state } = weatherServer();
+    state.blocked = true;
+    const heard: boolean[] = [];
+    const server = new Server(fetcher, { ...quick, reached: (yes) => heard.push(yes) });
+    await expect(server.part(PATH, { from: 0, to: 20 })).rejects.toThrow('403');
+    expect([server.lost, heard]).toEqual([true, [false]]);
+  });
+
   test('does not ask again for a file that is not there', async () => {
     const { fetcher, asked } = weatherServer();
     await expect(new Server(fetcher, quick).part('ecmwf_ifs025/nothing', { last: 20 })).rejects.toThrow('404');

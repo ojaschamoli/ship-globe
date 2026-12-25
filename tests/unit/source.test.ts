@@ -14,10 +14,12 @@ const ARABIA = box(52, -2, 100, 30);
 
 async function open(vault: Vault = new MemoryVault()) {
   const site = weatherServer(at('24T06:00'));
-  const make = () => new WeatherSource(new Server(site.fetcher, { waits: [0, 0] }), vault, () => NOW, 15);
+  /** The newest run of the wind, every time the page is told of something new. */
+  const told: number[] = [];
+  const make = () => new WeatherSource(new Server(site.fetcher, { waits: [0, 0] }), vault, () => NOW, { patience: 15, runs: (runs) => told.push(runs.ecmwf_ifs025?.[0].at ?? 0) });
   const source = make();
   await source.refresh();
-  site.asked.length = 0;
+  site.asked.length = told.length = 0;
   /** The app is started again. Its memory is empty, the store on the device is not. */
   const restart = async () => {
     const again = make();
@@ -25,7 +27,7 @@ async function open(vault: Vault = new MemoryVault()) {
     site.asked.length = 0;
     return again;
   };
-  return { ...site, vault, source, restart };
+  return { ...site, vault, source, restart, told };
 }
 
 const ask = (changes: Partial<Ask> = {}): Ask => ({ layer: 'wind', opinion: 'first', time: T, box: ARABIA, ...changes });
@@ -183,19 +185,17 @@ describe('a slow connection', () => {
 
 describe('new forecasts', () => {
   test('are used as soon as the server lists them, and the page hears of them', async () => {
-    const { source, state } = await open();
-    const told: number[] = [];
+    const { source, state, told } = await open();
     state.run = at('24T12:00');
-    await source.refresh((runs) => told.push(runs.ecmwf_ifs025![0].at));
+    await source.refresh();
     expect(told.at(-1)).toBe(at('24T12:00'));
     expect((await source.frame(ask())).run).toBe(at('24T12:00'));
   });
 
   test('nothing is told when nothing is new', async () => {
-    const { source } = await open();
-    let told = 0;
-    await source.refresh(() => told++);
-    expect(told).toBe(0);
+    const { source, told } = await open();
+    await source.refresh();
+    expect(told).toEqual([]);
   });
 
   test('a file that changed on the server is read again from its beginning', async () => {

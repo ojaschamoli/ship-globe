@@ -1,14 +1,22 @@
 import { onTurning, type DeviceSource, type Facts } from '../native/device';
 import type { Cabin, PositionSource, Status } from '../native/position';
+import type { ClosedRun, SaverSource } from '../native/saver';
 import type { ShipWatch } from '../ship/watch';
+import type { Keeper } from '../weather/keeper';
+import { closedText } from './saved-sheet';
 import type { Sheets } from './sheets';
 import { duration } from './ship-text';
+import { formatMoment } from './timeline';
 
 /** Everything the check looks at. */
 export interface Findings {
   facts: Facts;
   status: Status;
   cabin: Cabin;
+  /** The saved forecast lasts until then. 0 when there is none. */
+  savedUntil: number;
+  /** The last time the app saved while it was closed. */
+  closed: ClosedRun | null;
   /** The fastest turn seen, in degrees a second. */
   turning: number;
   /** Report of the smoothness test, empty before the first. */
@@ -38,13 +46,15 @@ function gyroscope(there: boolean, turning: number): Omit<Check, 'label'> {
   return { text: turning < TURNING ? 'Found. Turn the device to test it.' : `Works, turning ${Math.round(turning)}° a second` };
 }
 
-export function checkDevice({ facts, status, cabin, turning, smoothness, screen }: Findings): Check[] {
+export function checkDevice({ facts, status, cabin, savedUntil, closed, turning, smoothness, screen }: Findings): Check[] {
   const { firstFixMs } = status.satellites;
   return [
     { label: 'GPS', ...gps(status) },
     { label: 'First position', text: firstFixMs === null ? 'Not yet' : `After ${firstFixMs < 120_000 ? `${Math.round(firstFixMs / 1000)} s` : duration(firstFixMs)}` },
     { label: 'GPS while recording', text: cabin.tries ? `${cabin.found} of ${cabin.tries} tries, longest gap ${duration(cabin.longestGapMin * 60_000)}` : 'Nothing recorded yet' },
     { label: 'Recorder', ...(facts.unrestricted ? { text: 'May always run' } : { text: 'Android may stop it to save the battery', bad: true }) },
+    { label: 'Saved forecast', text: savedUntil ? `Until ${formatMoment(savedUntil)}` : 'None yet' },
+    { label: 'Saving while closed', ...closedText(closed) },
     { label: 'Gyroscope', ...gyroscope(facts.gyroscope, turning) },
     { label: 'Camera', ...(facts.camera ? { text: 'Found' } : { text: 'This device has none', bad: true }) },
     { label: 'Smoothness', text: smoothness || 'Not tested yet' },
@@ -70,6 +80,8 @@ export class PhoneCheck {
     private readonly sheets: Sheets,
     private readonly device: DeviceSource,
     private readonly position: PositionSource,
+    private readonly saver: SaverSource,
+    private readonly keeper: Keeper,
     private readonly watch: ShipWatch,
     private readonly version: Promise<string>,
     private readonly test: () => Promise<string>,
@@ -77,6 +89,7 @@ export class PhoneCheck {
     this.sheet = sheets.add('check', 'Device check', `<h2>Device check</h2><dl class="checks"></dl>
       <button class="wide" data-do="unrestrict" hidden>Let the recorder always run</button>
       <button class="wide" data-do="test">Test the smoothness</button><p>The map flies around for 15 seconds.</p>
+      <button class="wide" data-do="closed">Test saving with the app closed</button><p>With WiFi on, close the app for two minutes, then look here again.</p>
       <button class="wide quiet" data-do="copy">Copy all of this</button><p>Without the position and the name of the ship.</p>
       <button class="wide quiet" data-do="closeSheets">Close</button>`);
     this.list = this.sheet.querySelector<HTMLElement>('.checks')!;
@@ -85,12 +98,13 @@ export class PhoneCheck {
       if (button?.dataset.do === 'test') void this.runTest();
       if (button?.dataset.do === 'copy') void this.copy(button);
       if (button?.dataset.do === 'unrestrict') void device.unrestrict();
+      if (button?.dataset.do === 'closed') void saver.test().then(() => (button.textContent = 'Now close the app'));
     });
   }
 
   async open(): Promise<void> {
-    const [facts, cabin, version] = await Promise.all([this.device.facts(), this.position.cabin(), this.version]);
-    this.all = { facts, cabin, version, status: this.watch.status, turning: 0, smoothness: this.all?.smoothness ?? '', screen: `${innerWidth} by ${innerHeight}, ${devicePixelRatio.toFixed(2)} pixels to a point` };
+    const [facts, cabin, closed, version] = await Promise.all([this.device.facts(), this.position.cabin(), this.saver.last(), this.version]);
+    this.all = { facts, cabin, closed, version, savedUntil: this.keeper.saved?.until ?? 0, status: this.watch.status, turning: 0, smoothness: this.all?.smoothness ?? '', screen: `${innerWidth} by ${innerHeight}, ${devicePixelRatio.toFixed(2)} pixels to a point` };
     this.sheets.show('check');
     this.write();
     this.stop();
@@ -107,6 +121,8 @@ export class PhoneCheck {
     if (this.sheet.hidden) return this.stop();
     // The owner may just have answered Android's question about the battery.
     if (!this.all!.facts.unrestricted) this.all!.facts = await this.device.facts();
+    this.all!.closed = await this.saver.last();
+    this.all!.savedUntil = this.keeper.saved?.until ?? 0;
     this.all!.status = this.watch.status;
     this.write();
   }

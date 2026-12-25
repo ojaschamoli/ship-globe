@@ -12,6 +12,10 @@ export function weatherServer(run = Date.parse('2026-12-24T06:00:00Z')) {
     online: true,
     /** The address answers, but with the login page of the WiFi. */
     login: false,
+    /** The WiFi lets nothing through, for example because the crew's data is used up. */
+    blocked: false,
+    /** The files are not there any more. */
+    gone: false,
     /** This many answers from now on are cut short. */
     cut: 0,
     /** Every model has a new run from here. */
@@ -37,10 +41,11 @@ export function weatherServer(run = Date.parse('2026-12-24T06:00:00Z')) {
       init.signal?.throwIfAborted();
       if (!state.online) throw new TypeError('network down');
       if (state.login) return new Response('<html>Welcome aboard. Please log in.</html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+      if (state.blocked) return new Response('Your data is used up', { status: 403 });
       if (path.endsWith('.json')) return Response.json(list(state.run, state.days));
       const [model, ...rest] = path.split('/');
       const time = /T(\d\d)(\d\d)\.om$/.exec(rest.at(-1)!);
-      if (!time) return new Response(null, { status: 404 });
+      if (!time || state.gone) return new Response(null, { status: 404 });
       const whole = FILES[FILE_OF[model] ?? 'regular'];
       const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(range ?? '')!;
       const start = from === '' ? Math.max(0, whole.length - Number(to)) : Number(from);

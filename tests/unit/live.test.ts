@@ -59,6 +59,30 @@ describe('weather from the background', () => {
     await expect(two).rejects.toThrow('out of memory');
   });
 
+  test('a save tells how far it is, and at the end what is on the device', async () => {
+    const { weather, heard, say } = open();
+    const order = { ship: { lon: 65, lat: 18, speedKn: 12, course: 284 }, level: 'low' as const };
+    const shares: number[] = [];
+    const saving = weather.save(order, { tell: (share) => shares.push(share) });
+    const { id } = heard[0] as { id: number };
+    // With the right time: the clock of the device may be wrong.
+    expect(heard).toEqual([{ id, save: order, now: 77 }]);
+    say({ id, share: 0.5 });
+    say({ id, share: 1 });
+    const saved = { complete: true, bytes: 9 };
+    say({ id, saved });
+    expect([shares, await saving]).toEqual([[0.5, 1], saved]);
+  });
+
+  test('a save that is no longer wanted is stopped', async () => {
+    const { weather, heard } = open();
+    const stop = new AbortController();
+    const saving = weather.save({ ship: { lon: 65, lat: 18, speedKn: 12, course: 284 }, level: 'low' }, { signal: stop.signal });
+    stop.abort();
+    await expect(saving).rejects.toThrow();
+    expect(heard.at(-1)).toEqual({ stop: (heard[0] as { id: number }).id });
+  });
+
   test('tells which forecasts there are, and asks for them with the right time', () => {
     const { weather, heard, told, say } = open();
     weather.refresh();

@@ -30,6 +30,8 @@ export interface Actions {
   rename(): void;
   /** Opens the sheet that turns the recorder on and off. */
   recorder(): void;
+  /** Opens the sheet with the forecast for times without internet. */
+  saved(): void;
   /** Opens the sheet with what this device can do. */
   check(): void;
 }
@@ -119,7 +121,7 @@ export class Ui {
     this.root = host.querySelector<HTMLElement>('#ui')!;
     this.sheets = new Sheets(host, (open) => this.sheetChanged(open));
     this.menu = this.sheets.add('menu', 'Menu', `<div class="list">
-      <button data-do="recorder">Record voyage<span class="recording"></span></button><button data-do="type">Type position</button>
+      <button data-do="recorder">Record voyage<span class="recording"></span></button><button data-do="saved">Saved forecast<span class="reach"></span></button><button data-do="type">Type position</button>
       <button data-do="rename">Name of the ship</button><button data-do="check">Device check</button></div>
       ${about}<button class="wide" data-do="closeSheets">Close</button>`);
     for (const [name, [title, text]] of Object.entries(COMING)) this.sheets.add(name, title, `<h2>${title}</h2><p>${text}</p><button class="wide" data-do="closeSheets">Back to the ship</button>`);
@@ -224,6 +226,11 @@ export class Ui {
     put(this.menu.querySelector('.recording')!, on ? 'On' : 'Off');
   }
 
+  /** @param text what the menu says about the saved forecast */
+  setSaved(text: string): void {
+    put(this.menu.querySelector('.reach')!, text);
+  }
+
   /** The time that the slider covers, with its hours of daylight. */
   setRange(range: Range, days: Range[]): void {
     this.range = range;
@@ -317,6 +324,7 @@ export class Ui {
       case 'type':
       case 'rename':
       case 'recorder':
+      case 'saved':
       case 'check':
         return actions[b.dataset.do]();
     }

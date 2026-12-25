@@ -70,7 +70,7 @@ export function covers(box: Box, lon: number, lat: number): boolean {
 export function gridFor(box: Box, finest: number): Grid {
   const step = Math.max(finest, isWide(box) ? COARSE : FINE);
   const pole = box.north === 90 ? 1 : 0;
-  return { width: (box.east - box.west) / step, height: (box.north - box.south) / step + pole, lat0: box.south, latStep: step, lon0: box.west, lonStep: step };
+  return { width: Math.ceil((box.east - box.west) / step), height: Math.ceil((box.north - box.south) / step) + pole, lat0: box.south, latStep: step, lon0: box.west, lonStep: step };
 }
 
 /** Rows and columns of a forecast file. x1 may pass the last column, and then goes on from the first. */

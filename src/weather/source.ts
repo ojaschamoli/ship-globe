@@ -8,6 +8,7 @@ import { EVERY, MODELS, recipeOf, type LayerId, type ModelId, type Opinion } fro
 import type { Vault } from './vault';
 
 const HOUR = 3_600_000;
+const PATIENCE = 1800;
 /** Bytes of opened files kept in memory. */
 const MEMORY = 48_000_000;
 /** Steps saved side by side. Each needs several answers one after the other. */
@@ -43,7 +44,7 @@ export interface Saved {
   at: number;
   /** What it cost. */
   bytes: number;
-  /** False when the connection was lost on the way. The save before stays then. */
+  /** False when the connection was lost on the way, or when there was nothing. The save before stays then. */
   complete: boolean;
   /** What matters most is there until this time, and the rest until the other. */
   until: number;
@@ -59,44 +60,52 @@ interface Lists {
 
 /** Makes layers out of the public forecast files, or out of what the device has kept of them. */
 export class WeatherSource {
+  /** Which file has which step. */
+  catalogue = new Catalogue({}, 0);
   private lists?: Lists;
-  private catalogue = new Catalogue({}, 0);
   /** Opened files, the last used at the end. */
   private readonly files = new Map<string, OmFile>();
 
-  /** @param patience milliseconds before a saved forecast is shown in place of one that is on its way */
+  /**
+   * @param patience milliseconds before a saved forecast is shown in place of one that is on its way
+   * @param runs hears whenever there are other forecasts than before
+   */
   constructor(
     private readonly server: Server,
     private readonly vault: Vault,
     private readonly now: () => number,
-    private readonly patience = 1800,
+    private readonly options: { patience?: number; runs?: (runs: Runs) => void } = {},
   ) {}
 
   get runs(): Runs {
     return this.lists?.runs ?? {};
   }
 
-  /** Looks for new forecasts. The first time, those of the last visit are there at once. */
-  async refresh(tell?: (runs: Runs) => void): Promise<void> {
+  /** Looks for new forecasts. The first time, those of the last visit are there at once. False when the server did not answer. */
+  async refresh(): Promise<boolean> {
+    const { runs: tell } = this.options;
     if (!this.lists) {
       const known = await this.vault.note<Lists>('lists');
       this.use(known ?? { runs: {}, older: {} });
       if (known) tell?.(this.runs);
     }
     let news = false;
-    await Promise.all(
+    const answered = await Promise.all(
       (Object.keys(MODELS) as ModelId[]).map(async (model) => {
         const fresh = await runsOf(model, (path) => this.server.list(path), this.now()).catch(() => null);
         const { runs, older } = this.lists!;
         const had = runs[model] ?? [];
-        if (!fresh || same(fresh, had)) return;
+        if (!fresh) return false;
+        if (same(fresh, had)) return true;
         const gone = [...had, ...(older[model] ?? [])].filter((run) => !fresh.some((f) => f.at === run.at));
         this.use({ runs: { ...runs, [model]: fresh }, older: { ...older, [model]: gone } });
         news = true;
         tell?.(this.runs);
+        return true;
       }),
     );
     if (news) await this.remember();
+    return answered.includes(true);
   }
 
   /**
@@ -109,7 +118,7 @@ export class WeatherSource {
       const frame = await this.kept(ask);
       if (frame && !over) early!(frame);
     };
-    const timer = early && setTimeout(() => void hurry(), this.server.lost ? 0 : this.patience);
+    const timer = early && setTimeout(() => void hurry(), this.server.lost ? 0 : (this.options.patience ?? PATIENCE));
     try {
       const file = this.catalogue.file(ask.layer, ask.opinion, ask.time);
       if (!file) throw new Error('no forecast has this time');
@@ -160,7 +169,8 @@ export class WeatherSource {
       const gap = Math.min(...range.filter((s) => !s.here).map((s) => s.time));
       return Math.max(0, ...range.filter((s) => s.here && s.time < gap).map((s) => s.time));
     };
-    const saved: Saved = { at: this.now(), bytes, complete: !lost, until: reach(0, first), restUntil: reach(first, steps.length), box };
+    const until = reach(0, first);
+    const saved: Saved = { at: this.now(), bytes, complete: !lost && until > 0, until, restUntil: reach(first, steps.length), box };
     if (saved.complete) {
       await this.vault.keep([...paths]);
       await this.vault.setNote('saved', saved);

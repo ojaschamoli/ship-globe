@@ -49,9 +49,12 @@ export function daylight([first, last]: Range, up: (ms: number) => boolean, step
   return found;
 }
 
-/** Day and time in UTC, like Thu 24 Dec, 14:00. */
-export function formatMoment(ms: number): string {
-  const d = new Date(Math.round(ms / (10 * MINUTE)) * 10 * MINUTE);
+/** Day and time in UTC, to the nearest ten minutes, like Thu 24 Dec, 14:00. */
+export const formatMoment = (ms: number): string => formatMinute(Math.round(ms / (10 * MINUTE)) * 10 * MINUTE);
+
+/** Day and time in UTC of something that has happened, like Thu 24 Dec, 14:07. */
+export function formatMinute(ms: number): string {
+  const d = new Date(ms);
   const two = (n: number): string => String(n).padStart(2, '0');
   return `${dayName(d.getTime())} ${MONTHS[d.getUTCMonth()]}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
 }

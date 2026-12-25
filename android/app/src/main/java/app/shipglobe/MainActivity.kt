@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import app.shipglobe.device.DevicePlugin
 import app.shipglobe.position.PositionPlugin
+import app.shipglobe.saver.SaverPlugin
 import com.getcapacitor.BridgeActivity
 import com.getcapacitor.WebViewListener
 
@@ -17,6 +18,7 @@ class MainActivity : BridgeActivity() {
         enableEdgeToEdge()
         registerPlugin(PositionPlugin::class.java)
         registerPlugin(DevicePlugin::class.java)
+        registerPlugin(SaverPlugin::class.java)
         bridgeBuilder.addWebViewListener(RestartPage())
         super.onCreate(savedInstanceState)
     }

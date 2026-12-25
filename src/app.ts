@@ -8,6 +8,7 @@ import { seaFrom } from './map/sea';
 import { appVersion, inApp, onBack } from './native/app';
 import { browserDevice, openDevice } from './native/device';
 import { openPosition } from './native/position';
+import { browserSaver, openSaver, type Saving } from './native/saver';
 import { LEVELS, Quality, startRatio } from './quality';
 import { choose, settings } from './settings';
 import { typedFix } from './ship/estimate';
@@ -22,21 +23,28 @@ import { PhoneCheck } from './ui/phone-check';
 import { PositionSheet } from './ui/position-sheet';
 import { ON_CARD, readings, WHEN_OPEN } from './ui/readings';
 import { RecorderSheet } from './ui/recorder-sheet';
+import { SavedSheet, savedText } from './ui/saved-sheet';
 import { shipText } from './ui/ship-text';
 import { statusLine } from './ui/status';
 import { daylight } from './ui/timeline';
 import { Welcome } from './ui/welcome';
 import { conditionsAt } from './weather/conditions';
+import { Keeper } from './weather/keeper';
 import type { ColorLayerId } from './weather/layers';
 import { LiveWeather, startWorker } from './weather/live';
+import { MUST } from './weather/plan';
 import { MODELS, recipeOf } from './weather/sources';
 import { WeatherStore } from './weather/store';
+import { DiskVault } from './weather/vault';
 
 const RAD = Math.PI / 180;
 const MINUTE = 60_000;
 /** Milliseconds between looking for a new forecast, and between looking for a lost server. */
 const LOOK = 30 * MINUTE;
 const LOOK_AGAIN = MINUTE;
+/** Between looking whether a save is due, and before the first time: the map comes first. */
+const KEEP = 5 * MINUTE;
+const KEEP_FIRST = 20_000;
 
 export async function start(): Promise<void> {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -53,11 +61,16 @@ export async function start(): Promise<void> {
   /** The weather server did not answer the last time. */
   let lost = false;
   let lookedAt = -Infinity;
+  /** When to look whether a save is due. */
+  let keepAt = Infinity;
   const store = new WeatherStore((ask, wait) => weather.frame(ask, wait));
   const weather = new LiveWeather(worker, () => watch.now(), {
     runs: (runs) => store.setRuns(runs, watch.now()),
     reached(yes) {
-      if (yes && lost) store.answered();
+      if (yes && lost) {
+        store.answered();
+        keepAt = 0;
+      }
       lost = !yes;
     },
   });
@@ -67,6 +80,19 @@ export async function start(): Promise<void> {
   };
   lookForWeather();
   addEventListener('online', lookForWeather);
+
+  const saver = inApp ? openSaver() : browserSaver();
+  const saving = (): Saving => settings.saving ?? (inApp ? 'normal' : 'asked');
+  // Should Android refuse, the app still saves while it is open.
+  saver.plan(saving()).catch(() => {});
+  const keeper = new Keeper(weather, new DiskVault(indexedDB), () => saver.wifi(), { saving, ship: () => watch.at(watch.now()), now: () => watch.now() });
+  /** Without a connection there is nothing to save, but the app may have saved while it was closed. */
+  const keep = (): void => {
+    keepAt = performance.now() + KEEP;
+    void (lost ? keeper.read() : keeper.look());
+  };
+  void keeper.read();
+
   let range = store.range(watch.now());
   const clock = new Clock(range, () => watch.now());
 
@@ -112,8 +138,9 @@ export async function start(): Promise<void> {
     closePlace: () => setPlace(null),
     allow: () => void position.allow(),
     type: () => positionSheet.open(watch.status.ship),
-    rename: () => welcome.open(settings.ship),
+    rename: () => welcome.open(settings.ship ?? ''),
     recorder: () => void recorder.open(),
+    saved: () => void savedSheet.open(),
     check: () => void check.open(),
   }, aboutText(!inApp));
   ui.setLayer(globe.layer, globe.pressure);
@@ -137,7 +164,12 @@ export async function start(): Promise<void> {
 
   const device = inApp ? openDevice() : browserDevice();
   const recorder = new RecorderSheet(ui.sheets, position, device, watch);
-  const check = new PhoneCheck(ui.sheets, device, position, watch, appVersion(), () => testSmoothness(globe, clock, home(), quality));
+  const savedSheet = new SavedSheet(ui.sheets, keeper, saver, saving, (saving) => {
+    choose({ saving });
+    void saver.plan(saving);
+    keep();
+  });
+  const check = new PhoneCheck(ui.sheets, device, position, saver, keeper, watch, appVersion(), () => testSmoothness(globe, clock, home(), quality));
 
   const marker = new ShipMarker(map, goToShip);
   marker.name = name();
@@ -193,6 +225,7 @@ export async function start(): Promise<void> {
     last = now;
     // Also right after the screen was off for longer than this.
     if (now - lookedAt > (lost ? LOOK_AGAIN : LOOK)) lookForWeather();
+    if (opened && now > keepAt) keep();
     const next = store.range(watch.now());
     if (next[0] !== range[0] || next[1] !== range[1]) {
       clock.setRange((range = next));
@@ -219,6 +252,7 @@ export async function start(): Promise<void> {
     ui.setTime(time, clock.live, clock.playing, watch.now());
     ui.setFollowing(globe.following);
     ui.setRecording(watch.status.recording);
+    ui.setSaved(savedText(keeper).short);
     // Numbers that change faster than this cannot be read.
     if (opened && now - writtenAt > 120) {
       writtenAt = now;
@@ -240,7 +274,10 @@ export async function start(): Promise<void> {
     const from = pair && { name: MODELS[pair.a.model].name, run: Math.min(pair.a.run, pair.b.run) };
     const other = recipeOf(layer, store.opinion === 'first' ? 'second' : 'first').model;
     ui.setStatus(
-      statusLine({ lost, loading: !pair?.exact, now: watch.now(), time, from: from ?? undefined, layerEnd: store.last(layer) }),
+      statusLine({
+        lost, loading: !pair?.exact, now: watch.now(), time, from: from ?? undefined, layerEnd: store.last(layer),
+        savedUntil: MUST.includes(layer) ? keeper.saved?.until : keeper.saved?.restUntil,
+      }),
       other === recipeOf(layer, store.opinion).model ? undefined : MODELS[other].full,
     );
 
@@ -262,10 +299,11 @@ export async function start(): Promise<void> {
   function open(): void {
     opened = true;
     fadedAt = performance.now();
+    keepAt = fadedAt + KEEP_FIRST;
     closeLoading();
     const { lon, lat } = home();
     if (!calm) map.easeTo({ center: [lon, lat], zoom: zoomFor(globe.journey.fit, lat), duration: 2200, easing: (t) => 1 - (1 - t) ** 4 });
-    if (inApp && !settings.ship) welcome.open('');
+    if (inApp && settings.ship === null) welcome.open('');
   }
 
   map.once('style.load', () => {
@@ -277,7 +315,7 @@ export async function start(): Promise<void> {
 
   Object.assign(window, {
     shipGlobe: {
-      map, globe, store, watch, clock, quality, back,
+      map, globe, store, watch, clock, quality, keeper, back,
       get journey() {
         return globe.journey;
       },

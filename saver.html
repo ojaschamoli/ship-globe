@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ship Globe, saving</title>
+    <script>
+      // Written here, so that the job hears of it also when the rest does not load.
+      const failed = (error) => host.done(JSON.stringify({ trouble: String(error), bytes: 0 }));
+      addEventListener('error', (e) => failed(e.message || 'the page did not load completely'), true);
+      addEventListener('unhandledrejection', (e) => failed(e.reason));
+    </script>
+    <script type="module" src="/src/saver.ts"></script>
+  </head>
+  <body></body>
+</html>

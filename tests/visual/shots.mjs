@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join, normalize } from 'node:path';
 import { pretendDevice } from './device.mjs';
-import { at, isWeather, playWeather, recorded } from './weather.mjs';
+import { at, isWeather, playMadeUp, playWeather, recorded } from './weather.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = new URL('../../dist/', import.meta.url).pathname;
@@ -37,6 +37,8 @@ export function serve() {
 /** A new page that writes down every error and every request to another site. */
 async function blank(browser, url, screen, problems) {
   const context = await browser.newContext({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: screen.deviceScaleFactor, hasTouch: true, reducedMotion: screen.reducedMotion });
+  // Longer than anything takes here, and short enough to learn of a failure soon.
+  context.setDefaultTimeout(10_000);
   const page = await context.newPage();
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|software WebGL|swiftshader/i.test(m.text()) && problems.push(`${m.type()}: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`crash: ${e.message}`));
@@ -116,7 +118,7 @@ const checkLayout = (page) =>
       if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) found.push(`${name} is cut off`);
       if (!sheet) for (const [other, c] of boxes) if (name < other && b.left < c.right - 0.5 && c.left < b.right - 0.5 && b.top < c.bottom - 0.5 && c.top < b.bottom - 0.5) found.push(`${name} covers ${other}`);
     }
-    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet input:not([type=radio]), .pick label' : '#ui button, .tabs button, .scale')) {
+    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet input:not([type=radio]), .pick label, .choices label' : '#ui button, .tabs button, .scale')) {
       if (!seen(e)) continue;
       if (sheet) e.scrollIntoView({ block: 'nearest' });
       const b = e.getBoundingClientRect();
@@ -530,8 +532,133 @@ const STARTS = {
   },
 };
 
+/** Opens the page without a screen, as the app's scheduled job does. page.report is what it answers. */
+async function openHidden(page, url, order) {
+  await page.exposeFunction('reported', (text) => (page.report = JSON.parse(text)));
+  await page.addInitScript((order) => (window.host = { order: () => JSON.stringify(order), done: (text) => window.reported(text) }), order);
+  await page.goto(`${url}saver.html`);
+}
+
+const until = async (test, what, seconds = 40) => {
+  const end = Date.now() + seconds * 1000;
+  while (!(await test())) {
+    if (Date.now() > end) throw new Error(`waited in vain until ${what}`);
+    await new Promise((go) => setTimeout(go, 50));
+  }
+};
+
 /** The page inside the app: what the owner sees depends on what the device tells. */
 const APP = {
+  /** The app has been closed for a day. Its hidden page saves, and then the app opens without internet. */
+  async 'hidden-save'(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = (selector) => page.textContent(selector);
+    const sailing = await page.evaluate(() => ({ ...device.status, gps: 'ok', heading: 284, ship: device.fix() }));
+    const hidden = await page.context().newPage();
+    hidden.on('pageerror', (e) => problems.push(`crash of the hidden page: ${e.message}`));
+    await hidden.clock.setFixedTime(new Date(at));
+    const server = await playMadeUp(hidden);
+    await openHidden(hidden, url, { status: sailing, level: 'low', again: false });
+    await until(() => hidden.report, 'the hidden page has saved', 60);
+    expect(hidden.report.trouble === null && hidden.report.bytes > 1e6, `the hidden page says ${JSON.stringify(hidden.report)}`);
+
+    // Without a connection it says so, and does not pretend.
+    server.online = false;
+    const second = await page.context().newPage();
+    await second.clock.setFixedTime(new Date(at));
+    (await playMadeUp(second)).online = false;
+    await openHidden(second, url, { status: sailing, level: 'low', again: true });
+    await until(() => second.report, 'the hidden page has given up');
+    expect(second.report.trouble === 'cut off', `without a connection the hidden page says ${JSON.stringify(second.report)}`);
+
+    page.link.online = false;
+    await page.addInitScript((ship) => {
+      const known = setInterval(() => window.device && (clearInterval(known), window.device.tell({ gps: 'ok', heading: 284, ship })), 5);
+    }, sailing.ship);
+    await page.reload();
+    await opened(page);
+    await page.tap('#welcome .wide');
+    await page.evaluate(() => window.shipGlobe.globe.toPlace(65.2, 18.7));
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await page.waitForFunction(() => /^Offline, forecast \d+ h old$/.test(document.querySelector('.console .key-head :is(.source span, .status):not(:empty)').textContent), null, { timeout: 15_000 });
+    // Made-up wind blows with the degrees of its own place: 65 to the east and 19 to the north.
+    await page.waitForFunction(() => document.querySelector('.card .cell b').textContent === '132', null, { timeout: 10_000 }).catch(() => problems.push('the card does not show the saved wind'));
+    await page.tap('.menu-button');
+    expect(/^until \w{3} \d+ \w{3}$/.test(await text('.reach')), `the menu says "${await text('.reach')}" about the saved forecast`);
+    await page.keyboard.press('Escape');
+    // Four days ahead is on the device, and seven are not.
+    for (const [days, line] of [[4, /^Offline/], [7, /^Nothing saved after/]]) {
+      await page.evaluate((ms) => window.shipGlobe.clock.seek(ms), at + days * 86_400_000);
+      await page.waitForFunction((line) => new RegExp(line).test([...document.querySelectorAll('.key-head .source span, .key-head .status')].find((e) => e.checkVisibility())?.textContent), line.source, { timeout: 10_000 }).catch(() => problems.push(`${days} days ahead the status is not ${line}`));
+      await page.waitForTimeout(400);
+      await shot(`offline-${days}-days`);
+    }
+  },
+  /** The owner chooses how much to save, and watches it. */
+  async saved(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = (selector) => page.textContent(selector);
+    await playMadeUp(page);
+    await page.tap('#welcome .wide');
+    await page.evaluate(() => device.tell({ gps: 'searching' }));
+    await page.tap('.menu-button');
+    expect((await text('.reach')) === 'None yet', `the menu says "${await text('.reach')}" before the first save`);
+    await page.tap('[data-do=saved]');
+    await page.waitForSelector('#saved:visible');
+    expect(await page.isChecked('#saved [value=normal]'), 'saving by itself is not on from the start');
+    expect(await page.evaluate(() => device.calls.some(([name, o]) => name === 'Saver.plan' && o.saving === 'normal')), 'Android does not hear at the start that it shall save');
+    problems.push(...(await checkLayout(page)));
+    await shot('none');
+    await page.tap('[data-do=save]');
+    await page.waitForFunction(() => /needs the position/.test(document.querySelector('#saved .trouble').textContent), null, { timeout: 3000 });
+    await page.evaluate(() => device.tell({ gps: 'ok', heading: 284, ship: device.fix() }));
+    await page.tap('[data-do=save]');
+    await page.waitForFunction(() => /Connect to WiFi/.test(document.querySelector('#saved .trouble').textContent), null, { timeout: 3000 });
+    problems.push(...(await checkLayout(page)));
+    await page.evaluate(() => (device.wifi = true));
+    await page.tap('#saved .choices label:has([value=low])');
+    expect(await page.evaluate(() => device.calls.findLast(([name]) => name === 'Saver.plan')[1].saving === 'low'), 'Android does not hear of the choice');
+    // The choice begins to save at once, because nothing is on the device yet.
+    await page.waitForFunction(() => /^Saving, [1-9]\d?%$/.test(document.querySelector('[data-do=save]').textContent), null, { timeout: 10_000 });
+    expect(await page.isDisabled('[data-do=save]'), 'the button can be pressed while it saves');
+    // The scheduled job comes at the same moment: it waits, and then has nothing to do.
+    const hidden = await page.context().newPage();
+    await hidden.clock.setFixedTime(new Date(at));
+    await playMadeUp(hidden);
+    await openHidden(hidden, url, { status: await page.evaluate(() => device.status), level: 'low', again: false });
+    await page.bringToFront();
+    await shot('saving');
+    await page.waitForFunction(() => document.querySelector('[data-do=save]').textContent === 'Save now' && /^Saved .* It lasts until/.test(document.querySelector('#saved .saved').textContent), null, { timeout: 60_000 });
+    expect(/^Used this month: [1-9]\d* MB/.test(await text('#saved .month')), `the sheet says "${await text('#saved .month')}"`);
+    problems.push(...(await checkLayout(page)));
+    await shot('done');
+    await until(() => hidden.report, 'the waiting page has answered');
+    expect(hidden.report.trouble === null && hidden.report.bytes === 0, `the waiting page says ${JSON.stringify(hidden.report)}`);
+
+    await page.evaluate(() => (device.closed = { at: Date.now() - 7 * 3_600_000, trouble: 'too slow', bytes: 0, seconds: 540 }));
+    await page.keyboard.press('Escape');
+    await page.tap('.menu-button');
+    expect(/^until /.test(await text('.reach')), `the menu says "${await text('.reach')}" after the save`);
+    await page.tap('[data-do=saved]');
+    await page.waitForFunction(() => /With the app closed: Failed .* it was not done after 9 minutes/.test(document.querySelector('#saved .closed').textContent), null, { timeout: 3000 });
+    problems.push(...(await checkLayout(page)));
+    await page.reload();
+    await opened(page);
+    await page.waitForTimeout(300);
+    expect(!(await page.isVisible('#welcome')), 'asks again for the name that the owner did not want to give');
+    await page.tap('.menu-button');
+    await page.tap('[data-do=saved]');
+    await page.waitForSelector('#saved:visible');
+    expect(await page.isChecked('#saved [value=low]'), 'the choice is forgotten after a restart');
+    await page.keyboard.press('Escape');
+    await page.tap('.menu-button');
+    await page.tap('[data-do=check]');
+    await page.waitForFunction(() => /Saving while closed/.test(document.querySelector('.checks').textContent), null, { timeout: 3000 });
+    await page.tap('#check [data-do=closed]');
+    expect(await page.evaluate(() => device.calls.at(-1)[0] === 'Saver.test' || device.calls.some(([name]) => name === 'Saver.test')), 'the test with the app closed is not asked for');
+    problems.push(...(await checkLayout(page)));
+    await shot('check-saving');
+  },
   /** The first start, from the ship's name over Android's question to the ship on the map. */
   async 'first-start'(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);

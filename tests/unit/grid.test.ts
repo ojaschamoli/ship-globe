@@ -140,6 +140,10 @@ describe('the window that is loaded for a view', () => {
   test('is never finer than the forecast itself', () => {
     expect(gridFor(view(36, -2, 84, 30), 2)).toMatchObject({ width: 24, height: 16, lonStep: 2 });
   });
+
+  test('cells that do not fit evenly still make whole rows and columns', () => {
+    expect(gridFor({ west: 63, south: 16, east: 68, north: 21 }, 2)).toMatchObject({ width: 3, height: 3 });
+  });
 });
 
 describe('a place in a window', () => {

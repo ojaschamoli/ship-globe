@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { weatherServer } from '../unit/weather-server.ts';
 
 const { request } = createRequire(import.meta.url)('playwright');
 const FILES = new URL('./recorded/', import.meta.url).pathname;
@@ -61,4 +62,20 @@ export async function playWeather(page) {
       await route.abort().catch(() => {});
     }
   });
+}
+
+/** The same server with made-up files, for tests that need thousands of them. Every cell tells its own place. */
+export async function playMadeUp(page) {
+  const run = Math.floor((at - 8 * 3_600_000) / 21_600_000) * 21_600_000;
+  const { fetcher, state } = (page.made = weatherServer(run));
+  await page.route(SERVER, async (route) => {
+    try {
+      const res = await fetcher(route.request().url(), { headers: route.request().headers() });
+      const headers = { ...Object.fromEntries(res.headers), 'access-control-allow-origin': '*', 'access-control-expose-headers': 'ETag, Content-Range' };
+      await route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
+    } catch {
+      await route.abort('internetdisconnected').catch(() => {});
+    }
+  });
+  return state;
 }

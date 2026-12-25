@@ -11,6 +11,10 @@ export function pretendDevice() {
     /** Saved positions, oldest first: time, latitude, longitude, speed, course. */
     track: [],
     cabin: { tries: 288, found: 281, longestGapMin: 95 },
+    /** On a WiFi. Off at first, so that nothing is saved unasked. */
+    wifi: false,
+    /** The last time the app saved while it was closed. */
+    closed: null,
     facts: { model: 'samsung SM-X510', android: '16', memoryGb: 5.8, webView: '143.0.7499.34', gps: true, gyroscope: true, rotation: true, camera: true, unrestricted: false },
     tell(change = {}) {
       Object.assign(device.status, change);
@@ -28,6 +32,8 @@ export function pretendDevice() {
     'Position.cabin': () => device.cabin,
     'Device.facts': () => device.facts,
     'Device.unrestrict': () => void (device.facts.unrestricted = true),
+    'Saver.wifi': () => ({ wifi: device.wifi }),
+    'Saver.last': () => ({ last: device.closed }),
     'App.getInfo': () => ({ name: 'Ship Globe', id: 'app.shipglobe', version: '0.1.0', build: '17' }),
   };
   const plugin = (name, ...methods) => ({
@@ -36,7 +42,7 @@ export function pretendDevice() {
   });
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
   window.Capacitor = {
-    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'unrestrict')],
+    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test')],
     nativePromise: async (name, method, options) => {
       device.calls.push([`${name}.${method}`, options]);
       return answers[`${name}.${method}`]?.(options);
