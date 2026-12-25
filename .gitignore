@@ -1,6 +1,7 @@
 node_modules/
 dist/
 public/data/
+android/app/src/main/assets/water.bin
 tests/visual/out/
 tests/visual/recorded/
 .superpowers/

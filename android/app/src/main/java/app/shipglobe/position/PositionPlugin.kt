@@ -44,12 +44,13 @@ class PositionPlugin : Plugin() {
 
     override fun handleOnStart() {
         chip.start(SECOND)
+        navigator.look()
         tell()
     }
 
     /** Android stops the recorder now and then, and only lets it start while the app is on the screen. */
     override fun handleOnResume() {
-        if (Recorder.wanted(context) && !navigator.recording) Recorder.start(context)
+        if (Recorder.wanted(context) && navigator.recordingSince == null) Recorder.start(context)
     }
 
     override fun handleOnStop() {
@@ -69,6 +70,29 @@ class PositionPlugin : Plugin() {
     @PluginMethod
     fun type(call: PluginCall) = bridge.executeOnMainThread {
         navigator.typed(fixFrom(call.data))
+        call.resolve()
+    }
+
+    /** The owner says that they are aboard, ashore, or no longer work on this ship. */
+    @PluginMethod
+    fun choose(call: PluginCall) = bridge.executeOnMainThread {
+        val mode = Mode.valueOf(call.getString("mode")!!.uppercase())
+        navigator.choose(mode)
+        if (mode == Mode.LEFT) Recorder.stop(context)
+        call.resolve()
+    }
+
+    /** The log has told that the ship has sailed, but it has not. */
+    @PluginMethod
+    fun notSailed(call: PluginCall) = bridge.executeOnMainThread {
+        navigator.notSailed()
+        call.resolve()
+    }
+
+    /** The owner has read what the log has decided. */
+    @PluginMethod
+    fun dismiss(call: PluginCall) = bridge.executeOnMainThread {
+        navigator.dismiss()
         call.resolve()
     }
 
@@ -94,7 +118,7 @@ class PositionPlugin : Plugin() {
 
     @PluginMethod
     fun track(call: PluginCall) {
-        val rows = navigator.track.since(call.data.getLong("since")).map { fix ->
+        val rows = navigator.rows(call.data.getLong("since")).map { fix ->
             JSONArray(listOf(fix.time, fix.lat, fix.lon, fix.speed?.div(KNOT), fix.course))
         }
         call.resolve(JSObject().put("rows", JSONArray(rows)))
@@ -144,12 +168,14 @@ class PositionPlugin : Plugin() {
 
 /** What the page knows as Status, in src/native/position.ts. */
 fun Navigator.status(): JSObject = JSObject()
-    .put("mode", "aboard")
+    .put("mode", state.mode.name.lowercase())
+    .put("since", state.since)
     .put("ship", ship?.json() ?: JSONObject.NULL)
-    .put("me", JSONObject.NULL)
+    .put("me", state.me?.json() ?: JSONObject.NULL)
+    .put("open", state.open?.name?.replaceFirstChar(Char::lowercase) ?: JSONObject.NULL)
     .put("heading", heading ?: JSONObject.NULL)
     .put("saved", savedTime ?: JSONObject.NULL)
-    .put("recording", recording)
+    .put("recording", recordingSince != null)
     .put("clockOffset", time.now() - System.currentTimeMillis())
     .put("gps", gps)
     .put("satellites", JSObject().put("seen", satellites.first).put("used", satellites.second).put("firstFixMs", firstFixMs ?: JSONObject.NULL))

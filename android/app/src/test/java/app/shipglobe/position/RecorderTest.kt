@@ -18,6 +18,7 @@ import app.shipglobe.navigator
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -59,12 +60,12 @@ class RecorderTest {
         service = Robolectric.buildService(Recorder::class.java, intent).create().startCommand(0, 1)
     }
 
-    private fun seen(afterSeconds: Long, lat: Double = 12.0, satellites: Int = 9) {
+    private fun seen(afterSeconds: Long, lat: Double = 12.0, satellites: Int = 9, lon: Double = 65.0) {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(afterSeconds))
         navigator.sky(seen = 20, used = satellites)
         val location = Location(LocationManager.GPS_PROVIDER).apply {
             latitude = lat
-            longitude = 65.0
+            longitude = lon
             accuracy = 5f
             speed = 6f
             bearing = 284f
@@ -88,7 +89,7 @@ class RecorderTest {
         assertEquals("Stop", notice.actions.single().title)
         assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION, service!!.get().foregroundServiceType)
         assertTrue(Recorder.wanted(app))
-        assertTrue(navigator.recording)
+        assertNotNull(navigator.recordingSince)
     }
 
     @Test
@@ -110,6 +111,8 @@ class RecorderTest {
         seen(300, satellites = 0)
         assertEquals(1, navigator.track.since(0).size)
         assertEquals("asks every second for a while", 1_000L, asked.intervalMillis)
+        navigator.sky(seen = 20, used = 3)
+        assertEquals("whatever else it hears", 1_000L, asked.intervalMillis)
         seen(1)
         assertEquals(2, navigator.track.since(0).size)
         assertEquals("then rests again", 5 * 60_000L, asked.intervalMillis)
@@ -128,6 +131,60 @@ class RecorderTest {
         assertEquals(Cabin(tries = 12, found = 12, longestGapMin = 5), navigator.track.cabin(now - 61 * 60_000, now))
     }
 
+    /** Far from the sea, where there is no map either. */
+    private fun inland(afterSeconds: Long, lat: Double) = seen(afterSeconds, lat = lat, lon = 80.0)
+
+    @Test
+    fun `looks every twenty seconds while its owner may be leaving, but for ten minutes at most`() {
+        start()
+        repeat(8) { inland(300, lat = 23.0) }
+        assertEquals(5 * 60_000L, asked.intervalMillis)
+        inland(300, lat = 23.005)
+        assertEquals(20_000L, asked.intervalMillis)
+        repeat(20) { inland(20, lat = 23.005) }
+        assertEquals(20_000L, asked.intervalMillis)
+        // No more positions: they have gone into a building.
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(5))
+        navigator.sky(seen = 3, used = 0)
+        assertEquals(5 * 60_000L, asked.intervalMillis)
+    }
+
+    private val notice: Notification get() = shadowOf(notices).getNotification(1)
+
+    @Test
+    fun `pauses while its owner is ashore`() {
+        start()
+        seen(20)
+        repeat(6) { seen(300) }
+        navigator.choose(Mode.ASHORE)
+        assertEquals("Recording is paused", notice.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("It goes on when you're back on board", notice.extras.getString(Notification.EXTRA_TEXT))
+        assertEquals("only to notice the way back", 10 * 60_000L, asked.intervalMillis)
+        val saved = navigator.track.since(0).size
+        repeat(12) { seen(600) }
+        assertEquals(saved, navigator.track.since(0).size)
+        navigator.choose(Mode.ABOARD)
+        assertEquals("Recording the voyage", notice.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(5 * 60_000L, asked.intervalMillis)
+        repeat(6) { seen(300) }
+        val now = navigator.time.now()
+        val (tries, found) = navigator.track.cabin(now - 24 * 3_600_000, now)
+        assertEquals("the hours ashore are no hours without GPS", 12, tries)
+        assertEquals(12, found)
+    }
+
+    @Test
+    fun `goes on as paused when Android has restarted it while its owner is ashore`() {
+        navigator.located(place(12.0, 65.0, minute = 0))
+        navigator.choose(Mode.ASHORE)
+        start()
+        assertEquals("Recording is paused", shadowOf(service!!.get()).lastForegroundNotification.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(10 * 60_000L, asked.intervalMillis)
+        repeat(3) { seen(600) }
+        val now = navigator.time.now()
+        assertEquals(0, navigator.track.cabin(now - 24 * 3_600_000, now).tries)
+    }
+
     @Test
     fun `stops when told to`() {
         start()
@@ -139,7 +196,7 @@ class RecorderTest {
         service!!.destroy()
         service = null
         assertTrue(shadowOf(gps).getLocationRequests(LocationManager.GPS_PROVIDER).isEmpty())
-        assertFalse(navigator.recording)
+        assertNull(navigator.recordingSince)
     }
 
     @Test

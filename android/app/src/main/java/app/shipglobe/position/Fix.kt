@@ -1,5 +1,8 @@
 package app.shipglobe.position
 
+import kotlin.math.cos
+import kotlin.math.hypot
+
 enum class Source { GPS, TYPED }
 
 const val KNOT = 0.514444f
@@ -21,6 +24,14 @@ data class Fix(
     /** GPS always finds a little speed and some course, also for a ship at its berth. */
     fun steady(): Fix = if (speed != null && speed < KNOT) copy(speed = 0f, course = null) else this
 }
+
+/** The distance between two positions. Good enough up to some hundred kilometres. */
+fun metres(a: Fix, b: Fix): Double {
+    val east = (b.lon - a.lon + 540) % 360 - 180
+    return DEGREE * hypot(b.lat - a.lat, east * cos(Math.toRadians((a.lat + b.lat) / 2)))
+}
+
+private const val DEGREE = 111_195.0
 
 /** Decides what counts as a position from the satellites. Times are ms since the device started. */
 class FixFilter {

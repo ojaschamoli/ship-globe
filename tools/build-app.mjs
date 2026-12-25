@@ -19,6 +19,7 @@ const ask = (command, args) => execFileSync(command, args, { cwd: root, encoding
 
 const sdk = process.env.ANDROID_HOME;
 if (!sdk || !existsSync(sdk)) stop('Set ANDROID_HOME to the folder with the Android build tools.');
+if (!existsSync(join(root, 'android/app/src/main/assets/water.bin'))) stop('The map of land and water is missing. Make it first: npm run data:ports');
 if (!existsSync(join(homedir(), '.ship-globe/signing.properties'))) stop('The key that signs the app is missing: see the top of tools/build-app.mjs.');
 
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));

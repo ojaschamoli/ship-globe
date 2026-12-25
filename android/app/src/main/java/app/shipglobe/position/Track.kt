@@ -47,13 +47,17 @@ class Track(context: Context) : SQLiteOpenHelper(context, "track.db", null, 1) {
     /** The ship's positions from a time on, oldest first. */
     fun since(time: Long): List<Fix> = read("who = ${Who.SHIP.ordinal} AND time >= $time ORDER BY time")
 
-    fun last(who: Who): Fix? = read("who = ${who.ordinal} ORDER BY time DESC LIMIT 1").firstOrNull()
+    /** The ship's newest position from a time on. */
+    fun last(from: Long = 0): Fix? = read("who = ${Who.SHIP.ordinal} AND time >= $from ORDER BY time DESC LIMIT 1").firstOrNull()
 
-    /** Where the bow pointed when the ship last moved. */
-    fun heading(): Float? = read("who = ${Who.SHIP.ordinal} AND course IS NOT NULL ORDER BY time DESC LIMIT 1").firstOrNull()?.course
+    /** Where the bow pointed when the ship last moved, from a time on. */
+    fun heading(from: Long): Float? = read("who = ${Who.SHIP.ordinal} AND course IS NOT NULL AND time >= $from ORDER BY time DESC LIMIT 1").firstOrNull()?.course
 
     /** Gives everything from a time on to the ship or to its owner. */
     fun reassign(from: Long, who: Who) = writableDatabase.execSQL("UPDATE fix SET who = ${who.ordinal} WHERE time >= $from")
+
+    /** Where the owner was without the ship is only kept while the log may still change its mind. */
+    fun forgetOwner(before: Long) = writableDatabase.execSQL("DELETE FROM fix WHERE who = ${Who.ME.ordinal} AND time < $before")
 
     /** The recorder starts. Gives the number under which it says that it is still there. */
     fun startRun(now: Long): Long = writableDatabase.insertOrThrow("run", null, ContentValues().apply { put("first", now); put("last", now) })

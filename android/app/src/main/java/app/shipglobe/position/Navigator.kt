@@ -8,28 +8,37 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.content.edit
+import org.json.JSONObject
 import java.time.DateTimeException
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Keeps where the ship is. There is one for the whole app: the open page and the recorder both feed it. */
-class Navigator(private val context: Context) {
+/** Keeps where the ship and its owner are. There is one for the whole app: the open page and the recorder both feed it. */
+class Navigator(private val context: Context, water: Water = Water.open(context)) {
     val time = TrueTime(SystemClock::elapsedRealtime, System::currentTimeMillis, ::internetTime)
     val track = Track(context)
 
+    private val memory = context.getSharedPreferences("ship", Context.MODE_PRIVATE)
+    private val log = ShipLog(water, memory.getString(LOG, null)?.let(::JSONObject), track.last(), ::give)
+
+    val state get() = log.state
+
     /** The last position of the ship. */
-    var ship: Fix? = track.last(Who.SHIP)
-        private set
+    val ship get() = state.ship
+
+    /** The recorder should look more often for a while. */
+    val eager get() = log.eager(time.now())
 
     /** Where the bow pointed when the ship last moved. */
-    var heading: Float? = track.heading()
+    var heading: Float? = track.heading(state.joined)
         private set
 
     /** The time of the newest saved position of the ship. */
-    var savedTime: Long? = ship?.time
+    var savedTime: Long? = track.last(state.joined)?.time
         private set
 
-    /** The recorder is running. */
-    var recording = false
+    /** The recorder has been running since then, in ms since the device started. Null when it is off. */
+    var recordingSince: Long? = null
 
     /** Satellites in sight and in use. */
     var satellites = 0 to 0
@@ -43,6 +52,9 @@ class Navigator(private val context: Context) {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private var foundAt = Long.MIN_VALUE
     private var savedAt = Long.MIN_VALUE
+    private var rememberedAt = Long.MIN_VALUE
+    /** Saved positions have gone to the ship or to its owner. */
+    private var moved = false
 
     /** What the owner should know about GPS: ok, searching, off, denied or missing. */
     val gps: String
@@ -67,8 +79,12 @@ class Navigator(private val context: Context) {
     fun sky(seen: Int, used: Int) {
         satellites = seen to used
         filter.satellites(used, SystemClock.elapsedRealtime())
+        look()
         changed()
     }
+
+    /** Time passes also without GPS. */
+    fun look() = decide { log.look(time.now()) }
 
     /** Takes a position from the chip. False when it cannot be trusted. */
     fun located(location: Location): Boolean {
@@ -85,8 +101,11 @@ class Navigator(private val context: Context) {
         if (!filter.accepts(fix, elapsed)) return false
         time.gps(location.time, elapsed)
         foundAt = elapsed
-        keep(motion.smooth(fix, elapsed).steady())
-        if (savedAt == Long.MIN_VALUE || elapsed - savedAt >= Track.EVERY_MS - EARLY_MS) save(elapsed)
+        val here = motion.smooth(fix, elapsed).steady()
+        decide(here) { log.add(here, recordingSince?.let { time.now() - (SystemClock.elapsedRealtime() - it) }) }
+        ship?.course?.let { heading = it }
+        if (savedAt == Long.MIN_VALUE || elapsed - savedAt >= Track.EVERY_MS - EARLY_MS) save(here, elapsed)
+        if (rememberedAt == Long.MIN_VALUE || elapsed - rememberedAt >= REMEMBER_MS) remember()
         changed()
         return true
     }
@@ -94,24 +113,75 @@ class Navigator(private val context: Context) {
     fun typed(fix: Fix) {
         // Typing again soon corrects a slip.
         ship?.let { if (it.source == Source.TYPED && fix.time - it.time < SLIP_MS) track.remove(it.time) }
-        keep(fix)
-        save(SystemClock.elapsedRealtime())
+        decide { log.typed(fix) }
+        fix.course?.let { heading = it }
+        track.add(fix, Who.SHIP)
+        savedTime = fix.time
+        savedAt = SystemClock.elapsedRealtime()
+        remember()
         changed()
     }
 
-    /** The app leaves the screen: from here the estimate goes on the next time. */
-    fun rest() = save(savedAt)
-
-    private fun keep(fix: Fix) {
-        ship = fix
-        fix.course?.let { heading = it }
+    /** The owner says where they are. */
+    fun choose(mode: Mode) {
+        decide { log.choose(mode, time.now()) }
+        changed()
     }
 
-    private fun save(elapsed: Long) {
-        val fix = ship ?: return
+    /** The owner says that the ship is still where it was. */
+    fun notSailed() {
+        decide { log.notSailed() }
+        changed()
+    }
+
+    fun dismiss() {
+        decide { log.dismiss() }
+        changed()
+    }
+
+    /** The positions of this ship from a time on, oldest first. */
+    fun rows(since: Long): List<Fix> = track.since(maxOf(since, state.joined))
+
+    /** The app leaves the screen: from here the estimate goes on the next time. */
+    fun rest() {
+        val at = state.me ?: ship ?: return
+        save(at, savedAt)
+        remember()
+    }
+
+    /** Lets the log decide something, saves what has come of it, and tells the owner. */
+    private fun decide(here: Fix? = null, action: () -> Unit) {
+        val before = state
+        action()
+        if (moved || state.joined != before.joined) {
+            moved = false
+            savedTime = track.last(state.joined)?.time
+            heading = track.heading(state.joined)
+        }
+        if (state.mode == before.mode && state.open == before.open) return
+        if (here != null) save(here, SystemClock.elapsedRealtime())
+        remember()
+        LogNotice.show(context, state.open)
+    }
+
+    /** The log hands every saved position from a time on to the ship or to its owner. */
+    private fun give(from: Long, who: Who) {
+        track.reassign(from, who)
+        moved = true
+    }
+
+    private fun save(here: Fix, elapsed: Long) {
         savedAt = elapsed
-        savedTime = fix.time
-        track.add(fix, Who.SHIP)
+        val apart = state.me != null
+        // The ship lies where it lies, also when its owner walks along the quay.
+        val fix = if (apart) here else ship?.takeIf { it.time == here.time } ?: here
+        track.add(fix, if (apart) Who.ME else Who.SHIP)
+        if (apart) track.forgetOwner(before = here.time - DAY) else savedTime = fix.time
+    }
+
+    private fun remember() {
+        rememberedAt = SystemClock.elapsedRealtime()
+        memory.edit { putString(LOG, log.save().toString()) }
     }
 
     /** Android asks a time server now and then, also when the owner sets the clock by hand. */
@@ -127,5 +197,8 @@ class Navigator(private val context: Context) {
         /** Android may answer this much before the five minutes are over. */
         const val EARLY_MS = 30_000L
         const val SLIP_MS = 30 * 60_000L
+        const val REMEMBER_MS = 15_000L
+        const val DAY = 24 * 3_600_000L
+        const val LOG = "log"
     }
 }

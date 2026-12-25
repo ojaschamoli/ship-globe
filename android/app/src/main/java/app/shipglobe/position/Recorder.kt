@@ -22,14 +22,15 @@ import app.shipglobe.MainActivity
 import app.shipglobe.R
 import app.shipglobe.navigator
 
-/** Keeps GPS going with the screen off, for one position every five minutes. */
+/** Keeps GPS going with the screen off: for one position every five minutes, and while its owner is ashore only to notice when that ends. */
 class Recorder : Service() {
     private lateinit var chip: GpsChip
     private lateinit var awake: PowerManager.WakeLock
     private val main = Handler(Looper.getMainLooper())
-    private val rest = Runnable { chip.start(Track.EVERY_MS) }
-    private val beat = { stillHere() }
-    private var run = 0L
+    private val rest = Runnable { chip.start(pace) }
+    private val beat = { update() }
+    /** The times between two answers of this are the times without GPS. Null while ashore. */
+    private var run: Long? = null
     private var startedAt = 0L
     private var saidAt = 0L
     private var hurrying = false
@@ -55,13 +56,9 @@ class Recorder : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (navigator.recording) return START_STICKY
-        startedAt = SystemClock.elapsedRealtime()
-        saidAt = startedAt
-        run = navigator.track.startRun(navigator.time.now())
-        navigator.recording = true
+        if (navigator.recordingSince != null) return START_STICKY
+        navigator.recordingSince = SystemClock.elapsedRealtime()
         navigator.listen(beat)
-        chip.start(Track.EVERY_MS)
         navigator.changed()
         return START_STICKY
     }
@@ -70,11 +67,32 @@ class Recorder : Service() {
         chip.stop()
         main.removeCallbacksAndMessages(null)
         if (awake.isHeld) awake.release()
-        if (run == 0L) return
+        if (navigator.recordingSince == null) return
         stillHere(always = true)
         navigator.forget(beat)
-        navigator.recording = false
+        navigator.recordingSince = null
         navigator.changed()
+    }
+
+    private val aboard get() = navigator.state.mode == Mode.ABOARD
+
+    private val pace get() = if (navigator.eager) EAGER_MS else if (aboard) Track.EVERY_MS else ASHORE_MS
+
+    /** Something may have changed: a position, the satellites, or where the owner is. */
+    private fun update() {
+        if (aboard != (run != null)) {
+            stillHere(always = true)
+            if (aboard) count() else run = null
+            getSystemService(NotificationManager::class.java).notify(RUNNING, runningNotice())
+        }
+        if (!hurrying) chip.start(pace)
+        stillHere()
+    }
+
+    private fun count() {
+        startedAt = SystemClock.elapsedRealtime()
+        saidAt = startedAt
+        run = navigator.track.startRun(navigator.time.now())
     }
 
     /** The first answer after a rest often comes before the chip has said which satellites it used. Then it looks again at once. */
@@ -94,6 +112,7 @@ class Recorder : Service() {
 
     /** Leaves a sign of life every minute, so that time when Android had stopped the recorder is not taken for time without GPS. */
     private fun stillHere(always: Boolean = false) {
+        val run = run ?: return
         val elapsed = SystemClock.elapsedRealtime()
         if (!always && elapsed - saidAt < 60_000) return
         saidAt = elapsed
@@ -101,7 +120,7 @@ class Recorder : Service() {
         navigator.track.alive(run, first = now - (elapsed - startedAt), last = now)
     }
 
-    private fun runningNotice() = notice(this, "Recording the voyage", "One position every 5 minutes")
+    private fun runningNotice() = (if (aboard) notice(this, "Recording the voyage", "One position every 5 minutes") else notice(this, "Recording is paused", "It goes on when you're back on board"))
         .setOngoing(true)
         .addAction(0, "Stop", PendingIntent.getService(this, 1, Intent(this, Recorder::class.java).setAction(STOP), FLAG_IMMUTABLE))
         .build()
@@ -110,6 +129,8 @@ class Recorder : Service() {
         private const val STOP = "stop"
         private const val RUNNING = 1
         private const val HURRY_MS = 30_000L
+        private const val EAGER_MS = 20_000L
+        private const val ASHORE_MS = 10 * 60_000L
         private const val CHANNEL = "recorder"
         private const val WANTED = "wanted"
 

@@ -34,8 +34,13 @@ android {
             if (signing.file) signingConfig signingConfigs.release
         }
     }
+    androidResources {
+        // The map of land and water is packed already, and only then can be read without loading all of it.
+        noCompress 'bin'
+    }
     testOptions {
         unitTests.includeAndroidResources = true
+        unitTests.all { maxParallelForks = 3 }
     }
 }
 

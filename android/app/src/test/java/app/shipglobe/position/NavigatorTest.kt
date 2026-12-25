@@ -26,7 +26,7 @@ private const val UTC = 1_800_000_000_000L
 class NavigatorTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val manager = app.getSystemService(LocationManager::class.java)
-    private val navigator = Navigator(app)
+    private val navigator = Navigator(app, COAST)
     private val chip = GpsChip(app, navigator)
     private var told = 0
 
@@ -104,7 +104,7 @@ class NavigatorTest {
         seen(12.0, 65.0, course = 284f)
         seen(12.1, 65.0, speed = 0.3f, course = 17f, utc = UTC + 200_000, after = 200)
         navigator.rest()
-        val next = Navigator(app)
+        val next = Navigator(app, COAST)
         assertEquals(12.1, next.ship!!.lat, 0.0)
         assertEquals(284f, next.heading)
         assertEquals("the page asks for the saved positions when this is new", next.ship!!.time, next.savedTime)
@@ -135,6 +135,117 @@ class NavigatorTest {
         navigator.typed(typed(40, -18.8))
         navigator.typed(typed(42, 18.8))
         assertEquals(listOf(18.7, 18.8), navigator.track.since(0).map { it.lat })
+    }
+
+    /** At its berth for forty minutes, after coming in on course 90. */
+    private fun alongside() {
+        chip.start(1_000)
+        seen(BERTH_LAT, BERTH_LON - 0.0001, utc = UTC - 300_000)
+        for (i in 0..8) seen(BERTH_LAT, BERTH_LON, speed = 0f, utc = UTC + i * 300_000L, after = 300)
+        clock = UTC + 8 * 300_000L
+    }
+
+    private var clock = 0L
+
+    /** By car into the town. */
+    private fun taxi() = repeat(8) {
+        clock += 20_000
+        seen(BERTH_LAT, BERTH_LON - 0.004 - it * 0.002, speed = 11f, course = 270f, utc = clock, after = 20)
+    }
+
+    @Test
+    fun `ashore, the ship stays at its berth and its track ends there`() {
+        alongside()
+        val saved = navigator.savedTime
+        taxi()
+        assertEquals(Mode.ASHORE, navigator.state.mode)
+        assertEquals(BERTH_LON, navigator.ship!!.lon, 0.0002)
+        assertTrue(navigator.state.me!!.lon < 10.04)
+        assertEquals("the bow does not turn with the taxi", 90f, navigator.heading)
+        assertTrue(navigator.rows(0).all { it.lon > 10.0499 })
+        assertEquals("the page asks for the track again when this changes", navigator.rows(0).last().time, navigator.savedTime)
+        assertTrue(navigator.savedTime!! >= saved!!)
+    }
+
+    @Test
+    fun `on board after all, the ship has all positions again`() {
+        alongside()
+        taxi()
+        val before = navigator.rows(0).size
+        navigator.choose(Mode.ABOARD)
+        seen(BERTH_LAT, 10.03, speed = 5f, course = 270f, utc = clock + 1_000)
+        assertEquals(10.03, navigator.ship!!.lon, 0.002)
+        assertTrue(navigator.rows(0).size > before)
+        assertEquals(navigator.rows(0).last().time, navigator.savedTime)
+        assertEquals(270f, navigator.heading!!, 1f)
+    }
+
+    @Test
+    fun `knows after the app was closed that its owner is ashore`() {
+        alongside()
+        taxi()
+        val next = Navigator(app, COAST)
+        assertEquals(Mode.ASHORE, next.state.mode)
+        assertEquals(News.WentAshore, next.state.open)
+        assertEquals(navigator.ship, next.ship)
+        assertEquals(navigator.savedTime, next.savedTime)
+        assertEquals(90f, next.heading)
+    }
+
+    @Test
+    fun `an answer counts, also when the app closes right after it`() {
+        alongside()
+        navigator.choose(Mode.ASHORE)
+        assertEquals(Mode.ASHORE, Navigator(app, COAST).state.mode)
+    }
+
+    @Test
+    fun `forgets after a day where its owner was`() {
+        alongside()
+        taxi()
+        val gone = clock
+        for (hour in 1..26) seen(BERTH_LAT, 10.0, speed = 0f, utc = gone + hour * 3_600_000L, after = 3_600)
+        val oldest = navigator.track.readableDatabase.rawQuery("SELECT MIN(time) FROM fix WHERE who = 1", null).use { it.moveToFirst(); it.getLong(0) }
+        assertEquals(gone + 2 * 3_600_000L, oldest)
+        assertTrue("the ship's stay", navigator.rows(0).isNotEmpty())
+    }
+
+    @Test
+    fun `a new ship has its own logbook, and the old one is kept`() {
+        alongside()
+        val old = navigator.rows(0).size
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        navigator.choose(Mode.LEFT)
+        assertNull(navigator.ship)
+        assertNull(navigator.heading)
+        assertNull(navigator.savedTime)
+        assertTrue(navigator.rows(0).isEmpty())
+        clock += 60 * 86_400_000L
+        ShadowSystemClock.advanceBy(Duration.ofDays(60))
+        navigator.choose(Mode.ABOARD)
+        seen(BERTH_LAT, 10.09, speed = 0f, course = null, utc = clock + 1_000)
+        assertEquals(listOf(10.09), navigator.rows(0).map { it.lon })
+        assertNull("nobody knows yet where its bow points", navigator.heading)
+        assertEquals(old + 1, navigator.track.since(0).size)
+        assertEquals("the same after the app was closed", 1, Navigator(app, COAST).rows(0).size)
+    }
+
+    @Test
+    fun `the recorder's start tells whether anybody has looked meanwhile`() {
+        for (watched in listOf(true, false)) {
+            val navigator = Navigator(app, COAST)
+            val chip = GpsChip(app, navigator).apply { start(1_000) }
+            val start = UTC + if (watched) 0L else 900_000_000L
+            navigator.choose(Mode.LEFT)
+            navigator.choose(Mode.ABOARD)
+            seen(BERTH_LAT, 10.12, utc = start)
+            navigator.recordingSince = if (watched) SystemClock.elapsedRealtime() else null
+            seen(BERTH_LAT, 10.12, utc = start + 1_000)
+            // Ten hours later, in a place that is on no map.
+            seen(0.15, 10.12, utc = start + 36_000_000, after = 36_000)
+            assertEquals(if (watched) null else News.NotSure, navigator.state.open)
+            chip.stop()
+        }
     }
 
     @Test

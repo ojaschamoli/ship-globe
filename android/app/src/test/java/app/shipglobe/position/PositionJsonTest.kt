@@ -26,8 +26,26 @@ class PositionJsonTest {
         assertTrue(json.has("speedKn") && json.isNull("speedKn"))
         assertTrue(json.has("course") && json.isNull("course"))
         val status = Navigator(ApplicationProvider.getApplicationContext()).status()
-        for (name in listOf("ship", "me", "heading")) assertTrue(name, status.has(name) && status.isNull(name))
+        for (name in listOf("ship", "me", "heading", "open", "saved")) assertTrue(name, status.has(name) && status.isNull(name))
         assertEquals("aboard", status.getString("mode"))
+    }
+
+    @Test
+    fun `the page hears of a ship and an owner in two places`() {
+        val navigator = Navigator(ApplicationProvider.getApplicationContext(), COAST)
+        navigator.typed(Fix(1_800_000_000_000, 0.15, 10.05, 200f, 0f, null, Source.TYPED))
+        navigator.located(place(0.25, 10.05, minute = 60))
+        val asked = navigator.status()
+        assertEquals("notSure", asked.getString("open"))
+        assertEquals(0.15, asked.getJSONObject("ship").getDouble("lat"), 0.0)
+        assertEquals(0.25, asked.getJSONObject("me").getDouble("lat"), 0.0)
+        navigator.choose(Mode.ASHORE)
+        val answered = navigator.status()
+        assertEquals("ashore", answered.getString("mode"))
+        assertTrue(answered.isNull("open"))
+        assertEquals("since they were last on board for sure", 1_800_000_000_000, answered.getLong("since"))
+        navigator.choose(Mode.LEFT)
+        assertEquals("left", navigator.status().getString("mode"))
     }
 
     @Test

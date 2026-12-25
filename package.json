@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "data:planet": "node tools/build-planet.mjs",
+    "data:ports": "node tools/build-ports.mjs",
     "shots": "node tests/visual/shots.mjs",
     "app": "node tools/build-app.mjs"
   },
@@ -28,7 +29,9 @@
     "fake-indexeddb": "6.2.9",
     "fflate": "0.8.4",
     "geojson-vt": "5.0.4",
+    "geotiff": "3.0.5",
     "polylabel": "2.1.0",
+    "seaport-data-js": "2.0.0",
     "searoute-ts": "2.3.2",
     "shapefile": "0.6.6",
     "sharp": "0.35.6",

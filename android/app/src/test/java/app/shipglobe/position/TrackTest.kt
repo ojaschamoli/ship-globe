@@ -27,19 +27,34 @@ class TrackTest {
         track = Track(app)
         assertEquals(listOf(typed, at(5)), track.since(START))
         assertEquals(listOf(at(5)), track.since(START + 1))
-        assertEquals(at(5), track.last(Who.SHIP))
+        assertEquals(at(5), track.last())
     }
 
     @Test
     fun `the owner's own way is kept apart from the ship's, and can be given to the other`() {
         for (i in 0..3) track.add(at(i * 5), if (i < 2) Who.SHIP else Who.ME)
         assertEquals(listOf(at(0), at(5)), track.since(0))
-        assertEquals(at(15), track.last(Who.ME))
+        assertEquals(at(5), track.last())
         track.reassign(at(10).time, Who.SHIP)
         assertEquals(4, track.since(0).size)
-        assertNull(track.last(Who.ME))
         track.reassign(at(5).time, Who.ME)
         assertEquals(listOf(at(0)), track.since(0))
+    }
+
+    @Test
+    fun `the owner's own way is forgotten, the ship's never`() {
+        for (i in 0..3) track.add(at(i * 5), if (i < 2) Who.SHIP else Who.ME)
+        track.forgetOwner(before = at(15).time)
+        track.reassign(0, Who.SHIP)
+        assertEquals(listOf(at(0), at(5), at(15)), track.since(0))
+    }
+
+    @Test
+    fun `a new ship begins without the old one's place and bow`() {
+        track.add(at(0), Who.SHIP)
+        assertEquals(284f, track.heading(0))
+        assertNull(track.last(from = at(1).time))
+        assertNull(track.heading(from = at(1).time))
     }
 
     @Test
