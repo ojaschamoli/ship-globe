@@ -2,7 +2,7 @@
 import { WebGLRenderer } from 'three';
 import { Painter } from '../../src/ship3d/gpu';
 import { systemsOf, type SeaState } from '../../src/ship3d/sea-state';
-import { ShipView, type Moment } from '../../src/ship3d/view';
+import { ShipView, type Moment, type ShipLook } from '../../src/ship3d/view';
 import { Waves, type WaveSize } from '../../src/ship3d/waves';
 
 let bench: { renderer: WebGLRenderer; painter: Painter } | undefined;
@@ -54,11 +54,12 @@ interface Shot {
   ev?: number;
   /** The sky as it is while time runs. */
   quick?: boolean;
+  ship?: ShipLook & { laden: boolean };
 }
 
 let view: ShipView | undefined;
 
-async function look({ moment, eye, size = 128, ratio = 1, ev = 0, quick = false }: Shot): Promise<object> {
+async function look({ moment, eye, size = 128, ratio = 1, ev = 0, quick = false, ship }: Shot): Promise<object> {
   const file = await fetch('/public/data/planet/stars.json').then((r) => r.json());
   const stars = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
   view?.dispose();
@@ -76,11 +77,15 @@ async function look({ moment, eye, size = 128, ratio = 1, ev = 0, quick = false 
   camera.fov = eye.fov ?? 40;
   camera.updateProjectionMatrix();
   camera.lookAt(...(eye.at ?? [0, 8, 0]));
+  const built = performance.now();
+  if (ship) view.setShip(ship, ship.laden);
+  view.renderer.getContext().finish();
+  const shipMs = Math.round(performance.now() - built);
   await view.start(quick ? 'quick' : 'fine');
   for (let i = 0; i < 3; i++) view.draw(0.05, false, 0);
   const gl = view.renderer.getContext();
   gl.finish();
-  return { ms: Math.round(performance.now() - began), error: gl.getError(), exposure: view.sky.uniforms.uSkyMix.value.z, eye: view.sky.eye };
+  return { ms: Math.round(performance.now() - began), shipMs, error: gl.getError(), triangles: view.renderer.info.render.triangles, exposure: view.sky.uniforms.uSkyMix.value.z, eye: view.sky.eye };
 }
 
 /**
@@ -115,6 +120,36 @@ async function film({ moment, eye }: Shot, hours: number, perSecond: number): Pr
   return { bright, ms, error: show.renderer.getContext().getError(), strip: strip.toDataURL('image/png').split(',')[1] };
 }
 
+/**
+ * Walks slowly around the ship, or lets it lie in the waves, and cuts the same piece out of every picture.
+ * @param cut left, top, width and height, in parts of the screen
+ */
+async function walk(shot: Shot, pictures: number, { degrees, seconds }: { degrees: number; seconds: number }, cut: [number, number, number, number]): Promise<{ error: number; strip: string; stance: number[][] }> {
+  const ratio = shot.ratio ?? 1;
+  await look(shot);
+  const show = view!;
+  const { camera } = show;
+  const { canvas } = show.renderer.domElement.getContext('webgl2')!;
+  const strip = document.createElement('canvas');
+  const [x, y, w, h] = cut.map((v, i) => Math.round(v * ratio * (i % 2 ? innerHeight : innerWidth)));
+  const across = Math.max(1, Math.floor(1900 / w));
+  [strip.width, strip.height] = [w * across, h * Math.ceil(pictures / across)];
+  const stance = [];
+  for (let i = 0; i < pictures; i++) {
+    const a = ((shot.eye.around + i * degrees) * Math.PI) / 180;
+    camera.position.set(Math.sin(a) * shot.eye.far, shot.eye.up, -Math.cos(a) * shot.eye.far);
+    camera.lookAt(...(shot.eye.at ?? [0, 8, 0]));
+    // The heights of the water arrive between two pictures.
+    for (let left = seconds; left > 1e-6; left -= 1 / 7) {
+      await new Promise((done) => setTimeout(done, 0));
+      show.draw(Math.min(left, 1 / 7), false, 0);
+    }
+    strip.getContext('2d')!.drawImage(canvas, x, y, w, h, (i % across) * w, Math.floor(i / across) * h, w, h);
+    stance.push(show.stance);
+  }
+  return { error: show.renderer.getContext().getError(), strip: strip.toDataURL('image/png').split(',')[1], stance };
+}
+
 /** The part of the two larger patches that is more white than not. */
 async function white(waves: Waves): Promise<number> {
   const { renderer } = tools();
@@ -132,7 +167,7 @@ async function white(waves: Waves): Promise<number> {
 
 declare global {
   interface Window {
-    scene: typeof scene & { look: typeof look; film: typeof film };
+    scene: typeof scene & { look: typeof look; film: typeof film; walk: typeof walk };
   }
 }
-window.scene = { ...scene, look, film };
+window.scene = { ...scene, look, film, walk };

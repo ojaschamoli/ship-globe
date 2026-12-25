@@ -4,6 +4,7 @@ import { FIRST_K, SLOPE_STEPS } from './sea-state';
 import type { Sky } from './sky';
 import { LIGHT, SKY } from './sky-light';
 import { TONE } from './tone';
+import { WAKE } from './wake';
 import { SEA, type Waves } from './waves';
 
 /** What foam looks like from near: a net of bubbles in red, streaks in green, soft patches in blue. */
@@ -47,7 +48,7 @@ const GROWS = 0.04;
 const NEAR = 10;
 const radius = (ring: number): number => NEAR * (Math.exp(GROWS * ring) - 1);
 const INNER = 45;
-const SECTORS = 24;
+export const SECTORS = 24;
 
 const VERTEX = /* glsl */ `
 ${SEA}
@@ -76,6 +77,7 @@ ${SEA}
 ${SKY}
 ${LIGHT}
 ${TONE}
+${WAKE}
 uniform sampler2D uTilt0, uTilt1, uTilt2, uFoam;
 uniform float uSlopes[${SLOPE_STEPS}];
 uniform float uRoughness, uFinest, uSee, uHigh, uRain, uSunlit;
@@ -105,12 +107,29 @@ void main() {
   vec2 dx = dFdx(vBase), dy = dFdy(vBase);
   float wide = max(length(dx), length(dy)), foot = max(min(length(dx), length(dy)), wide / 8.0);
 
+  // Where this water lies from the ship. There is none inside the hull.
+  bool ship = uWay.y > 0.5;
+  vec3 own = (uToShip * vec4(vPlace, 1.0)).xyz;
+  vec2 deck = vec2(own.x, -own.z), wake = vec2(0.0);
+  float beside = ship ? length(max(vec2(abs(deck.x) - hullAt(0.5 + deck.y / uHull.x, own.y), abs(deck.y) - 0.5 * uHull.x), 0.0)) : 1e5, shade = 1.0, covered = 0.0;
+  if (ship) {
+    if (abs(deck.x) < hullAt(0.5 + deck.y / uHull.x, own.y) - 0.1) discard;
+    if (deck.y < 0.6 * uHull.x && abs(deck.x) < uHull.y + 0.1 * max(0.0, -deck.y)) wake = churned(deck);
+    shade = shadeOnWater(own, beside);
+    // Close to the plates half of the sky is missing.
+    covered = 0.5 * exp(-1.5 * beside / max(1.0, uHull.z - uHull.w));
+  }
+
   vec4 tilt = texture2D(uTilt0, vBase / uSides.x + uGone[0]) + texture2D(uTilt1, vBase / uSides.y + uGone[1]) + texture2D(uTilt2, vBase / uSides.z + uGone[2]);
-  vec2 slope = tilt.xy / (1.0 + tilt.zw);
+  vec2 slope = tilt.xy / (1.0 + tilt.zw) * (1.0 - 0.65 * wake.y);
+  if (ship) {
+    vec2 drawn = kelvin(deck, foot);
+    slope += (transpose(mat3(uToShip)) * vec3(drawn.x, 0.0, -drawn.y)).xz;
+  }
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
   // Waves too small for a pixel make it rough. The eye sees more of those that lean towards it.
-  float rough2 = max(0.0004, uRoughness - slopesTo(1.6 / foot) + 0.012 * uRain), rough = sqrt(rough2), nv = dot(N, V);
+  float rough2 = max(0.0004, (uRoughness - slopesTo(1.6 / foot)) * (1.0 - 0.7 * wake.y) + 0.012 * uRain), rough = sqrt(rough2), nv = dot(N, V);
   vec3 level = normalize(vec3(V.x, 0.0, V.z));
   float t = max(nv, 0.0) / max(0.05, sqrt(max(0.0, 1.0 - nv * nv))) / rough;
   float phi = 0.39894 * exp(-0.5 * t * t), big = 0.5 * (1.0 + sqrt(1.0 - exp(-0.62665706 * t * t)));
@@ -120,8 +139,22 @@ void main() {
   vec3 R = reflect(-V, M);
   R = normalize(vec3(R.x, abs(R.y) + 0.01, R.z));
   vec3 mirror = skyAt(R, 0.02 + 1.6 * rough).rgb;
+  if (ship) {
+    // Follows the mirrored ray to where it meets the box around the ship, and looks that place up in the mirror image.
+    vec2 ray = (mat3(uToShip) * R).xz, box = 0.5 * uHull.yx + 1.0;
+    ray += vec2(step(0.0, ray.x) - 0.5, step(0.0, ray.y) - 0.5) * 1e-4;
+    vec2 one = (-box * sign(ray) - own.xz) / ray, two = (box * sign(ray) - own.xz) / ray;
+    float enter = max(max(one.x, one.y), 0.0), leave = min(two.x, two.y);
+    if (leave > enter) {
+      vec4 spot = uMirrorMatrix * vec4(vPlace + R * enter, 1.0);
+      vec2 at = spot.xy / spot.w * 0.5 + 0.5, inside = smoothstep(vec2(0.0), vec2(0.03), at) * smoothstep(vec2(1.0), vec2(0.97), at);
+      float lod = log2(max(1.0, 1.6 * rough * enter / far * float(textureSize(uMirror, 0).y)));
+      vec4 image = textureLod(uMirror, at, lod) * inside.x * inside.y * smoothstep(0.0, 0.3 * uHull.y, leave - enter);
+      mirror = mirror * (1.0 - image.a) + image.rgb;
+    }
+  }
 
-  vec3 lamp = lamplight(), sky = faceOf(2).rgb;
+  vec3 lamp = lamplight() * shade, sky = faceOf(2).rgb * (1.0 - covered);
   vec3 H = normalize(V + uLampDir);
   float hn = max(dot(H, N), 1e-3), nl = max(dot(N, uLampDir), 0.0);
   vec3 off = H - N * hn;
@@ -148,6 +181,7 @@ void main() {
     float streak = texture2D(uFoam, along / vec2(260.0, 31.0)).g * 0.55 + texture2D(uFoam, along / vec2(97.0, 9.0)).g * 0.45;
     white = max(white, 0.6 * gale * smoothstep(0.62 - 0.12 * gale, 0.95, streak));
   }
+  white = max(white, wake.x);
   if (white > 0.004) {
     float big = texture2D(uFoam, world / 43.0).b, mid = texture2D(uFoam, world.yx / 11.3).r, fine = texture2D(uFoam, world / 3.1).r;
     float n = clamp(0.5 + 1.5 * (big * 0.38 + mid * 0.36 + fine * 0.26 - 0.5), 0.0, 1.0), soft_ = 0.12 + 0.4 * smoothstep(0.4, 9.0, wide);
@@ -170,15 +204,18 @@ export class Water {
   private readonly outer: Mesh;
   private readonly perSector: number;
 
-  /** @param rough a coarser disc, for a slow device */
-  constructor(painter: Painter, private readonly waves: Waves, sky: Sky, rough = false) {
+  /**
+   * @param ship what the ship does to the water, see wakeUniforms
+   * @param rough a coarser disc, for a slow device
+   */
+  constructor(painter: Painter, private readonly waves: Waves, sky: Sky, ship: Uniforms, rough = false) {
     this.foam = sheet(512, 512, { type: UnsignedByteType, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping, generateMipmaps: true, anisotropy: 4 });
     const net = brush(FOAM, {});
     painter.paint(net, this.foam);
     net.dispose();
 
     const [rings, around] = rough ? [170, 240] : [210, 360];
-    this.uniforms = { ...waves.uniforms, ...sky.uniforms, uFoam: { value: this.foam.texture }, uEye: { value: new Vector2() }, uN: { value: waves.size }, uStep: { value: (2 * Math.PI) / around }, uHigh: { value: 1 }, uRain: { value: 0 }, uWind: { value: new Vector2() } };
+    this.uniforms = { ...waves.uniforms, ...sky.uniforms, ...ship, uFoam: { value: this.foam.texture }, uEye: { value: new Vector2() }, uN: { value: waves.size }, uStep: { value: (2 * Math.PI) / around }, uHigh: { value: 1 }, uRain: { value: 0 }, uWind: { value: new Vector2() } };
     this.material = new ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT });
 
     const places = new Float32Array(3 + rings * around * 3);

@@ -123,6 +123,7 @@ export function measure(systems: readonly WaveSystem[], windKn: number): Surface
     slopes: slopes.map((v) => v * gain),
     // Cox and Munk measured it in the glitter of the sun. A dead calm still has a breath of ripples.
     roughness: Math.max(sum, 0.003 * Math.min(1, u / 2) + 0.00512 * u),
-    foam: Math.min(0.5, 3.84e-6 * u ** 3.41),
+    // Below about 7 knots no wave breaks.
+    foam: Math.min(0.5, 3.84e-6 * u ** 3.41) * Math.min(1, Math.max(0, (windKn - 7) / 4)),
   };
 }

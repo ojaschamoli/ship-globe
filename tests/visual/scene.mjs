@@ -1,5 +1,6 @@
 // Measures the sea and the sky of Ship view on the graphics chip, and takes pictures of them.
-// Run: node tests/visual/scene.mjs [sea | film | look [name ...]]      Pictures: tests/visual/out/
+// Run: node tests/visual/scene.mjs [sea | film | look [name ...] | walk name [part of the screen: left,top,width,height]]
+// Pictures: tests/visual/out/
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'vite';
@@ -10,15 +11,17 @@ const OUT = new URL('./out/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
 
 const [what = 'sea', ...names] = process.argv.slice(2);
-const server = await createServer({ root: ROOT, logLevel: 'error', server: { port: 0, hmr: false }, optimizeDeps: { include: ['three', 'astronomy-engine'] } });
+const server = await createServer({ root: ROOT, logLevel: 'silent', server: { port: 0, hmr: false }, optimizeDeps: { include: ['three', 'astronomy-engine'] } });
 await server.listen();
 const url = `http://localhost:${server.httpServer.address().port}/tests/visual/scene.html`;
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const problems = [];
+/** Each fault once. */
+const report = (text) => problems.includes(text) || problems.push(text);
 
 async function page(width, height) {
   const p = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(process.env.RATIO ?? 1) });
-  p.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|software WebGL|swiftshader/i.test(m.text()) && problems.push(`${m.type()}: ${m.text().slice(0, 1500)}`));
+  p.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|software WebGL|swiftshader/i.test(m.text()) && report(`${m.type()}: ${/ERROR: /.test(m.text()) ? m.text().split('\n').filter((l) => /^(ERROR|>)/.test(l)).join('\n') : m.text().slice(0, 500)}`));
   p.on('pageerror', (e) => problems.push(`crash: ${e.message}`));
   await p.goto(url);
   await p.waitForFunction(() => window.scene, null, { timeout: 30_000 });
@@ -67,10 +70,36 @@ const SHOTS = {
   above: { moment: { ...AT, sea: SEAS.breeze, ...sky(0.3, 0, 0.4) }, eye: { around: 110, far: 300, up: 420 } },
 };
 
+const MR = { length: 183, beam: 32, paint: 'navy', name: 'TEST SHIP', laden: true };
+const FAIR = { ...AT, sea: SEAS.breeze, ...sky(0.3, 0, 0.4) };
+const NIGHT = Date.UTC(2026, 11, 25, 0, 30);
+/** The same, with the ship. Angles count from north, and the ship sails 060. */
+const SHIPS = {
+  bow: { moment: FAIR, ship: MR, eye: { around: 90, far: 230, up: 45 } },
+  side: { moment: FAIR, ship: MR, eye: { around: 150, far: 300, up: 30, at: [0, 12, 0] } },
+  stern: { moment: FAIR, ship: MR, eye: { around: 265, far: 210, up: 40, at: [0, 10, 0] } },
+  top: { moment: FAIR, ship: MR, eye: { around: 130, far: 120, up: 260 } },
+  house: { moment: FAIR, ship: MR, eye: { around: 100, far: 75, up: 38, at: [-40, 18, 24] } },
+  deck: { moment: FAIR, ship: MR, eye: { around: 140, far: 62, up: 30, at: [10, 8, -6] } },
+  boat: { moment: FAIR, ship: MR, eye: { around: 262, far: 130, up: 34, at: [-66, 18, 38] } },
+  bows: { moment: FAIR, ship: MR, eye: { around: 40, far: 170, up: 14, at: [60, 8, -35] } },
+  empty: { moment: FAIR, ship: { ...MR, laden: false, paint: 'red' }, eye: { around: 100, far: 260, up: 25 } },
+  still: { moment: { ...AT, sea: SEAS.calm, ...sky(0.15, 0, 0.6) }, ship: MR, eye: { around: 130, far: 300, up: 22, at: [0, 6, 0] } },
+  shipset: { moment: { ...AT, ms: Date.UTC(2026, 11, 24, 19, 45), sea: SEAS.breeze, ...sky(0.3, 0.2, 0.6) }, ship: MR, eye: { around: 60, far: 290, up: 25, at: [0, 14, 0] } },
+  night: { moment: { ...AT, ms: NIGHT, sea: SEAS.breeze, ...sky(0.25, 0, 0.1) }, ship: MR, eye: { around: 100, far: 260, up: 30, at: [0, 14, 0] } },
+  dark: { moment: { ...AT, ms: Date.UTC(2026, 11, 10, 2, 0), sea: SEAS.calm, ...sky(0.05, 0, 0) }, ship: MR, eye: { around: 300, far: 260, up: 20, at: [0, 30, 0] } },
+  rain: { moment: { ...AT, sea: SEAS.breeze, ...sky(1, 0.8, 0.5, 3) }, ship: MR, eye: { around: 20, far: 260, up: 30 } },
+  stormy: { moment: { ...AT, sea: SEAS.storm, ...sky(0.9, 0.6, 0, 1), speedKn: 8 }, ship: MR, eye: { around: 20, far: 300, up: 30, at: [0, 8, 0] } },
+  small: { moment: FAIR, ship: { ...MR, length: 100, beam: 16, paint: 'green' }, eye: { around: 100, far: 140, up: 28 } },
+  huge: { moment: FAIR, ship: { ...MR, length: 333, beam: 60, paint: 'black' }, eye: { around: 100, far: 430, up: 80 } },
+};
+Object.assign(SHOTS, SHIPS);
+
 if (what === 'look') {
   const [width, height] = (process.env.SIZE ?? '960x600').split('x').map(Number);
   const p = await page(width, height);
-  for (const name of names.length ? names : Object.keys(SHOTS)) {
+  const all = names.flatMap((name) => (name === 'ships' ? Object.keys(SHIPS) : [name]));
+  for (const name of all.length ? all : Object.keys(SHOTS)) {
     for (const ev of (process.env.EV ?? '0').split(',')) {
       const result = await p.evaluate((shot) => window.scene.look(shot), { ...SHOTS[name], ev: Number(ev), size: Number(process.env.WAVES ?? 128), ratio: Number(process.env.RATIO ?? 1), quick: !!process.env.QUICK });
       if (result.error) problems.push(`${name}: graphics error ${result.error}`);
@@ -78,6 +107,19 @@ if (what === 'look') {
       console.log(name.padEnd(9), ev, JSON.stringify(result, (_, v) => (typeof v === 'number' ? +v.toPrecision(3) : v)));
     }
   }
+}
+
+if (what === 'walk') {
+  // Successive pictures of the same piece: thin lines must not come and go. With SWAY=1 a picture every second, from one place.
+  const [width, height] = (process.env.SIZE ?? '960x600').split('x').map(Number);
+  const [name, cut = '0,0,1,1'] = names;
+  const p = await page(width, height);
+  const sway = !!process.env.SWAY;
+  const { error, strip, stance } = await p.evaluate(([shot, sway, cut]) => window.scene.walk(shot, sway ? 24 : 12, sway ? { degrees: 0, seconds: 1 } : { degrees: 0.12, seconds: 1 / 30 }, cut), [{ ...SHOTS[name], ratio: Number(process.env.RATIO ?? 1) }, sway, cut.split(',').map(Number)]);
+  writeFileSync(`${OUT}scene-walk-${name}.png`, Buffer.from(strip, 'base64'));
+  console.log(name, 'metres up, degrees bow up, degrees starboard up:');
+  for (const i of [0, 1, 2]) console.log('  ', stance.map((s) => s[i].toFixed(1)).join(' '));
+  if (error) problems.push(`${name}: graphics error ${error}`);
 }
 
 if (what === 'film') {

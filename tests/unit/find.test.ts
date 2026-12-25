@@ -141,7 +141,8 @@ describe.skipIf(!existsSync(FILE) && !process.env.REQUIRE_DATA)('the list in the
       return !hit || hit.kind !== 'port' || ![hit.name, hit.other].includes(name) || hit.miles! > 22;
     });
     expect(missing.map(([name]) => name)).toEqual([]);
-  });
+    // Looks for some thousand names, which takes long on a busy computer.
+  }, 30_000);
 
   test('knows old names, and forgives a slip', () => {
     for (const [typed, name] of [['yosu', 'Yeosu'], ['yeosu', 'Yeosu'], ['pusan', 'Busan'], ['bombay', 'Mumbai'], ['rangoon', 'Yangon'], ['fujera', 'Fujairah'], ['al fujayrah', 'Fujairah'], ['danzig', 'Gdansk'], ['jamnagar', 'Sikka']]) {
