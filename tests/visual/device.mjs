@@ -7,7 +7,7 @@ export function pretendDevice() {
   const device = (window.device = {
     /** Every call from the page, newest last. */
     calls: [],
-    status: { mode: 'aboard', ship: null, me: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } },
+    status: { mode: 'aboard', since: 0, ship: null, me: null, open: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } },
     /** Saved positions, oldest first: time, latitude, longitude, speed, course. */
     track: [],
     cabin: { tries: 288, found: 281, longestGapMin: 95 },
@@ -24,9 +24,20 @@ export function pretendDevice() {
     fix: (change = {}, minutesAgo = 0) => ({ time: Date.now() - minutesAgo * 60_000, lat: 18.7, lon: 65.2, accuracy: 5, speedKn: 12.6, course: 284, source: 'gps', ...change }),
     back: () => heard['App.backButton']?.({ canGoBack: false }),
   });
+  const mode = (mode, change) => device.tell({ mode, since: Date.now(), open: null, ...change });
   const answers = {
     'Position.status': () => structuredClone(device.status),
     'Position.type': (fix) => device.tell({ ship: fix }),
+    'Position.choose': (choice) => {
+      const { status } = device;
+      if (choice.mode === 'left') mode('left', { ship: null, me: status.me ?? status.ship, heading: null, saved: null, recording: false });
+      else if (choice.mode === 'ashore') mode('ashore', { me: status.me ?? status.ship });
+      // On the next ship, the next position is the ship's first.
+      else mode('aboard', { ship: status.mode === 'left' ? null : status.ship, me: null });
+    },
+    /** Where the test has left the ship. */
+    'Position.notSailed': () => mode('ashore', { ship: device.berth, me: device.status.ship }),
+    'Position.dismiss': () => device.tell({ open: null }),
     'Position.record': ({ on }) => device.tell({ recording: on }),
     'Position.track': ({ since }) => ({ rows: device.track.filter(([time]) => time >= since) }),
     'Position.cabin': () => device.cabin,
@@ -42,7 +53,7 @@ export function pretendDevice() {
   });
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
   window.Capacitor = {
-    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test')],
+    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test')],
     nativePromise: async (name, method, options) => {
       device.calls.push([`${name}.${method}`, options]);
       return answers[`${name}.${method}`]?.(options);

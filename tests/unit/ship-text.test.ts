@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import type { ShipNow } from '../../src/ship/estimate';
+import { shipAt, type ShipNow } from '../../src/ship/estimate';
 import type { Status } from '../../src/native/position';
-import { shipText } from '../../src/ui/ship-text';
+import { OFFERS, shipText } from '../../src/ui/ship-text';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const NOW = Date.parse('2026-12-24T16:15:00Z');
 const status = (gps: Status['gps'], source?: 'gps' | 'typed'): Status => ({
-  mode: 'aboard', me: null, heading: null, saved: null, recording: false, clockOffset: 0, gps, satellites: { seen: 14, used: 3, firstFixMs: null },
+  mode: 'aboard', since: 0, me: null, open: null, heading: null, saved: null, recording: false, clockOffset: 0, gps, satellites: { seen: 14, used: 3, firstFixMs: null },
   ship: source ? { time: NOW, lat: 0, lon: 0, accuracy: 5, speedKn: 12, course: 90, source } : null,
 });
 const ship = (sure: ShipNow['sure'], since: number): ShipNow => ({ lon: 0, lat: 0, course: 90, speedKn: 12, sure, since, radiusNm: 1, miles: 0 });
@@ -35,14 +35,14 @@ describe('what the card says about the position', () => {
 
   test('offers what helps when GPS cannot work', () => {
     expect(text(ship('estimated', NOW - HOUR), 'denied').offer).toEqual(['allow', 'type']);
-    expect(text(ship('estimated', NOW - HOUR), 'off').offer).toEqual(['allow', 'type']);
+    expect(text(ship('estimated', NOW - HOUR), 'off').offer).toEqual(['switchOn', 'type']);
     expect(text(ship('estimated', NOW - HOUR), 'searching').offer).toBeUndefined();
   });
 
   test('before the first position it says what it waits for', () => {
     expect(text(null, 'searching')).toEqual({ text: 'Searching for GPS, 3 of 14 satellites', warn: true, offer: ['type'] });
     expect(text(null, 'denied')).toEqual({ text: 'This app may not use GPS yet', warn: true, offer: ['allow', 'type'] });
-    expect(text(null, 'off')).toEqual({ text: 'Location is switched off on this device', warn: true, offer: ['allow', 'type'] });
+    expect(text(null, 'off')).toEqual({ text: 'Location is switched off on this device', warn: true, offer: ['switchOn', 'type'] });
     expect(text(null, 'missing')).toEqual({ text: 'This device has no GPS', warn: true, offer: ['type'] });
   });
 
@@ -56,5 +56,53 @@ describe('what the card says about the position', () => {
   test('ahead of now it says what the place is based on', () => {
     expect(text(ship('estimated', NOW), 'ok', 'gps', NOW + 5 * HOUR)).toEqual({ text: 'If it keeps this course and speed', warn: false });
     expect(text(ship('last-known', NOW), 'ok', 'gps', NOW + 50 * HOUR)).toEqual({ text: 'The estimate ends after 24 hours', warn: false });
+    expect(text({ ...ship('estimated', NOW), speedKn: 0 }, 'ok', 'gps', NOW + 5 * HOUR)).toEqual({ text: 'If it stays here', warn: false });
+  });
+});
+
+describe('what the card says when the ship and its owner part', () => {
+  const away = (change: Partial<Status>, at = NOW) => {
+    const all = { ...status('ok', 'gps'), ...change };
+    return shipText(shipAt(all, NOW, at), all, NOW, at);
+  };
+  const me = (lat: number): Status['me'] => ({ time: NOW, lat, lon: 0, accuracy: 5, speedKn: 0, course: null, source: 'gps' });
+  const labels = (change: Partial<Status>) => away(change).offer?.map((offer) => OFFERS[offer]);
+
+  test('what the app has decided stays on the card until the owner has read it', () => {
+    expect(away({ open: 'sailed' })).toEqual({ text: "The ship has sailed with you. On another boat? Tap I'm ashore.", warn: false, offer: ['fine', 'notSailed'] });
+    expect(labels({ open: 'sailed' })).toEqual(['OK', "I'm ashore"]);
+    expect(away({ mode: 'ashore', me: me(0.05), open: 'wentAshore' })).toEqual({ text: "You've gone ashore. The ship stays where you left it.", warn: false, offer: ['fine', 'aboard'] });
+    expect(labels({ mode: 'ashore', open: 'wentAshore' })).toEqual(['OK', "I'm on board"]);
+  });
+
+  test('what it cannot decide is a question', () => {
+    expect(away({ me: me(0.05), open: 'notSure' })).toEqual({ text: 'Are you still on board? Until you answer, the ship stays where it was.', warn: true, offer: ['aboard', 'ashore'] });
+    expect(labels({ open: 'notSure' })).toEqual(["I'm on board", "I'm ashore"]);
+    expect(away({ mode: 'ashore', open: 'stillAway' })).toEqual({ text: "Have you left this ship? You've been ashore for a day.", warn: true, offer: ['leave', 'notYet'] });
+    expect(labels({ mode: 'ashore', open: 'stillAway' })).toEqual(["I've left it", 'Not yet']);
+  });
+
+  test('ashore, one tap takes the owner back on board', () => {
+    expect(away({ mode: 'ashore', since: NOW - 115 * MINUTE })).toEqual({ text: "You've been ashore since 14:20", warn: false, offer: ['aboard'] });
+    expect(away({ mode: 'ashore', since: NOW - 30 * HOUR }).text).toBe("You've been ashore since Wed 23 Dec");
+    expect(away({ mode: 'ashore', ship: null, since: NOW - HOUR })).toEqual({ text: "You've been ashore since 15:15", warn: false, offer: ['aboard'] });
+  });
+
+  test('a short way off, it says how far', () => {
+    expect(away({ me: me(0.0055) }).text).toBe("You're 600 m from your ship");
+    expect(away({ me: me(0.0333) }).text).toBe("You're 2.0 nm from your ship");
+  });
+
+  test('at another time it speaks of the ship', () => {
+    expect(away({ mode: 'ashore' }, NOW + 5 * HOUR)).toEqual({ text: 'If it stays here', warn: false });
+    expect(away({ mode: 'ashore', open: 'stillAway' }, NOW + 5 * HOUR).offer).toBeUndefined();
+    const all = { ...status('ok', 'gps'), mode: 'ashore' as const };
+    expect(shipText(ship('recorded', NOW - HOUR), all, NOW, NOW - HOUR).text).toBe('Recorded');
+  });
+
+  test('without a ship it waits for the next one', () => {
+    const all = { ...status('ok'), mode: 'left' as const };
+    for (const at of [NOW, NOW + 5 * HOUR, NOW - 5 * HOUR]) expect(shipText(null, all, NOW, at)).toEqual({ text: "You're not on a ship now", warn: false, offer: ['join'] });
+    expect(OFFERS.join).toBe("I've joined a ship");
   });
 });

@@ -2,7 +2,7 @@ import { sunDirection } from './astro/sun';
 import { Clock } from './clock';
 import { loadPictures, loadVoyage, serveTiles } from './data/assets';
 import { Globe } from './globe';
-import { PinMarker, ShipMarker } from './map/markers';
+import { OwnerMarker, PinMarker, ShipMarker } from './map/markers';
 import { zoomFor } from './map/journey';
 import { seaFrom } from './map/sea';
 import { appVersion, inApp, onBack } from './native/app';
@@ -10,7 +10,7 @@ import { browserDevice, openDevice } from './native/device';
 import { openPosition } from './native/position';
 import { browserSaver, openSaver, type Saving } from './native/saver';
 import { LEVELS, Quality, startRatio } from './quality';
-import { choose, settings } from './settings';
+import { choose, joinShip, leaveShip, settings } from './settings';
 import { typedFix } from './ship/estimate';
 import { samplePosition } from './ship/sample';
 import { Voyage } from './ship/voyage';
@@ -45,6 +45,8 @@ const LOOK_AGAIN = MINUTE;
 /** Between looking whether a save is due, and before the first time: the map comes first. */
 const KEEP = 5 * MINUTE;
 const KEEP_FIRST = 20_000;
+/** Ashore the recorder looks every ten minutes. After longer than this, GPS has lost the owner. */
+const OWNER_FRESH = 15 * MINUTE;
 
 export async function start(): Promise<void> {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -106,8 +108,8 @@ export async function start(): Promise<void> {
 
   /** Before the first position: somewhere in the time zone that the device is set to. */
   const somewhere: Place = { lon: -new Date().getTimezoneOffset() / 4, lat: 12 };
-  const home = (ms = clock.time): Place => watch.at(ms) ?? somewhere;
-  const name = (): string => settings.ship || (inApp ? 'My ship' : 'Sample ship');
+  const home = (ms = clock.time): Place => watch.at(ms) ?? watch.status.me ?? somewhere;
+  const name = (): string => (watch.status.mode === 'left' ? 'No ship' : settings.ship || (inApp ? 'My ship' : 'Sample ship'));
 
   const sunUp = (ms: number): boolean => {
     const { lon, lat } = home(ms);
@@ -138,6 +140,12 @@ export async function start(): Promise<void> {
     closePlace: () => setPlace(null),
     allow: () => void position.allow(),
     type: () => positionSheet.open(watch.status.ship),
+    aboard: () => void position.choose('aboard'),
+    ashore: () => void position.choose('ashore'),
+    notSailed: () => void position.notSailed(),
+    dismiss: () => void position.dismiss(),
+    left,
+    join: () => welcome.open(''),
     rename: () => welcome.open(settings.ship ?? ''),
     recorder: () => void recorder.open(),
     saved: () => void savedSheet.open(),
@@ -157,10 +165,21 @@ export async function start(): Promise<void> {
     });
   });
   const welcome = new Welcome(ui.sheets, (ship) => {
-    choose({ ship });
-    marker.name = name();
+    if (watch.status.mode === 'left') {
+      joinShip(ship, watch.now());
+      void position.choose('aboard').then(() => (settings.record ? position.record(true) : undefined));
+    } else {
+      choose({ ship });
+    }
+    marker.name = ship || 'My ship';
     if (watch.status.gps !== 'ok') void position.allow();
-  });
+  }, left);
+
+  /** The owner works on no ship, from now on or since before they had this app. */
+  function left(): void {
+    const { recording } = watch.status;
+    void position.choose('left').then(() => leaveShip(watch.now(), recording));
+  }
 
   const device = inApp ? openDevice() : browserDevice();
   const recorder = new RecorderSheet(ui.sheets, position, device, watch);
@@ -173,11 +192,12 @@ export async function start(): Promise<void> {
 
   const marker = new ShipMarker(map, goToShip);
   marker.name = name();
+  const owner = new OwnerMarker(map);
   const pin = new PinMarker(map);
 
   function goToShip(): void {
     const ship = watch.at(clock.time);
-    if (!ship) return positionSheet.open(null);
+    if (!ship) return watch.status.mode === 'left' ? welcome.open('') : positionSheet.open(null);
     setPlace(null);
     globe.following = true;
     globe.toPlace(ship.lon, ship.lat);
@@ -234,9 +254,11 @@ export async function start(): Promise<void> {
     clock.tick(seconds, !globe.waiting(clock.time));
     const { time } = clock;
     const ship = watch.at(time);
-    if (ship && !known) shipFound(ship);
-    if (!!ship !== known || now - daysAt > MINUTE) {
-      known = !!ship;
+    const { mode, me, recording } = watch.status;
+    const here = ship ?? me;
+    if (here && !known) shipFound(here);
+    if (!!here !== known || now - daysAt > MINUTE) {
+      known = !!here;
       daysAt = now;
       ui.setRange(range, daylight(range, sunUp, 20 * MINUTE));
     }
@@ -245,13 +267,16 @@ export async function start(): Promise<void> {
     globe.update(time, ship);
     if (clock.playing) globe.lookAhead(time);
     marker.update(ship, globe.weather);
+    // Nobody knows where the owner was or will be at another time.
+    owner.update(clock.live ? me : null, !!me && watch.now() - me.time < OWNER_FRESH, ship);
 
     const view = globe.weather > 0.5 ? 'weather' : 'planet';
     ui.setView(view);
     if (view === 'planet' && place) setPlace(null);
     ui.setTime(time, clock.live, clock.playing, watch.now());
     ui.setFollowing(globe.following);
-    ui.setRecording(watch.status.recording);
+    ui.setMode(inApp ? mode : 'sample');
+    ui.setRecording(recording);
     ui.setSaved(savedText(keeper).short);
     // Numbers that change faster than this cannot be read.
     if (opened && now - writtenAt > 120) {
@@ -291,7 +316,7 @@ export async function start(): Promise<void> {
       const { value, unit } = readings(conditions!)[layer];
       pin.text = `${value} ${unit}`;
     } else {
-      ui.setShip(name(), ship, shipText(ship, watch.status, watch.now(), time), watch.status.gps === 'off', conditions);
+      ui.setShip(name(), ship, shipText(ship, watch.status, watch.now(), time), clock.live && !!watch.status.open, conditions);
     }
   }
 
@@ -303,7 +328,7 @@ export async function start(): Promise<void> {
     closeLoading();
     const { lon, lat } = home();
     if (!calm) map.easeTo({ center: [lon, lat], zoom: zoomFor(globe.journey.fit, lat), duration: 2200, easing: (t) => 1 - (1 - t) ** 4 });
-    if (inApp && settings.ship === null) welcome.open('');
+    if (inApp && settings.ship === null && watch.status.mode !== 'left') welcome.open('', true);
   }
 
   map.once('style.load', () => {

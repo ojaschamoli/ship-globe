@@ -9,8 +9,8 @@ export interface ShipNow {
   /** Where the bow points, in degrees from north. Null when nobody knows. */
   course: number | null;
   speedKn: number;
-  /** Recorded and unsaved are about the past: where it was, or that nobody saved it. */
-  sure: 'gps' | 'typed' | 'estimated' | 'last-known' | 'recorded' | 'unsaved';
+  /** Lying: where its owner left it. Recorded and unsaved are about the past: where it was, or that nobody saved it. */
+  sure: 'gps' | 'typed' | 'lying' | 'estimated' | 'last-known' | 'recorded' | 'unsaved';
   /** Time of the position that this is based on. */
   since: number;
   /** The ship may be this far off, in sea miles. */
@@ -20,7 +20,15 @@ export interface ShipNow {
 }
 
 /** Somebody or something saw the ship there. Anything else is a guess, and the map has to show it as one. */
-export const isKnown = ({ sure }: Pick<ShipNow, 'sure'>): boolean => sure === 'gps' || sure === 'typed' || sure === 'recorded';
+export const isKnown = ({ sure }: Pick<ShipNow, 'sure'>): boolean => sure === 'gps' || sure === 'typed' || sure === 'lying' || sure === 'recorded';
+
+/** The owner is somewhere else, so the ship waits where they left it. */
+const waits = ({ mode, me }: Status): boolean => mode === 'ashore' || me !== null;
+
+/** The last position of the ship, and how it moves on from there. */
+export function lastFix(status: Status): Fix | null {
+  return status.ship && waits(status) ? { ...status.ship, speedKn: 0, course: null } : status.ship;
+}
 
 /** A position read from a display on the ship. */
 export interface TypedPlace {
@@ -47,23 +55,21 @@ const go = (ship: Fix, miles: number): { lon: number; lat: number } => (ship.cou
  * @param at the moment shown on the map
  * @param room the most sea miles it can go before it meets land
  */
-export function shipAt({ ship, heading }: Status, now: number, at: number, room = Infinity): ShipNow | null {
+export function shipAt(status: Status, now: number, at: number, room = Infinity): ShipNow | null {
+  const ship = lastFix(status);
   if (!ship) return null;
   const speedKn = ship.speedKn ?? 0;
   const hours = Math.max(0, at - ship.time) / HOUR;
   const miles = Math.min(room, Math.min(hours, LONGEST) * speedKn);
   const { lon, lat } = go(ship, miles);
+  const place = { lon, lat, course: ship.course ?? status.heading, speedKn, since: ship.time, miles };
+  if (waits(status)) return { ...place, sure: 'lying', radiusNm: ship.accuracy / METRES };
   const fresh = now - ship.time < FRESH && at - now < FRESH;
   return {
-    lon,
-    lat,
-    course: ship.course ?? heading,
-    speedKn,
+    ...place,
     sure: fresh ? ship.source : hours > LONGEST ? 'last-known' : 'estimated',
-    since: ship.time,
     // Once the estimate has stopped, the ship itself may well have sailed on.
     radiusNm: ship.accuracy / METRES + hours * (0.5 + 0.12 * speedKn) + Math.max(0, hours - LONGEST) * speedKn,
-    miles,
   };
 }
 

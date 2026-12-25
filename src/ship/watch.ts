@@ -1,8 +1,8 @@
 import type { PositionSource, Status } from '../native/position';
-import { seaAhead, shipAt, wayAhead, type ShipNow } from './estimate';
+import { lastFix, seaAhead, shipAt, wayAhead, type ShipNow } from './estimate';
 import { TrackLine, type Piece, type Point } from './track';
 
-const NOTHING: Status = { mode: 'aboard', ship: null, me: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } };
+const NOTHING: Status = { mode: 'aboard', since: 0, ship: null, me: null, open: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } };
 /** The line behind the ship goes back this far. */
 const SHOWN = 30 * 24 * 3_600_000;
 
@@ -71,7 +71,7 @@ export class ShipWatch {
   }
 
   private measure(): void {
-    const { ship } = this.status;
+    const ship = lastFix(this.status);
     const newest = this.points.at(-1);
     this.last = new TrackLine(ship && newest && newest.time < ship.time ? [newest, ship] : [], true);
     this.room = ship && this.isSea ? seaAhead(ship, this.isSea) : Infinity;

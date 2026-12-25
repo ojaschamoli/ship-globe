@@ -7,9 +7,27 @@ const HOUR = 60 * MINUTE;
 const NOON = Date.parse('2026-12-24T12:00:00Z');
 
 const fix = (more: Partial<Fix> = {}): Fix => ({ time: NOON, lat: 0, lon: 0, accuracy: 10, speedKn: 12, course: 90, source: 'gps', ...more });
-const status = (ship: Fix | null, heading: number | null = null): Status => ({ mode: 'aboard', ship, me: null, heading, saved: null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 14, used: 9, firstFixMs: null } });
+const status = (ship: Fix | null, heading: number | null = null): Status => ({ mode: 'aboard', since: 0, ship, me: null, open: null, heading, saved: null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 14, used: 9, firstFixMs: null } });
 /** The ship as shown at a moment, some time after its last position. */
 const after = (ms: number, more: Partial<Fix> = {}, heading: number | null = null): ShipNow => shipAt(status(fix(more), heading), NOON + ms, NOON + ms)!;
+
+describe('the ship while its owner is away', () => {
+  /** The owner left thirty hours ago, from a ship that still moved a little. */
+  const waiting = (change: Partial<Status>): ShipNow => shipAt({ ...status(fix({ speedKn: 3, course: 90 }), 75), ...change }, NOON + 30 * HOUR, NOON + 30 * HOUR)!;
+
+  test('lies where they left it, and nothing about it grows doubtful', () => {
+    expect(waiting({ mode: 'ashore' })).toEqual({ lon: 0, lat: 0, speedKn: 0, course: 75, sure: 'lying', since: NOON, radiusNm: 10 / 1852, miles: 0 });
+  });
+
+  test('does so too while they are only a walk away', () => {
+    expect(waiting({ me: fix({ lat: 0.005 }) })).toMatchObject({ lon: 0, speedKn: 0, sure: 'lying' });
+  });
+
+  test('is drawn as a ship, not as a guess', () => {
+    expect(isKnown(waiting({ mode: 'ashore' }))).toBe(true);
+    expect(isKnown(waiting({}))).toBe(false);
+  });
+});
 
 describe('where the ship is now', () => {
   test('is unknown before the first position', () => {

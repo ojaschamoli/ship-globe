@@ -16,12 +16,19 @@ export interface Fix {
   source: 'gps' | 'typed';
 }
 
+/** Where the owner is. Left means that they no longer work on this ship. */
+export type Mode = 'aboard' | 'ashore' | 'left';
+
 export interface Status {
-  mode: 'aboard' | 'ashore' | 'left';
+  mode: Mode;
+  /** The mode began then. */
+  since: number;
   /** The last position of the ship. */
   ship: Fix | null;
   /** The owner's own position, when they are not on board. */
   me: Fix | null;
+  /** What the device has decided by itself, or cannot decide. The owner can still answer it or take it back. */
+  open: 'wentAshore' | 'sailed' | 'notSure' | 'stillAway' | null;
   /** Where the bow pointed when the ship last moved. */
   heading: number | null;
   /** The time of the newest position in the track. */
@@ -46,6 +53,12 @@ export interface PositionSource {
   /** Does what is missing for GPS to work: asks for permission, or opens the right settings of the device. */
   allow(): Promise<void>;
   type(fix: Fix): Promise<void>;
+  /** The owner says where they are. */
+  choose(mode: Mode): Promise<void>;
+  /** The device has told that the ship has sailed, but only its owner has gone. */
+  notSailed(): Promise<void>;
+  /** The owner has read what the device has decided, and it is right. */
+  dismiss(): Promise<void>;
   /** Turns the recorder on or off. The first time, Android asks for what it needs. */
   record(on: boolean): Promise<void>;
   /** The ship's saved positions from a time on, oldest first. */
@@ -57,6 +70,9 @@ interface PositionPlugin {
   status(): Promise<Status>;
   allow(): Promise<void>;
   type(fix: Fix): Promise<void>;
+  choose(options: { mode: Mode }): Promise<void>;
+  notSailed(): Promise<void>;
+  dismiss(): Promise<void>;
   record(options: { on: boolean }): Promise<void>;
   /** Every row is time, latitude, longitude, speed and course. */
   track(options: { since: number }): Promise<{ rows: [number, number, number, number | null, number | null][] }>;
@@ -74,6 +90,9 @@ export function openPosition(): PositionSource {
     },
     allow: () => plugin.allow(),
     type: (fix) => plugin.type(fix),
+    choose: (mode) => plugin.choose({ mode }),
+    notSailed: () => plugin.notSailed(),
+    dismiss: () => plugin.dismiss(),
     record: (on) => plugin.record({ on }),
     track: async (since) => (await plugin.track({ since })).rows.map(([time, lat, lon, speedKn, course]) => ({ time, lat, lon, speedKn, course })),
     cabin: () => plugin.cabin(),

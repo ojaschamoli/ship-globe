@@ -1,4 +1,5 @@
 import { Marker, type Map as GlobeMap } from 'maplibre-gl';
+import type { Fix } from '../native/position';
 import { isKnown, type ShipNow } from '../ship/estimate';
 
 /** A tanker seen from above, bow up. Our own drawing. */
@@ -76,6 +77,37 @@ export class ShipMarker {
     at.classList.toggle('no-course', course === null);
     at.classList.toggle('named', weather < 0.5);
     at.style.pointerEvents = at.style.opacity === '0' ? 'none' : '';
+  }
+}
+
+/** Closer to the ship than this on the screen, the owner's dot would only look like a part of it. */
+const APART = 12;
+
+/** The owner, while they are not where the ship is. */
+export class OwnerMarker {
+  private readonly marker: Marker;
+  private shown = false;
+
+  constructor(private readonly map: GlobeMap) {
+    const element = document.createElement('div');
+    element.className = 'me';
+    element.innerHTML = '<i class="me-dot"></i><span>You</span>';
+    this.marker = new Marker({ element, opacityWhenCovered: '0' }).setLngLat([0, 0]);
+  }
+
+  /** @param fresh GPS has seen them there a moment ago */
+  update(me: Fix | null, fresh: boolean, ship: ShipNow | null): void {
+    const { map, marker } = this;
+    const here = me && map.project([me.lon, me.lat]);
+    const beside = here && ship && here.dist(map.project([ship.lon, ship.lat])) < APART;
+    if (!me || beside) {
+      if (this.shown) marker.remove();
+      this.shown = false;
+      return;
+    }
+    marker.setLngLat([me.lon, me.lat]).getElement().classList.toggle('unsure', !fresh);
+    if (!this.shown) marker.addTo(map);
+    this.shown = true;
   }
 }
 

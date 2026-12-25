@@ -22,6 +22,14 @@ const ON = `
 <button class="wide limits" data-do="unrestrict" hidden>Let it always run</button>
 <button class="wide quiet" data-do="stop">Stop recording</button>`;
 
+const PAUSED = `
+<h2>Recording is paused</h2>
+<p>You're ashore, and the recorder only saves the way of your ship. It goes on when you're back on board.</p>
+<p class="cabin"></p>
+<p class="warn limits" hidden>Android may stop it to save the battery.</p>
+<button class="wide limits" data-do="unrestrict" hidden>Let it always run</button>
+<button class="wide quiet" data-do="stop">Stop recording</button>`;
+
 /** Turns the recorder on and off, and says how often GPS worked. */
 export class RecorderSheet {
   private readonly sheet: HTMLElement;
@@ -43,8 +51,8 @@ export class RecorderSheet {
   }
 
   async open(): Promise<void> {
-    const { recording } = this.watch.status;
-    this.sheet.innerHTML = recording ? ON : OFF;
+    const { recording, mode } = this.watch.status;
+    this.sheet.innerHTML = !recording ? OFF : mode === 'ashore' ? PAUSED : ON;
     if (recording) {
       const [{ tries, found, longestGapMin }, { unrestricted }] = await Promise.all([this.position.cabin(), this.device.facts()]);
       if (tries) this.sheet.querySelector('.cabin')!.textContent = `In the last 7 days GPS worked in ${found} of ${tries} tries. The longest time without it was ${duration(longestGapMin * 60_000)}.`;

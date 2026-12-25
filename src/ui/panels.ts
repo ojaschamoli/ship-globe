@@ -1,4 +1,5 @@
 import './ui.css';
+import type { Mode } from '../native/position';
 import type { ShipNow } from '../ship/estimate';
 import { formatPosition } from '../ship/voyage';
 import type { Conditions } from '../weather/conditions';
@@ -6,7 +7,7 @@ import { LAYERS, placeOn, rampColors, type ColorLayerId } from '../weather/layer
 import { ICONS } from './icons';
 import { ON_CARD, readings, WHEN_OPEN } from './readings';
 import { Sheets } from './sheets';
-import type { Offer, ShipText } from './ship-text';
+import { OFFERS, type ShipText } from './ship-text';
 import type { Line } from './status';
 import { dayTicks, formatMoment, timeToX, xToTime, type Range } from './timeline';
 
@@ -26,6 +27,17 @@ export interface Actions {
   allow(): void;
   /** Opens the sheet for typing the position. */
   type(): void;
+  /** The owner says where they are. */
+  aboard(): void;
+  ashore(): void;
+  /** They have gone on another boat, and the ship has not sailed. */
+  notSailed(): void;
+  /** They have read what the app has decided. */
+  dismiss(): void;
+  /** They no longer work on this ship. */
+  left(): void;
+  /** Opens the sheet for the name of the next one. */
+  join(): void;
   /** Opens the sheet with the ship's name. */
   rename(): void;
   /** Opens the sheet that turns the recorder on and off. */
@@ -62,7 +74,7 @@ const LAYOUT = `
   <section class="card" aria-label="Ship" data-do="card">
     <header><h1></h1><p class="motion"></p><button class="close" data-do="closePlace" aria-label="Close this place">${ICONS.close}</button></header>
     <div class="where"><p class="position"></p><p class="state" role="status"></p></div>
-    <div class="offers"><button data-do="allow"></button><button data-do="type">Type position</button></div>
+    <div class="offers"></div>
     <dl class="cells">${cell.repeat(CELLS.length)}</dl>
     <button class="fold" data-do="card" aria-expanded="false" aria-label="More weather values">${ICONS.fold}</button>
   </section>
@@ -98,6 +110,26 @@ ${button('tab', ICONS.ship, 'Ship', 'data-tab="ship" aria-current="page"')}
 ${button('tab', ICONS.satellite, 'Starlink', 'data-tab="starlink"')}
 ${button('tab', ICONS.stars, 'Sky', 'data-tab="sky"')}`;
 
+/** Every entry says for whom it is: on board, ashore, without a ship, or in a browser with the sample ship. */
+const MENU = `
+<div class="list">
+  <button data-do="recorder" data-for="aboard ashore sample">Record voyage<span class="recording"></span></button>
+  <button data-do="saved">Saved forecast<span class="reach"></span></button>
+  <button data-do="type" data-for="aboard ashore sample">Type position</button>
+  <button data-do="ashore" data-for="aboard">I'm ashore</button>
+  <button data-do="aboard" data-for="ashore">I'm on board</button>
+  <button data-do="leave" data-for="aboard ashore">I've left this ship</button>
+  <button data-do="join" data-for="left">I've joined a ship</button>
+  <button data-do="rename" data-for="aboard ashore sample">Name of the ship</button>
+  <button data-do="check">Device check</button>
+</div>`;
+
+const LEAVE = `
+<h2>Have you left this ship?</h2>
+<p>The map then shows no ship, and nothing is recorded, until you join the next one. The track of this ship stays on this device.</p>
+<button class="wide" data-do="left">I've left this ship</button>
+<button class="wide quiet" data-do="closeSheets">Cancel</button>`;
+
 const COMING: Record<string, [string, string]> = {
   starlink: ['Starlink comes in step 4', 'You will see every Starlink satellite moving around the planet, and the next times you can spot one from the deck.'],
   sky: ['Sky comes in step 5', 'You will point your phone or tablet at the sky and see the names and shapes of the constellations.'],
@@ -120,10 +152,8 @@ export class Ui {
     host.insertAdjacentHTML('beforeend', `<div id="ui">${LAYOUT}</div><nav class="tabs" aria-label="Pages">${TABS}</nav>`);
     this.root = host.querySelector<HTMLElement>('#ui')!;
     this.sheets = new Sheets(host, (open) => this.sheetChanged(open));
-    this.menu = this.sheets.add('menu', 'Menu', `<div class="list">
-      <button data-do="recorder">Record voyage<span class="recording"></span></button><button data-do="saved">Saved forecast<span class="reach"></span></button><button data-do="type">Type position</button>
-      <button data-do="rename">Name of the ship</button><button data-do="check">Device check</button></div>
-      ${about}<button class="wide" data-do="closeSheets">Close</button>`);
+    this.menu = this.sheets.add('menu', 'Menu', `${MENU}${about}<button class="wide" data-do="closeSheets">Close</button>`);
+    this.sheets.add('leave', 'Leave this ship', LEAVE);
     for (const [name, [title, text]] of Object.entries(COMING)) this.sheets.add(name, title, `<h2>${title}</h2><p>${text}</p><button class="wide" data-do="closeSheets">Back to the ship</button>`);
     this.scale = this.find('.scale');
     this.thumb = this.find('.thumb');
@@ -204,18 +234,22 @@ export class Ui {
     for (const e of [button, status]) e.classList.toggle('warn', warn);
   }
 
-  /** @param ship null while nobody knows where it is */
-  setShip(name: string, ship: ShipNow | null, { text, warn, offer = [] }: ShipText, gpsOff: boolean, weather: Conditions | null): void {
+  /**
+   * @param ship null while nobody knows where it is
+   * @param asks the owner should read or answer something, so the card shows on the planet as well
+   */
+  setShip(name: string, ship: ShipNow | null, { text, warn, offer = [] }: ShipText, asks: boolean, weather: Conditions | null): void {
     const course = ship?.course === null || !ship ? '' : `  ${String(Math.round(ship.course) % 360).padStart(3, '0')}°`;
     this.card('ship', name, ship ? `${ship.speedKn.toFixed(1)} kn${ship.speedKn ? course : ''}` : '', ship ? formatPosition(ship.lat, ship.lon).join('  ') : '', weather);
     this.root.classList.toggle('lost', !ship);
+    this.root.classList.toggle('asks', asks);
     const state = this.find('.state');
     put(state, text);
     state.classList.toggle('warn', warn);
     const offers = this.find('.offers');
-    offers.hidden = !offer.length;
-    for (const b of offers.querySelectorAll<HTMLElement>('button')) b.hidden = !offer.includes(b.dataset.do as Offer);
-    put(offers.querySelector('[data-do=allow]')!, gpsOff ? 'Switch it on' : 'Allow GPS');
+    if (offers.dataset.offer === offer.join(' ')) return;
+    offers.dataset.offer = offer.join(' ');
+    offers.innerHTML = offer.map((what) => `<button data-do="${what}">${OFFERS[what]}</button>`).join('');
   }
 
   setPlace({ lon, lat }: Place, weather: Conditions): void {
@@ -223,7 +257,14 @@ export class Ui {
   }
 
   setRecording(on: boolean): void {
-    put(this.menu.querySelector('.recording')!, on ? 'On' : 'Off');
+    put(this.menu.querySelector('.recording')!, !on ? 'Off' : this.menu.dataset.mode === 'ashore' ? 'Paused' : 'On');
+  }
+
+  /** The menu has other entries on board than ashore or without a ship. */
+  setMode(mode: Mode | 'sample'): void {
+    if (this.menu.dataset.mode === mode) return;
+    this.menu.dataset.mode = mode;
+    for (const b of this.menu.querySelectorAll<HTMLElement>('[data-for]')) b.hidden = !b.dataset.for!.split(' ').includes(mode);
   }
 
   /** @param text what the menu says about the saved forecast */
@@ -314,6 +355,18 @@ export class Ui {
         return b.dataset.tab! in COMING ? this.sheets.show(b.dataset.tab!) : undefined;
       case 'card':
         return this.openCard(!this.opened);
+      case 'leave':
+        return this.sheets.show('leave');
+      case 'aboard':
+      case 'ashore':
+      case 'left':
+        this.sheets.close();
+        return actions[b.dataset.do]();
+      case 'switchOn':
+        return actions.allow();
+      case 'fine':
+      case 'notYet':
+        return actions.dismiss();
       case 'opinion':
       case 'play':
       case 'now':
@@ -322,6 +375,8 @@ export class Ui {
       case 'closePlace':
       case 'allow':
       case 'type':
+      case 'notSailed':
+      case 'join':
       case 'rename':
       case 'recorder':
       case 'saved':

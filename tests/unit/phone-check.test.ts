@@ -5,7 +5,7 @@ import { checkDevice, report, type Findings } from '../../src/ui/phone-check';
 
 const facts: Facts = { model: 'samsung SM-X510', android: '16', memoryGb: 5.8, webView: '143.0.7499.34', gps: true, gyroscope: true, rotation: true, camera: true, unrestricted: true };
 const status: Status = {
-  mode: 'aboard', me: null, heading: 284, saved: null, recording: true, clockOffset: 0, gps: 'ok', satellites: { seen: 24, used: 15, firstFixMs: 34_200 },
+  mode: 'aboard', since: 0, me: null, open: null, heading: 284, saved: null, recording: true, clockOffset: 0, gps: 'ok', satellites: { seen: 24, used: 15, firstFixMs: 34_200 },
   ship: { time: Date.now(), lat: 18.7017, lon: 65.1733, accuracy: 5, speedKn: 12.6, course: 284, source: 'gps' },
 };
 const NOW = Date.parse('2026-12-24T19:06:00Z');

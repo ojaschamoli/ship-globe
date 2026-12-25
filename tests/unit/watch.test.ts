@@ -19,6 +19,9 @@ function device(track: Point[] = []) {
     watch: (tell) => void (say = tell),
     allow: async () => {},
     type: async () => {},
+    choose: async () => {},
+    notSailed: async () => {},
+    dismiss: async () => {},
     record: async () => {},
     cabin: async () => ({ tries: 0, found: 0, longestGapMin: 0 }),
     async track(since) {
@@ -27,7 +30,7 @@ function device(track: Point[] = []) {
     },
   };
   const tell = async (change: Partial<Status>): Promise<void> => {
-    say({ mode: 'aboard', ship: null, me: null, heading: null, saved: track.at(-1)?.time ?? null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 20, used: 12, firstFixMs: null }, ...change });
+    say({ mode: 'aboard', since: 0, ship: null, me: null, open: null, heading: null, saved: track.at(-1)?.time ?? null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 20, used: 12, firstFixMs: null }, ...change });
     await vi.advanceTimersByTimeAsync(0);
   };
   return { source, tell, track, asked };
@@ -66,6 +69,16 @@ describe('following the ship', () => {
     expect(watch.line.at(-1)!.points.at(-1)![2]).toBeLessThanOrEqual(60);
     tell({ ship: fix({ course: 270 }) });
     expect(watch.at(NOW + 10 * HOUR)!.lon, 'measured again for every new position').toBeCloseTo(-2);
+  });
+
+  test('a ship that waits for its owner has no line ahead', () => {
+    const { source, tell } = device();
+    const watch = new ShipWatch(source);
+    tell({ ship: fix() });
+    expect(watch.line.at(-1)!.points.length).toBeGreaterThan(1);
+    tell({ ship: fix(), mode: 'ashore', me: fix({ lat: 0.05 }) });
+    expect(watch.line.at(-1)!.points).toEqual([]);
+    expect(watch.at(NOW + 10 * HOUR)).toMatchObject({ lon: 0, sure: 'lying' });
   });
 
   test('tells once it has heard from the device', async () => {
@@ -114,6 +127,18 @@ describe('the way the ship has come', () => {
     expect(asked).toEqual([expect.any(Number), NOW]);
     expect(watch.at(NOW - 5 * HOUR)!.sure).toBe('recorded');
     expect(watch.at(NOW + HOUR / 24)!.lon).toBeCloseTo(0.00833);
+  });
+
+  test('is gone once the owner has left the ship', async () => {
+    const { source, tell, track } = device(sailed(2));
+    const watch = new ShipWatch(source);
+    await tell({ ship: fix() });
+    expect(watch.line[0].points.length).toBeGreaterThan(1);
+    // The device keeps the track, but gives only that of the ship the owner is on.
+    track.length = 0;
+    await tell({ mode: 'left', ship: null, saved: null, me: fix() });
+    expect(watch.at(NOW)).toBeNull();
+    expect(watch.line.flatMap((piece) => piece.points)).toEqual([]);
   });
 
   test('starts again when a position was taken back', async () => {

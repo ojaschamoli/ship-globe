@@ -794,6 +794,159 @@ const APP = {
     problems.push(...(await checkLayout(page)));
     await shot('check');
   },
+  /** A taxi, a launch and a doubt: the card says what the app has decided, and one tap corrects it. At last the owner leaves the ship. */
+  async ashore(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = (selector) => page.textContent(selector);
+    const says = async (words) => {
+      await page.waitForFunction((words) => document.querySelector('.state').textContent.startsWith(words), words, { timeout: 5000 }).catch(async () => problems.push(`the card says "${await text('.state')}" instead of "${words}"`));
+      // The card slides in.
+      await page.waitForTimeout(400);
+    };
+    const buttons = async (...labels) => expect((await page.locator('.offers button:visible').allTextContents()).join() === labels.join(), `the card offers ${(await page.locator('.offers button:visible').allTextContents()).join()} instead of ${labels.join()}`);
+    const called = async (name, options) => expect(await page.evaluate(([name, options]) => device.calls.some(([n, o]) => n === name && JSON.stringify(o) === JSON.stringify(options)), [name, options]), `the device does not hear ${name} ${JSON.stringify(options) ?? ''}`);
+    const entries = async () => (await page.locator('#menu .list button:visible').evaluateAll((all) => all.map((b) => b.firstChild.textContent))).join();
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+
+    await page.fill('[name=ship]', 'Example Star');
+    await page.tap('#welcome .wide');
+    await page.evaluate(() => {
+      device.berth = device.fix({ lat: 25.17, lon: 56.37, speedKn: 0, course: null }, 20);
+      device.tell({ gps: 'ok', heading: 200, recording: true, ship: { ...device.berth, time: Date.now() } });
+    });
+    await page.waitForTimeout(2200);
+    await opened(page);
+    expect((await page.locator('.me').count()) === 0, 'the owner has a dot of their own on board');
+
+    // The app has noticed the taxi.
+    await page.evaluate(() => device.tell({ mode: 'ashore', since: device.berth.time, open: 'wentAshore', ship: device.berth, me: device.fix({ lat: 25.1, lon: 56.24, speedKn: 0, course: null }) }));
+    await says("You've gone ashore");
+    await buttons('OK', "I'm on board");
+    await layout('gone ashore, on the planet');
+    await shot('gone-planet');
+    await page.evaluate(() => window.shipGlobe.globe.toPlace(56.37, 25.17));
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await settled(page);
+    await page.evaluate(() => window.shipGlobe.map.jumpTo({ center: [56.31, 25.14], zoom: window.shipGlobe.map.getMaxZoom() }));
+    await settled(page);
+    const { ship, me, name } = await page.evaluate(() => {
+      const middle = (e) => ((b) => [b.left + b.width / 2, b.top + b.height / 2])(e.getBoundingClientRect());
+      return { ship: middle(document.querySelector('.ship')), me: middle(document.querySelector('.me-dot')), name: document.querySelector('.me').textContent };
+    });
+    expect(me[0] < ship[0] - 15 && me[1] > ship[1] + 5 && name === 'You', `the owner's dot "${name}" is at ${me.map(Math.round)} and the ship at ${ship.map(Math.round)}`);
+    expect(!/unsure|doubt/.test(await page.getAttribute('.ship', 'class')), 'the ship at its berth looks like a guess');
+    for (const [width, height] of [[360, 640], [800, 360], [800, 300], [1280, 800], [360, 800]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(300);
+      await layout(`gone ashore at ${width} by ${height}`);
+      const over = await page.evaluate(() => ((b) => document.elementsFromPoint(b.left + b.width / 2, b.top + b.height / 2).map((e) => e.closest('#map, #ui, .tabs')?.id))(document.querySelector('.me').getBoundingClientRect()));
+      expect(!over.includes('ui') || over.indexOf('ui') < over.indexOf('map'), `at ${width} by ${height} the owner's dot covers a panel`);
+      if (height !== 640) await shot(`gone-${width}x${height}`);
+    }
+    await page.tap('.offers [data-do=fine]');
+    await called('Position.dismiss');
+    await says("You've been ashore since ");
+    await buttons("I'm on board");
+
+    // Ahead of now nobody has to answer anything.
+    await page.evaluate(() => window.shipGlobe.clock.seek(Date.now() + 5 * 3_600_000));
+    await says('If it stays here');
+    expect((await page.locator('.offers button:visible').count()) === 0 && (await page.locator('.me').count()) === 0, 'ahead of now the card still asks, or the owner is on the map');
+    await page.evaluate(() => window.shipGlobe.clock.goLive());
+
+    await page.tap('.menu-button');
+    expect((await text('.recording')) === 'Paused', `the menu says that the recorder is "${await text('.recording')}"`);
+    expect((await entries()) === "Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name of the ship,Device check", `ashore the menu has ${await entries()}`);
+    await layout('the menu ashore');
+    await shot('menu-ashore');
+    await page.tap('[data-do=recorder]');
+    await page.waitForFunction(() => /Recording is paused/.test(document.querySelector('#recorder').textContent) && document.querySelector('#recorder').checkVisibility(), null, { timeout: 3000 });
+    await layout('the paused recorder');
+    await shot('paused');
+    await page.keyboard.press('Escape');
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=aboard]');
+    await called('Position.choose', { mode: 'aboard' });
+    expect(!(await page.isVisible('#menu')), 'the menu stays open after the choice');
+
+    // A launch: the app takes it for the ship, and the owner knows better.
+    await page.evaluate(() => device.tell({ open: 'sailed', ship: device.fix({ lat: 25.2, lon: 56.45 }) }));
+    await says('The ship has sailed with you');
+    await buttons('OK', "I'm ashore");
+    await layout('sailed');
+    await shot('sailed');
+    await page.tap('.offers [data-do=notSailed]');
+    await called('Position.notSailed');
+    await says("You've been ashore since ");
+
+    // Nobody can tell on a jetty.
+    await page.evaluate(() => device.tell({ mode: 'aboard', open: 'notSure' }));
+    await says('Are you still on board?');
+    await buttons("I'm on board", "I'm ashore");
+    await layout('not sure');
+    await shot('not-sure');
+    await page.tap('.offers [data-do=ashore]');
+    await called('Position.choose', { mode: 'ashore' });
+
+    await page.evaluate(() => device.tell({ mode: 'ashore', open: 'stillAway' }));
+    await says('Have you left this ship?');
+    await buttons("I've left it", 'Not yet');
+    await page.tap('.offers [data-do=leave]');
+    await page.waitForSelector('#leave:visible');
+    await layout('leaving');
+    await shot('leaving');
+    await page.tap('#leave .quiet');
+    expect(!(await page.isVisible('#leave')) && (await page.evaluate(() => !device.calls.some(([name, o]) => name === 'Position.choose' && o.mode === 'left'))), 'Cancel leaves the ship');
+    await page.tap('.offers [data-do=leave]');
+    await page.tap('#leave [data-do=left]');
+    await called('Position.choose', { mode: 'left' });
+    await says("You're not on a ship now");
+    await buttons("I've joined a ship");
+    expect((await text('.card h1')) === 'No ship' && (await page.locator('.ship').count()) === 0, 'the ship is still there after its owner has left it');
+    expect((await page.locator('.me').count()) === 1, 'the owner is not on the map without a ship');
+    await layout('without a ship');
+    await shot('left');
+    await page.tap('.menu-button');
+    expect((await entries()) === "Saved forecast,I've joined a ship,Device check", `without a ship the menu has ${await entries()}`);
+    await layout('the menu without a ship');
+    await page.keyboard.press('Escape');
+    // The device remembers it.
+    await page.addInitScript(() => Object.assign(window.device.status, { gps: 'ok', mode: 'left', me: window.device.fix({ lat: 25.1, lon: 56.24 }) }));
+    await page.reload();
+    await opened(page);
+    await says("You're not on a ship now");
+
+    await page.tap('.offers [data-do=join]');
+    await page.waitForSelector('#welcome:visible');
+    expect((await page.inputValue('[name=ship]')) === '' && !(await page.isVisible('#welcome [data-do=none]')), 'the form for the next ship still has the old one, or offers to have none');
+    await page.fill('[name=ship]', 'Example Moon');
+    await page.keyboard.press('Enter');
+    await called('Position.choose', { mode: 'aboard' });
+    await called('Position.record', { on: true });
+    await page.evaluate(() => device.tell({ ship: device.fix({ lat: 25.2, lon: 56.45 }) }));
+    await says('GPS ok');
+    expect((await text('.ship-name')) === 'Example Moon', 'the next ship has no name');
+    const former = await page.evaluate(() => JSON.parse(localStorage.getItem('ship-globe')).former);
+    expect(former.length === 1 && former[0].ship === 'Example Star' && former[0].until > former[0].from, `the ships before are ${JSON.stringify(former)}`);
+  },
+  /** Somebody at home starts the app for the first time. */
+  async 'at-home'(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    await page.waitForSelector('#welcome:visible', { timeout: 5000 });
+    await page.tap('#welcome [data-do=none]');
+    await page.waitForFunction(() => document.querySelector('.state').textContent === "You're not on a ship now", null, { timeout: 3000 });
+    expect(await page.evaluate(() => device.calls.some(([name, o]) => name === 'Position.choose' && o.mode === 'left')), 'the device does not hear that there is no ship');
+    problems.push(...(await checkLayout(page)));
+    await shot('at-home');
+    // The device remembers it.
+    await page.addInitScript(() => (window.device.status.mode = 'left'));
+    await page.reload();
+    await opened(page);
+    await page.waitForTimeout(300);
+    expect(!(await page.isVisible('#welcome')), 'asks for the ship again although there is none');
+    await page.tap('.ship-button');
+    expect(await page.isVisible('#welcome'), 'the ship button does nothing without a ship');
+  },
   /** The owner reads the position from a display on the ship and types it. */
   async typed(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
@@ -886,7 +1039,7 @@ async function run(only) {
         }
         problems.push(...page.link.wrong.map((w) => `weather: ${w}`));
       } catch (error) {
-        problems.push(`stopped: ${error.message.split('\n')[0]}`);
+        problems.push(`stopped: ${error.message.split('\n')[0]} (line ${error.stack.match(/Object\.\S+ \(.*shots\.mjs:(\d+)/)?.[1] ?? '?'})`);
       }
       await browser.close();
       console.log(`${name in SCREENS ? name : `${name}:${steps[0]}`}: ${problems.length ? problems.join('\n  ') : 'fine'}   (${times.join(', ')})`);

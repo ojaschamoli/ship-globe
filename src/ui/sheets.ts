@@ -44,7 +44,7 @@ export class Sheets {
     if (sheet.classList.contains('typing')) this.keep(this.host.clientHeight);
     sheet.hidden = this.veil.hidden = false;
     sheet.scrollTop = 0;
-    sheet.querySelector<HTMLElement>('input:not([type=radio]), button')?.focus({ preventScroll: true });
+    sheet.querySelector<HTMLElement>('input:not([type=radio]), button:not([hidden])')?.focus({ preventScroll: true });
     this.changed(id);
   }
 
