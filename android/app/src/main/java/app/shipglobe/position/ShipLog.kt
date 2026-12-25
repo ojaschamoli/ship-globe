@@ -258,7 +258,7 @@ class ShipLog(private val water: Water, saved: JSONObject? = null, ship: Fix? = 
             }
             if (atSea || (signs >= 3 && far > FAR)) {
                 val told = stay.sure && !atSea
-                val there = stay.ship()
+                val there = atBerth()
                 follow(fix)
                 parted = there
                 decidedAt = fix.time
@@ -357,12 +357,15 @@ class ShipLog(private val water: Water, saved: JSONObject? = null, ship: Fix? = 
     private fun whereLeft(): Fix {
         val before = parted
         return when {
-            berthed -> stay!!.ship()
+            berthed -> atBerth()
             // A launch took the owner from the anchorage to the shore, slowly enough for a ship.
             before != null && last!!.time - before.time < 120 * MINUTE -> before
             else -> state.ship!!
         }
     }
+
+    /** The ship at its berth, when its owner was last beside it. */
+    private fun atBerth(): Fix = stay!!.ship().let { it.copy(time = min(it.time, (awaySince ?: Long.MAX_VALUE) - 1)) }
 
     private fun tell(news: News): News {
         state = state.copy(open = news)

@@ -457,6 +457,19 @@ class ShipLogTest {
     }
 
     @Test
+    fun `when it has not sailed, the first minutes were its owner's as well`() {
+        val trip = Trip()
+        trip.stay(180)
+        trip.go(BERTH_LAT, BERTH_LON + 0.0036, 2.0)
+        val away = trip.time
+        trip.sail(BERTH_LAT, 10.15)
+        assertEquals(listOf(Sailed), trip.news)
+        trip.ship.notSailed()
+        trip.shipIsAt(BERTH_LAT, BERTH_LON, 40)
+        assertEquals(emptyList<Long>(), trip.rows.tailMap(away).filterValues { it == SHIP }.keys.map { (it - away) / 1000 })
+    }
+
+    @Test
     fun `without GPS on the way the ship is where GPS comes back`() {
         val trip = Trip()
         trip.stay(180)
