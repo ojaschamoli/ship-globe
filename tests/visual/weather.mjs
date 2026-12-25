@@ -50,8 +50,13 @@ export async function playWeather(page) {
     const key = `${url} ${range}`;
     link.asked++;
     try {
+      if (!link.online) {
+        await new Promise((go) => setTimeout(go, DELAY));
+        return await route.abort('internetdisconnected');
+      }
       if (!answers.has(key)) answers.set(key, answer(url, range));
       const [{ status, headers, body }] = await Promise.all([answers.get(key), new Promise((go) => setTimeout(go, DELAY))]);
+      // The connection may break while an answer is on its way.
       if (!link.online) return await route.abort('internetdisconnected');
       link.bytes += body.length;
       await route.fulfill({ status, headers, body });
