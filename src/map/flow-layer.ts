@@ -1,6 +1,6 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as GlobeMap } from 'maplibre-gl';
 import { Particles } from '../flow/particles';
-import { VectorField } from '../weather/grid';
+import { VectorField, type Grid } from '../weather/grid';
 import { LAYERS, type ColorLayerId, type Lines } from '../weather/layers';
 import type { Pair } from '../weather/store';
 import { drawOver, MapProgram, setTexture } from './gl';
@@ -93,6 +93,8 @@ export class FlowLayer implements CustomLayerInterface {
 
   private look: ColorLayerId = 'wind';
   private field?: VectorField;
+  private grid?: Grid;
+  private zoom = 0;
   private readonly points = new Particles(MOST);
   private newest = 0;
   private waited = 0;
@@ -114,7 +116,11 @@ export class FlowLayer implements CustomLayerInterface {
       this.field = undefined;
       this.points.restart();
     }
-    if (pair) this.field = new VectorField(pair.a.grid, pair);
+    if (!pair) return;
+    const { grid } = pair.a;
+    if (grid !== this.grid) this.points.wake();
+    this.grid = grid;
+    this.field = new VectorField(grid, pair);
   }
 
   onAdd(_map: unknown, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
@@ -173,6 +179,10 @@ export class FlowLayer implements CustomLayerInterface {
       out[1] = at.lat;
       return true;
     };
+    // A closer or wider view moves the lines apart or together.
+    const zoom = map.getZoom();
+    if (Math.abs(zoom - this.zoom) > 0.001) points.thin(4 ** -Math.abs(zoom - this.zoom));
+    this.zoom = zoom;
     points.step(STEP, (lon, lat, out) => field!.at(lon, lat, out), spawn, degreesPerPixel * pace);
     this.newest = (this.newest + 1) % MOMENTS;
     const rows = Math.ceil(points.count / WIDE);

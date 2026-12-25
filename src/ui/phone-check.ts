@@ -23,6 +23,8 @@ export interface Findings {
   /** Report of the smoothness test, empty before the first. */
   smoothness: string;
   screen: string;
+  /** Milliseconds from the start until the planet was there. */
+  started: number;
   version: string;
 }
 
@@ -47,17 +49,18 @@ function gyroscope(there: boolean, turning: number): Omit<Check, 'label'> {
   return { text: turning < TURNING ? 'Found. Turn the device to test it.' : `Works, turning ${Math.round(turning)}° a second` };
 }
 
-export function checkDevice({ facts, status, cabin, savedUntil, closed, turning, smoothness, screen }: Findings): Check[] {
+export function checkDevice({ facts, status, cabin, savedUntil, closed, turning, smoothness, screen, started }: Findings): Check[] {
   const { firstFixMs } = status.satellites;
   return [
     { label: 'GPS', ...gps(status) },
     { label: 'First position', text: firstFixMs === null ? 'Not yet' : `After ${firstFixMs < 120_000 ? `${Math.round(firstFixMs / 1000)} s` : duration(firstFixMs)}` },
     { label: 'GPS while recording', text: cabin.tries ? `${cabin.found} of ${cabin.tries} tries, longest gap ${duration(cabin.longestGapMin * 60_000)}` : 'Nothing recorded yet' },
     { label: 'Recorder', ...(facts.unrestricted ? { text: 'May always run' } : { text: 'Android may stop it to save the battery', bad: true }) },
-    { label: 'Saved forecast', text: savedUntil ? `Until ${formatMoment(savedUntil)}` : 'None yet' },
+    { label: 'Saved forecast', text: savedUntil ? `Until ${formatMoment(savedUntil)} UTC` : 'None yet' },
     { label: 'Saving while closed', ...closedText(closed) },
     { label: 'Gyroscope', ...gyroscope(facts.gyroscope, turning) },
     { label: 'Camera', ...(facts.camera ? { text: 'Found' } : { text: 'This device has none', bad: true }) },
+    { label: 'Start', text: `The planet was there after ${(started / 1000).toFixed(1)} s` },
     { label: 'Smoothness', text: smoothness || 'Not tested yet' },
     { label: 'Screen', text: screen },
     { label: 'Device', text: `${facts.model}, Android ${facts.android}, ${facts.memoryGb} GB of memory` },
@@ -117,7 +120,8 @@ export class PhoneCheck {
 
   private async findings(): Promise<Findings> {
     const [facts, cabin, closed, version] = await Promise.all([this.device.facts(), this.position.cabin(), this.saver.last(), this.version]);
-    return { facts, cabin, closed, version, savedUntil: this.keeper.saved?.until ?? 0, status: this.watch.status, turning: 0, smoothness: this.all?.smoothness ?? '', screen: `${innerWidth} by ${innerHeight}, ${devicePixelRatio.toFixed(2)} pixels to a point` };
+    const [{ startTime: started }] = performance.getEntriesByName('planet');
+    return { facts, cabin, closed, version, started, savedUntil: this.keeper.saved?.until ?? 0, status: this.watch.status, turning: 0, smoothness: this.all?.smoothness ?? '', screen: `${innerWidth} by ${innerHeight}, ${devicePixelRatio.toFixed(2)} pixels to a point` };
   }
 
   /** The same as a text, without opening the sheet. */

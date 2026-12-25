@@ -47,9 +47,13 @@ async function blank(browser, url, screen, problems, light = 'day') {
   page.on('pageerror', (e) => problems.push(`crash: ${e.message}`));
   page.on('request', (r) => !r.url().startsWith(url) && !isWeather(r.url()) && !/^(blob|data):/.test(r.url()) && problems.push(`asked another site: ${r.url()}`));
   await playWeather(page);
+  await page.addInitScript(() => (window.seen = (selector) => [...document.querySelectorAll(selector)].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((e) => e.textContent).join()));
   await page.addInitScript((light) => localStorage.getItem('ship-globe') ?? localStorage.setItem('ship-globe', JSON.stringify({ light })), light);
   return page;
 }
+
+/** Reads what is on the screen. Hidden words do not count. */
+const reader = (page) => (selector) => page.evaluate((s) => window.seen(s), selector);
 
 const opened = (page) => page.waitForFunction(() => window.shipGlobe?.ready(), null, { timeout: 60_000 });
 
@@ -534,6 +538,38 @@ const STEPS = {
     const again = await page.evaluate(brightness);
     expect(Math.abs(again - day) < day * 0.05 && (await brightest(page)).other > 240, `after the red screen the day looks different (${day.toFixed(1)} before, ${again.toFixed(1)} after)`);
   },
+  /** The lines are spread evenly, also right after zooming out from the ship and when a layer opens for the first time. */
+  async lines(page, shot, problems) {
+    /** How many times more lines there are around the middle of the screen than a fair share. */
+    const crowd = () => page.evaluate(() => {
+      const { map, globe } = window.shipGlobe;
+      const { row, count } = globe.flow.points;
+      const { clientWidth: width, clientHeight: height } = map.getCanvas();
+      const seen = [...Array(count).keys()].filter((i) => row[i * 4 + 2] > 0.3)
+        .map((i) => map.project([row[i * 4] * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * row[i * 4 + 1]))) * 180) / Math.PI]))
+        .filter(({ x, y }) => x > 0 && y > 0 && x < width && y < height);
+      const middle = seen.filter(({ x, y }) => Math.abs(x / width - 0.5) < 1 / 6 && Math.abs(y / height - 0.5) < 1 / 6);
+      return seen.length < 20 ? 0 : (middle.length / seen.length) * 9;
+    });
+    const even = async (what) => {
+      const times = await crowd();
+      if (!(times > 0.4 && times < 2)) problems.push(`${what}: the middle has ${times.toFixed(1)} times its share of the lines`);
+    };
+    const [lon, lat] = [-53.87, 42.03];
+    await look(page, { lon, lat, closer: 5.2 });
+    await even('close to the ship');
+    await page.evaluate(() => window.shipGlobe.map.easeTo({ zoom: window.shipGlobe.map.getZoom() - 2.3, duration: 400 }));
+    await page.waitForTimeout(1400);
+    await shot('lines-zoom');
+    await even('one second after zooming out');
+    for (const layer of ['swell', 'currents']) {
+      await page.evaluate((layer) => window.shipGlobe.setLayer(layer, false), layer);
+      await settled(page);
+      await page.waitForTimeout(500);
+      await shot(`lines-${layer}`);
+      await even(`${layer}, opened for the first time`);
+    }
+  },
   /** Turns the device without loading the page again. */
   async turn(page, shot, problems) {
     const { width, height } = page.viewportSize();
@@ -691,7 +727,7 @@ const APP = {
   /** The app has been closed for a day. Its hidden page saves, and then the app opens without internet. */
   async 'hidden-save'(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
-    const text = (selector) => page.textContent(selector);
+    const text = reader(page);
     const sailing = await page.evaluate(() => ({ ...device.status, gps: 'ok', heading: 284, ship: device.fix() }));
     const hidden = await page.context().newPage();
     hidden.on('pageerror', (e) => problems.push(`crash of the hidden page: ${e.message}`));
@@ -732,6 +768,61 @@ const APP = {
       await page.waitForTimeout(400);
       await shot(`offline-${days}-days`);
     }
+  },
+  /** Save, cut the connection, start again: the planet, the ship, every layer and Find are there and tell their age. */
+  async airplane(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    await page.tap('#welcome .wide');
+    const sailing = await page.evaluate(() => ({ gps: 'ok', heading: 284, ship: device.fix() }));
+    await page.evaluate((sailing) => ((device.wifi = true), device.tell(sailing)), sailing);
+    await page.tap('.menu-button');
+    await page.tap('[data-do=saved]');
+    // A save asks for some thousand small pieces. As slowly as over a ship's link that takes minutes.
+    page.link.delay = 0;
+    const before = page.link.bytes;
+    await page.tap('[data-do=save]');
+    await page.waitForFunction(() => /^Saved .* It lasts until/.test(document.querySelector('#saved .saved').textContent), null, { timeout: 100_000 });
+    const megabytes = (page.link.bytes - before) / 1e6;
+    expect(megabytes > 10 && megabytes <= 25, `one save takes ${megabytes.toFixed(1)} MB`);
+    await shot('saved');
+
+    page.link.online = false;
+    await page.addInitScript((sailing) => {
+      const known = setInterval(() => window.device && (clearInterval(known), window.device.tell(sailing)), 5);
+    }, sailing);
+    await page.reload();
+    await opened(page);
+    expect(await page.evaluate(() => document.querySelector('.ship').checkVisibility() && document.querySelector('.ship').style.opacity !== '0'), 'the ship is not on the planet');
+    await shot('planet');
+    await page.evaluate(() => window.shipGlobe.globe.toPlace(65.2, 18.7));
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await page.tap('.card .fold');
+    const line = () => page.evaluate(() => [...document.querySelectorAll('.key-head .source span, .key-head .status')].filter((e) => e.checkVisibility()).map((e) => e.textContent).join());
+    /** Everything on the screen comes from the device, and says so. @param none values that this place does not have */
+    const complete = async (what, none = []) => {
+      await settled(page).catch(() => problems.push(`${what}: something is still missing`));
+      expect(/^Offline, forecast \d+ h old$/.test(await line()), `${what}: the map says "${await line()}"`);
+      const cells = await page.evaluate(() => [...document.querySelectorAll('.card .cell')].map((e) => `${e.querySelector('dt').textContent} ${e.querySelector('b').textContent}`));
+      expect(cells.length === 9 && cells.every((c) => (none.includes(c.split(' ')[0]) ? /–$/ : /\d$/).test(c)), `${what}: the card says ${cells.join(', ')}`);
+    };
+    for (const layer of ['wind', 'gusts', 'waves', 'swell', 'currents', 'rain', 'clouds', 'air', 'sea']) {
+      await page.evaluate((layer) => window.shipGlobe.setLayer(layer, layer === 'wind'), layer);
+      await complete(layer);
+      await shot(layer);
+    }
+    await page.evaluate((ms) => (window.shipGlobe.setLayer('waves', false), window.shipGlobe.clock.seek(ms)), at + 6 * 86_400_000);
+    await complete('after six days');
+    await shot('later');
+    await page.tap('.now');
+    await page.tap('.find-button');
+    await page.fill('#find input', 'fujairah');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /^Al Fujayrah|^Fujairah/.test(document.querySelector('.card h1').textContent) && window.shipGlobe.ready(), null, { timeout: 10_000 });
+    // The boxes of the wave forecast are 25 km wide, and this one is land.
+    await complete('a port that was looked for', ['Waves', 'Swell']);
+    await shot('found');
+    problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
   },
   /** A dark night at sea: the screen turns red by itself, says why once, and turns back in the morning. */
   async light(page, url, shot, problems) {
@@ -813,7 +904,7 @@ const APP = {
   /** The owner chooses how much to save, and watches it. */
   async saved(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
-    const text = (selector) => page.textContent(selector);
+    const text = reader(page);
     await playMadeUp(page);
     await page.tap('#welcome .wide');
     await page.evaluate(() => device.tell({ gps: 'searching' }));
@@ -822,6 +913,7 @@ const APP = {
     await page.tap('[data-do=saved]');
     await page.waitForSelector('#saved:visible');
     expect(await page.isChecked('#saved [value=normal]'), 'saving by itself is not on from the start');
+    expect(/^About 25 MB/.test(await text('#saved .size')), `the sheet says "${await text('#saved .size')}" about a normal save`);
     expect(await page.evaluate(() => device.calls.some(([name, o]) => name === 'Saver.plan' && o.saving === 'normal')), 'Android does not hear at the start that it shall save');
     problems.push(...(await checkLayout(page)));
     await shot('none');
@@ -834,6 +926,7 @@ const APP = {
     await page.evaluate(() => (device.wifi = true));
     await page.tap('#saved .choices label:has([value=low])');
     expect(await page.evaluate(() => device.calls.findLast(([name]) => name === 'Saver.plan')[1].saving === 'low'), 'Android does not hear of the choice');
+    expect(/^About 10 MB/.test(await text('#saved .size')), `the sheet says "${await text('#saved .size')}" about a low save`);
     // The choice begins to save at once, because nothing is on the device yet.
     await page.waitForFunction(() => /^Saving, [1-9]\d?%$/.test(document.querySelector('[data-do=save]').textContent), null, { timeout: 10_000 });
     expect(await page.isDisabled('[data-do=save]'), 'the button can be pressed while it saves');
@@ -878,7 +971,7 @@ const APP = {
   /** The first start, from the ship's name over Android's question to the ship on the map. */
   async 'first-start'(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
-    const text = (selector) => page.textContent(selector);
+    const text = reader(page);
     await page.evaluate(() => device.tell({ gps: 'denied' }));
     await page.waitForSelector('#welcome:visible', { timeout: 5000 });
     problems.push(...(await checkLayout(page)));
@@ -888,14 +981,14 @@ const APP = {
     await page.waitForTimeout(200);
     expect(!(await page.isVisible('#welcome')), 'the first sheet stays open');
     expect(await page.evaluate(() => device.calls.at(-1)[0] === 'Position.allow'), 'the app does not ask for GPS after the name');
-    await page.waitForFunction(() => document.querySelector('.state').textContent === 'This app may not use GPS yet', null, { timeout: 3000 });
+    await page.waitForFunction(() => seen('.state') === 'This app may not use GPS yet', null, { timeout: 3000 });
     problems.push(...(await checkLayout(page)));
     await shot('not-allowed');
     await page.tap('.offers [data-do=allow]');
     expect(await page.evaluate(() => device.calls.filter(([name]) => name === 'Position.allow').length === 2), 'the button does not ask for GPS');
 
     await page.evaluate(() => device.tell({ gps: 'searching', satellites: { seen: 14, used: 3 } }));
-    await page.waitForFunction(() => document.querySelector('.state').textContent === 'Searching for GPS, 3 of 14 satellites', null, { timeout: 3000 });
+    await page.waitForFunction(() => seen('.state') === 'Searching for GPS, 3 of 14 satellites', null, { timeout: 3000 });
     expect((await page.locator('.offers button:visible').allTextContents()).join() === 'Type position', 'offers the wrong buttons while searching');
     expect((await text('.card h1')) === 'Example Star', 'the card does not show the name');
     expect((await page.locator('.ship').count()) === 0, 'a ship is on the map before its first position');
@@ -918,7 +1011,7 @@ const APP = {
   /** Below deck: hours without GPS, then more than a day. */
   async estimate(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
-    const text = (selector) => page.textContent(selector);
+    const text = reader(page);
     await page.tap('#welcome .wide');
     await page.evaluate(() => device.tell({ gps: 'searching', heading: 284, ship: device.fix({}, 130) }));
     await page.waitForTimeout(2200);
@@ -943,9 +1036,9 @@ const APP = {
     await shot('way-ahead');
     // Forward in time the ship sails along the line, for a day.
     await page.evaluate(() => window.shipGlobe.clock.seek(Date.now() + 60 * 3_600_000));
-    await page.waitForFunction(() => document.querySelector('.state').textContent === 'The estimate ends after 24 hours', null, { timeout: 5000 });
+    await page.waitForFunction(() => seen('.state') === 'The estimate ends after 24 hours', null, { timeout: 5000 });
     await page.evaluate(() => (window.shipGlobe.clock.goLive(), device.tell({ ship: device.fix({}, 26 * 60) })));
-    await page.waitForFunction(() => document.querySelector('.state').textContent === 'Estimate stopped, no GPS for 26 h', null, { timeout: 5000 });
+    await page.waitForFunction(() => seen('.state') === 'Estimate stopped, no GPS for 26 h', null, { timeout: 5000 });
     problems.push(...(await checkLayout(page)));
     await page.waitForTimeout(500);
     await shot('stopped');
@@ -953,9 +1046,23 @@ const APP = {
   /** Turns the recorder on, sails for two days with a gap, and looks at the line and at the check. */
   async recorder(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
-    const text = (selector) => page.textContent(selector);
+    const text = reader(page);
     await page.fill('[name=ship]', 'Example Star');
     await page.tap('#welcome .wide');
+    // A tablet without GPS has nothing to record. It says so, and offers what helps.
+    await page.evaluate(() => device.tell({ gps: 'missing' }));
+    await page.waitForFunction(() => seen('.state') === 'This device has no GPS', null, { timeout: 3000 });
+    await page.tap('.menu-button');
+    await page.tap('[data-do=recorder]');
+    await page.waitForSelector('#recorder:visible');
+    expect(/This device has no GPS/.test(await text('#recorder')), 'the recorder does not say that it needs GPS');
+    expect(!(await page.locator('#recorder [data-do=start]').count()), 'without GPS the recorder can be started, and then does nothing');
+    problems.push(...(await checkLayout(page)));
+    await shot('no-gps');
+    await page.tap('#recorder [data-do=type]', { timeout: 3000 });
+    await page.waitForSelector('#position:visible', { timeout: 3000 });
+    await page.keyboard.press('Escape');
+
     await page.evaluate(() => device.tell({ gps: 'ok', heading: 284, ship: device.fix() }));
     await page.tap('.menu-button');
     expect((await text('.recording')) === 'Off', 'the menu says that the recorder is on');
@@ -989,7 +1096,7 @@ const APP = {
     await shot('track');
     const start = await page.evaluate(() => window.shipGlobe.store.range(Date.now())[0]);
     await page.evaluate((ms) => window.shipGlobe.clock.seek(ms), start);
-    await page.waitForFunction(() => ['Recorded', 'Estimated, nothing was recorded'].includes(document.querySelector('.state').textContent), null, { timeout: 5000 });
+    await page.waitForFunction(() => ['Recorded', 'Estimated, nothing was recorded'].includes(seen('.state')), null, { timeout: 5000 });
     await shot('past');
     await page.evaluate(() => window.shipGlobe.clock.goLive());
 
@@ -1007,15 +1114,16 @@ const APP = {
     await page.evaluate(() => dispatchEvent(Object.assign(new Event('devicemotion'), { rotationRate: { alpha: 30, beta: 40, gamma: 0 } })));
     await page.waitForFunction(() => /turning 50°/.test(document.querySelector('.checks').textContent), null, { timeout: 3000 });
     expect(/May always run/.test(await text('.checks')), 'the check does not know that the recorder may always run');
+    expect(/after \d+\.\d s/.test(await text('.checks')), 'the check does not know how long the start took');
     problems.push(...(await checkLayout(page)));
     await shot('check');
   },
   /** A taxi, a launch and a doubt: the card says what the app has decided, and one tap corrects it. At last the owner leaves the ship. */
   async ashore(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
-    const text = (selector) => page.textContent(selector);
+    const text = reader(page);
     const says = async (words) => {
-      await page.waitForFunction((words) => document.querySelector('.state').textContent.startsWith(words), words, { timeout: 5000 }).catch(async () => problems.push(`the card says "${await text('.state')}" instead of "${words}"`));
+      await page.waitForFunction((words) => seen('.state').startsWith(words), words, { timeout: 5000 }).catch(async () => problems.push(`the card says "${await text('.state')}" instead of "${words}"`));
       // The card slides in.
       await page.waitForTimeout(400);
     };
@@ -1150,7 +1258,7 @@ const APP = {
     const expect = (ok, what) => ok || problems.push(what);
     await page.waitForSelector('#welcome:visible', { timeout: 5000 });
     await page.tap('#welcome [data-do=none]');
-    await page.waitForFunction(() => document.querySelector('.state').textContent === "You're not on a ship now", null, { timeout: 3000 });
+    await page.waitForFunction(() => seen('.state') === "You're not on a ship now", null, { timeout: 3000 });
     expect(await page.evaluate(() => device.calls.some(([name, o]) => name === 'Position.choose' && o.mode === 'left')), 'the device does not hear that there is no ship');
     problems.push(...(await checkLayout(page)));
     await shot('at-home');
@@ -1195,7 +1303,7 @@ const APP = {
     expect(Math.abs(fix.lat + 8.7017) < 0.001 && Math.abs(fix.lon - 95.1733) < 0.001 && fix.speedKn === 13 && fix.course === 98 && fix.source === 'typed', `the device hears ${JSON.stringify(fix)}`);
     await page.waitForTimeout(2500);
     await opened(page);
-    expect(/^Typed \d\d:\d\d$/.test(await page.textContent('.state')), 'the card does not say that the position was typed');
+    expect(/^Typed \d\d:\d\d UTC$/.test(await reader(page)('.state')), 'the card does not say that the position was typed');
     expect((await page.textContent('.position')).startsWith("08°42.1'S  095°10.4'E"), `the ship is at ${await page.textContent('.position')}`);
     expect(await page.evaluate(() => document.getElementById('screen').style.height === ''), 'the page keeps the size it had with the keyboard');
     problems.push(...(await checkLayout(page)));
@@ -1205,7 +1313,7 @@ const APP = {
 
 /** Which steps run on which screen, the longest first. Together they cover every step and every screen. */
 const PLAN = {
-  phone: ['planet', 'rest', 'controls', 'smoothness'],
+  phone: ['lines', 'planet', 'rest', 'controls', 'smoothness'],
   wide: ['planet', 'weather', 'find', 'light', 'turn', 'offline', 'layers'],
   short: ['layout'],
   tablet: ['planet', 'controls'],

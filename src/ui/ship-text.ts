@@ -49,7 +49,7 @@ export function duration(ms: number): string {
   return hours < 24 && minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
 }
 
-const clock = (ms: number): string => formatMinute(ms).split(', ')[1];
+const clock = (ms: number): string => `${formatMinute(ms).split(', ')[1]} UTC`;
 const day = (ms: number): string => formatMinute(ms).split(', ')[0];
 
 /** Where the owner is, unless they are simply on board. */

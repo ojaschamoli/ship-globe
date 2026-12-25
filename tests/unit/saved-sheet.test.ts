@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import type { Saving } from '../../src/native/saver';
 import { savedText } from '../../src/ui/saved-sheet';
 import type { Saved } from '../../src/weather/source';
 
@@ -6,17 +7,23 @@ const HOUR = 3_600_000;
 const NOW = Date.parse('2026-12-24T19:06:00Z');
 const RUN = Date.parse('2026-12-24T18:00:00Z');
 const saved: Saved = { at: NOW, bytes: 24e6, complete: true, until: RUN + 168 * HOUR, restUntil: RUN + 162 * HOUR, box: { west: 36, south: -2, east: 84, north: 46 } };
-const text = (change = {}) => savedText({ saved, used: 412_300_000, share: null, trouble: null, ...change });
+const text = (change = {}, saving: Saving = 'normal') => savedText({ saved, used: 412_300_000, share: null, trouble: null, ...change }, saving);
 
 describe('the sheet of the saved forecast', () => {
   test('says what is on the device and for how long', () => {
-    expect(text().saved).toBe('Saved Thu 24 Dec, 19:06 UTC. It lasts until Thu 31 Dec, 18:00.');
+    expect(text().saved).toBe('Saved Thu 24 Dec, 19:06 UTC. It lasts until Thu 31 Dec, 18:00 UTC.');
     expect(text({ saved: undefined }).saved).toBe('Nothing is saved yet.');
   });
 
   test('says when some layers end much earlier than the others', () => {
-    expect(text({ saved: { ...saved, restUntil: RUN + 96 * HOUR } }).saved).toBe('Saved Thu 24 Dec, 19:06 UTC. Wind, waves, swell, rain and pressure last until Thu 31 Dec, 18:00, the other layers until Mon 28 Dec, 18:00.');
-    expect(text({ saved: { ...saved, restUntil: 0 } }).saved).toBe('Saved Thu 24 Dec, 19:06 UTC. Wind, waves, swell, rain and pressure last until Thu 31 Dec, 18:00. The other layers are not saved.');
+    expect(text({ saved: { ...saved, restUntil: RUN + 96 * HOUR } }).saved).toBe('Saved Thu 24 Dec, 19:06 UTC. Wind, waves, swell, rain and pressure last until Thu 31 Dec, 18:00 UTC, the other layers until Mon 28 Dec, 18:00 UTC.');
+    expect(text({ saved: { ...saved, restUntil: 0 } }).saved).toBe('Saved Thu 24 Dec, 19:06 UTC. Wind, waves, swell, rain and pressure last until Thu 31 Dec, 18:00 UTC. The other layers are not saved.');
+  });
+
+  test('says what one save costs', () => {
+    expect(text({}, 'normal').size).toBe('About 25 MB. Over WiFi only, never over a SIM card.');
+    expect(text({}, 'low').size).toBe('About 10 MB. Over WiFi only, never over a SIM card.');
+    expect(text({}, 'asked').size).toBe('About 25 MB. Over WiFi only, never over a SIM card.');
   });
 
   test('the button says how far a save is', () => {

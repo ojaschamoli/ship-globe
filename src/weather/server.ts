@@ -43,6 +43,21 @@ export interface ServerOptions {
 /** An answer that asking again will not change, such as a file that is not there. */
 export class Refused extends Error {}
 
+/** Ends a request that takes too long, or that nobody wants any more. Not every device has a web engine that can join two signals by itself. */
+async function within<T>(ms: number, wanted: AbortSignal | undefined, make: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const stop = new AbortController();
+  const late = setTimeout(() => stop.abort(new Error('no answer')), ms);
+  const unwanted = (): void => stop.abort(wanted!.reason);
+  wanted?.addEventListener('abort', unwanted);
+  try {
+    wanted?.throwIfAborted();
+    return await make(stop.signal);
+  } finally {
+    clearTimeout(late);
+    wanted?.removeEventListener('abort', unwanted);
+  }
+}
+
 export class Server {
   /** True from the first try that fails until one works. */
   lost = false;
@@ -93,14 +108,15 @@ export class Server {
     for (let tried = 0; ; tried++) {
       const host = await this.turn(wish, failed);
       try {
-        const limit = AbortSignal.timeout(PATIENCE);
-        const signal = wish.signal ? AbortSignal.any([wish.signal, limit]) : limit;
-        spent(ENVELOPE);
-        const res = await this.fetcher(HOSTS[host] + FOLDER + path, { headers, signal, cache });
-        if (GONE.includes(res.status)) throw new Refused(`${res.status} for ${path}`);
-        if (!res.ok) throw new Error(`${res.status} for ${path}`);
-        const { answer, bytes } = await read(res);
-        spent(bytes);
+        const answer = await within(PATIENCE, wish.signal, async (signal) => {
+          spent(ENVELOPE);
+          const res = await this.fetcher(HOSTS[host] + FOLDER + path, { headers, signal, cache });
+          if (GONE.includes(res.status)) throw new Refused(`${res.status} for ${path}`);
+          if (!res.ok) throw new Error(`${res.status} for ${path}`);
+          const { answer, bytes } = await read(res);
+          spent(bytes);
+          return answer;
+        });
         this.lost = false;
         reached?.(true);
         return answer;

@@ -20,7 +20,7 @@ setWorkerUrl(workerUrl);
 
 const HOUR = 3_600_000;
 /** The first picture waits this many milliseconds for its clouds. After that they fade in when they come. */
-const PATIENCE = 2500;
+const PATIENCE = 1200;
 
 /** The planet, its weather and the ship's way on it. */
 export class Globe {

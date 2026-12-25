@@ -314,7 +314,7 @@ export async function start(): Promise<void> {
     ui.setFollowing(globe.following);
     ui.setMode(inApp ? mode : 'sample');
     ui.setRecording(recording);
-    ui.setSaved(savedText(keeper).short);
+    ui.setSaved(savedText(keeper, saving()).short);
     ui.setLight(LIGHTS[settings.light]);
     // Numbers that change faster than this cannot be read.
     if (opened && now - writtenAt > 120) {
@@ -363,6 +363,7 @@ export async function start(): Promise<void> {
     opened = true;
     fadedAt = performance.now();
     keepAt = fadedAt + KEEP_FIRST;
+    performance.mark('planet');
     closeLoading();
     const { lon, lat } = home();
     if (!calm) map.easeTo({ center: [lon, lat], zoom: zoomFor(globe.journey.fit, lat), duration: 2200, easing: (t) => 1 - (1 - t) ** 4 });

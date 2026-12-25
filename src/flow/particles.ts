@@ -9,6 +9,8 @@ const FADE_OUT = 10;
 /** How many steps a line lives. */
 const SHORTEST = 34;
 const LONGEST = 92;
+/** How many steps a line rests at most when it has found nowhere to start. */
+const REST = 40;
 
 /** The moving points behind the wind, wave and current lines. */
 export class Particles {
@@ -18,6 +20,7 @@ export class Particles {
 
   private readonly lon: Float64Array;
   private readonly lat: Float64Array;
+  /** In steps. Below 0 there is no line: at -1 it starts with the next step, and further below it rests. */
   private readonly age: Int16Array;
   private readonly life: Int16Array;
   private readonly out: [number, number] = [0, 0];
@@ -42,9 +45,19 @@ export class Particles {
     this.count = next;
   }
 
-  /** Starts every line afresh, for a new layer or a big jump in zoom. */
+  /** Starts every line afresh, for a new layer. */
   restart(): void {
     this.age.fill(-1);
+  }
+
+  /** There is weather in other places now: nobody rests any longer. */
+  wake(): void {
+    for (let i = 0; i < this.count; i++) if (this.age[i] < 0) this.age[i] = -1;
+  }
+
+  /** Where the lines are, there is only room for this share of them now. The others fade, and start in another place. */
+  thin(share: number): void {
+    for (let i = 0; i < this.count; i++) if (this.random() >= share) this.life[i] = Math.min(this.life[i], this.age[i] + FADE_OUT);
   }
 
   /** @param degPerMs degrees along the ground for one metre a second, each second */
@@ -52,9 +65,14 @@ export class Particles {
     const { out, row } = this;
     for (let i = 0; i < this.count; i++) {
       let age = this.age[i];
+      if (age < -1) {
+        this.age[i]++;
+        continue;
+      }
       if (age < 0 || age >= this.life[i]) {
         if (!spawn(out)) {
-          this.age[i] = -1;
+          // Without a rest, all lines would soon crowd into the part of the view that has weather.
+          this.age[i] = -1 - Math.floor(this.random() * REST);
           row[i * 4 + 2] = 0;
           row[i * 4 + 3] = 0;
           continue;

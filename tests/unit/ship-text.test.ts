@@ -29,7 +29,7 @@ describe('what the card says about the position', () => {
   });
 
   test('names the time of a typed position', () => {
-    expect(text(ship('typed', NOW - MINUTE), 'searching', 'typed')).toEqual({ text: 'Typed 16:14', warn: false });
+    expect(text(ship('typed', NOW - MINUTE), 'searching', 'typed')).toEqual({ text: 'Typed 16:14 UTC', warn: false });
     expect(text(ship('estimated', NOW - 130 * MINUTE), 'searching', 'typed').text).toBe('Estimated, typed 2 h 10 min ago');
   });
 
@@ -83,9 +83,9 @@ describe('what the card says when the ship and its owner part', () => {
   });
 
   test('ashore, one tap takes the owner back on board', () => {
-    expect(away({ mode: 'ashore', since: NOW - 115 * MINUTE })).toEqual({ text: "You've been ashore since 14:20", warn: false, offer: ['aboard'] });
+    expect(away({ mode: 'ashore', since: NOW - 115 * MINUTE })).toEqual({ text: "You've been ashore since 14:20 UTC", warn: false, offer: ['aboard'] });
     expect(away({ mode: 'ashore', since: NOW - 30 * HOUR }).text).toBe("You've been ashore since Wed 23 Dec");
-    expect(away({ mode: 'ashore', ship: null, since: NOW - HOUR })).toEqual({ text: "You've been ashore since 15:15", warn: false, offer: ['aboard'] });
+    expect(away({ mode: 'ashore', ship: null, since: NOW - HOUR })).toEqual({ text: "You've been ashore since 15:15 UTC", warn: false, offer: ['aboard'] });
   });
 
   test('a short way off, it says how far', () => {

@@ -14,6 +14,13 @@ const OFF = `
 </ul>
 <button class="wide" data-do="start">Start recording</button>`;
 
+const NO_GPS = `
+<h2>Record the voyage</h2>
+<p>This device has no GPS, so it cannot see the way of your ship.</p>
+<p>You can type a position from a display on the ship. The app then moves the ship on by its course and speed.</p>
+<button class="wide" data-do="type">Type position</button>
+<button class="wide quiet" data-do="closeSheets">Close</button>`;
+
 const ON = `
 <h2>The recorder is on</h2>
 <p>It saves one position every 5 minutes, also with the screen off.</p>
@@ -51,8 +58,8 @@ export class RecorderSheet {
   }
 
   async open(): Promise<void> {
-    const { recording, mode } = this.watch.status;
-    this.sheet.innerHTML = !recording ? OFF : mode === 'ashore' ? PAUSED : ON;
+    const { recording, mode, gps } = this.watch.status;
+    this.sheet.innerHTML = recording ? (mode === 'ashore' ? PAUSED : ON) : gps === 'missing' ? NO_GPS : OFF;
     if (recording) {
       const [{ tries, found, longestGapMin }, { unrestricted }] = await Promise.all([this.position.cabin(), this.device.facts()]);
       if (tries) this.sheet.querySelector('.cabin')!.textContent = `In the last 7 days GPS worked in ${found} of ${tries} tries. The longest time without it was ${duration(longestGapMin * 60_000)}.`;

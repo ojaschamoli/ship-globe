@@ -13,23 +13,27 @@ const TROUBLE: Record<NonNullable<Keeper['trouble']>, string> = {
   'cut off': 'The connection was lost. The next try goes on from there.',
 };
 
-/** Everything the sheet and the menu say about the saved forecast. */
-export function savedText({ saved, used, share, trouble }: Pick<Keeper, 'saved' | 'used' | 'share' | 'trouble'>) {
+/** What one save takes at most, in megabytes. The limits in plan.ts keep to it. */
+const COST: Record<Saving, number> = { normal: 25, low: 10, asked: 25 };
+
+/** Everything the sheet and the menu say about the saved forecast. @param chosen how much the owner wants to save */
+export function savedText({ saved, used, share, trouble }: Pick<Keeper, 'saved' | 'used' | 'share' | 'trouble'>, chosen: Saving) {
   const saving = share === null ? '' : `Saving, ${Math.floor(share * 100)}%`;
   let text = 'Nothing is saved yet.';
   if (saved) {
     const { until, restUntil } = saved;
-    const lasts = `Wind, waves, swell, rain and pressure last until ${formatMoment(until)}`;
+    const lasts = `Wind, waves, swell, rain and pressure last until ${formatMoment(until)} UTC`;
     text = `Saved ${formatMinute(saved.at)} UTC. `;
     if (!restUntil) text += `${lasts}. The other layers are not saved.`;
-    else if (restUntil < until - 12 * HOUR) text += `${lasts}, the other layers until ${formatMoment(restUntil)}.`;
-    else text += `It lasts until ${formatMoment(until)}.`;
+    else if (restUntil < until - 12 * HOUR) text += `${lasts}, the other layers until ${formatMoment(restUntil)} UTC.`;
+    else text += `It lasts until ${formatMoment(until)} UTC.`;
   }
   return {
     saved: text,
     short: saving || (saved ? `until ${formatMoment(saved.until).split(',')[0]}` : 'None yet'),
     button: saving || 'Save now',
     busy: share !== null,
+    size: `About ${COST[chosen]} MB. Over WiFi only, never over a SIM card.`,
     trouble: trouble ? TROUBLE[trouble] : '',
     month: `Used this month: ${megabytes(used)}, for saving and for what you looked at.`,
   };
@@ -45,7 +49,7 @@ const WHY: Record<string, string> = {
 /** Whether Android lets the app save while it is closed. */
 export function closedText(last: ClosedRun | null): { text: string; bad?: true } {
   if (!last) return { text: 'Not tried yet' };
-  const at = formatMinute(last.at);
+  const at = `${formatMinute(last.at)} UTC`;
   if (last.trouble === 'running') return { text: `Saving since ${at}` };
   if (last.trouble) return { text: `Failed ${at}: ${WHY[last.trouble] ?? last.trouble}`, bad: true };
   return { text: `Worked ${at}. ${last.bytes ? `${megabytes(last.bytes)} in ${last.seconds} s` : 'The last save was still good'}` };
@@ -56,7 +60,7 @@ const SHEET = `
 <p>The weather around your ship, for times without internet.</p>
 <p class="saved"></p>
 <button class="wide" data-do="save"></button>
-<p>About 25 MB. Over WiFi only, never over a SIM card.</p>
+<p class="size"></p>
 <p class="trouble warn" role="status"></p>
 <h2 id="by-itself">Save by itself</h2>
 <div class="choices" role="radiogroup" aria-labelledby="by-itself">
@@ -82,7 +86,10 @@ export class SavedSheet {
     choose: (saving: Saving) => void,
   ) {
     this.sheet = sheets.add('saved', 'Saved forecast', SHEET);
-    this.sheet.addEventListener('change', (event) => choose((event.target as HTMLInputElement).value as Saving));
+    this.sheet.addEventListener('change', (event) => {
+      choose((event.target as HTMLInputElement).value as Saving);
+      this.write();
+    });
     this.sheet.addEventListener('click', (event) => {
       if (!(event.target as HTMLElement).closest('[data-do=save]')) return;
       void keeper.save();
@@ -106,12 +113,13 @@ export class SavedSheet {
   }
 
   private write(): void {
-    const { saved, button, busy, trouble, month } = savedText(this.keeper);
+    const { saved, button, busy, size, trouble, month } = savedText(this.keeper, this.saving());
     const put = (selector: string, text: string): void => {
       const element = this.sheet.querySelector(selector)!;
       if (element.textContent !== text) element.textContent = text;
     };
     put('.saved', saved);
+    put('.size', size);
     put('.trouble', trouble);
     put('.month', month);
     put('[data-do=save]', button);

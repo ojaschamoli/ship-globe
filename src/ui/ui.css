@@ -84,7 +84,7 @@ button:active { filter: brightness(1.25); }
 .motion { font-weight: 700; white-space: pre; }
 .where { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; color: var(--haze); font-size: 14px; }
 .position { white-space: pre; }
-.position:empty, .position:empty + .state { display: none; }
+.position:empty, .state:empty { display: none; }
 .state.warn { color: var(--lamp); }
 .offers { display: flex; gap: 8px; margin-top: 8px; }
 .offers:empty { display: none; }

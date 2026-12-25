@@ -1,9 +1,10 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Server } from '../../src/weather/server';
 import { weatherServer } from './weather-server';
 
 const PATH = 'ecmwf_ifs025/2026/12/24/0600Z/2026-12-24T2100.om';
 const quick = { waits: [0, 0] };
+afterEach(() => vi.useRealTimers());
 
 describe('asking the weather server', () => {
   test('gives part of a file, with the place and the size of the whole', async () => {
@@ -98,6 +99,36 @@ describe('asking the weather server', () => {
     stop.abort();
     expect((await Promise.allSettled(answers)).every((a) => a.status === 'rejected')).toBe(true);
     expect(asked.length).toBeLessThanOrEqual(12);
+  });
+
+  test('works on a web engine that cannot join signals by itself', async () => {
+    const { any } = AbortSignal;
+    Reflect.deleteProperty(AbortSignal, 'any');
+    try {
+      const { fetcher } = weatherServer();
+      const answer = await new Server(fetcher, quick).part(PATH, { from: 0, to: 64 }, { signal: new AbortController().signal });
+      expect(answer.bytes).toHaveLength(64);
+    } finally {
+      AbortSignal.any = any;
+    }
+  });
+
+  test('gives up on an answer that does not come, and asks again', async () => {
+    vi.useFakeTimers();
+    let asked = 0;
+    const silent = ((_: string, { signal }: { signal: AbortSignal }) =>
+      new Promise((_, no) => {
+        asked++;
+        signal.addEventListener('abort', () => no(signal.reason));
+      })) as unknown as typeof fetch;
+    const end = expect(new Server(silent, quick).part(PATH, { last: 20 })).rejects.toThrow('no answer');
+    await vi.advanceTimersByTimeAsync(24_900);
+    expect(asked).toBe(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(asked).toBe(2);
+    await vi.advanceTimersByTimeAsync(50_000);
+    await end;
+    expect([asked, vi.getTimerCount()]).toEqual([3, 0]);
   });
 
   test('says whether the server can be reached', async () => {

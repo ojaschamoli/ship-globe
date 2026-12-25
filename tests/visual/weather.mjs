@@ -40,9 +40,9 @@ async function answer(url, range) {
   return { status: res.status(), headers, body };
 }
 
-/** Stands between a page and the weather server. The test can cut the connection: page.link.online = false. */
+/** Stands between a page and the weather server. The test can cut the connection (page.link.online = false), or make it faster. */
 export async function playWeather(page) {
-  const link = (page.link = { online: true, asked: 0, bytes: 0, wrong: [] });
+  const link = (page.link = { online: true, delay: DELAY, asked: 0, bytes: 0, wrong: [] });
   await page.clock.setFixedTime(new Date(at));
   await page.route(SERVER, async (route) => {
     const url = route.request().url();
@@ -51,11 +51,11 @@ export async function playWeather(page) {
     link.asked++;
     try {
       if (!link.online) {
-        await new Promise((go) => setTimeout(go, DELAY));
+        await new Promise((go) => setTimeout(go, link.delay));
         return await route.abort('internetdisconnected');
       }
       if (!answers.has(key)) answers.set(key, answer(url, range));
-      const [{ status, headers, body }] = await Promise.all([answers.get(key), new Promise((go) => setTimeout(go, DELAY))]);
+      const [{ status, headers, body }] = await Promise.all([answers.get(key), new Promise((go) => setTimeout(go, link.delay))]);
       // The connection may break while an answer is on its way.
       if (!link.online) return await route.abort('internetdisconnected');
       link.bytes += body.length;

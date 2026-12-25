@@ -399,6 +399,21 @@ describe('weather at one place', () => {
     expect(asked).toEqual([]);
   });
 
+  test('its small window is not drawn on the map', async () => {
+    const { store, asked, clock, watch, giveAll } = open();
+    for (let i = 0; i < 6; i++) {
+      store.near(20, 20).pair('waves', step(0));
+      clock.ms += 120;
+    }
+    expect(asked).toHaveLength(2);
+    await giveAll();
+    expect(store.near(20, 20).pair('waves', step(0))).not.toBeNull();
+    expect(store.pair('waves', step(0))).toBeNull();
+    watch('waves', step(0));
+    await asked[2].give();
+    expect(store.pair('waves', step(0))!.a.grid).toEqual(gridFor(asked[2].box, 4));
+  });
+
   test('the coarse weather of the whole planet does not count', async () => {
     const { store, asked, clock, watch, giveAll } = open({ view: { west: -120, south: -60, east: 60, north: 60 } });
     watch('waves', step(0));

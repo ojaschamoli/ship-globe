@@ -132,7 +132,8 @@ export class WeatherStore {
       const time = Math.min(b.time, Math.max(a.time, ms));
       return { a, b, mix: b.time > a.time ? (time - a.time) / (b.time - a.time) : 0, exact: false, off: Math.abs(time - ms) };
     }
-    const [any] = [...this.slots.values()].filter((s) => s.frame && s.what.layer === layer).map((s) => s.frame!).sort((x, y) => Math.abs(x.time - ms) - Math.abs(y.time - ms));
+    // The small windows around places would be patches on the map.
+    const [any] = [...this.slots.values()].filter((s) => s.frame && s.what.layer === layer && s.what.box.east - s.what.box.west > PLACE).map((s) => s.frame!).sort((x, y) => Math.abs(x.time - ms) - Math.abs(y.time - ms));
     return any ? { a: any, b: any, mix: 0, exact: false, off: Math.abs(any.time - ms) } : null;
   }
 
@@ -282,9 +283,12 @@ export class WeatherStore {
 
 const sizeOf = (frame?: Frame): number => (frame ? [frame.value, frame.u, frame.v, frame.period, frame.own].reduce((sum, f) => sum + (f?.byteLength ?? 0), 0) : 0);
 
+/** Degrees from side to side of the window around a place. */
+const PLACE = 5;
+
 /** A few degrees around a place, on whole degrees, so that it stays the same while a ship sails through. */
 function boxAround(lon: number, lat: number): Box {
   const [x, y] = [Math.floor(lon) - 2, Math.floor(lat)];
   const west = x - Math.floor((x + 180) / 360) * 360;
-  return { west, south: Math.max(-90, y - 2), east: west + 5, north: Math.min(90, y + 3) };
+  return { west, south: Math.max(-90, y - 2), east: west + PLACE, north: Math.min(90, y + 3) };
 }
