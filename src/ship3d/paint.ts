@@ -2,7 +2,7 @@ import { AddEquation, AdditiveBlending, BufferAttribute, BufferGeometry, CanvasT
 import { sheet, type Painter, type Uniforms } from './gpu';
 import type { Hull } from './hull';
 import type { Sky } from './sky';
-import { LIGHT, SKY } from './sky-light';
+import { HAZE, LIGHT, SKY } from './sky-light';
 import type { Model } from './tanker';
 import { TONE } from './tone';
 import { shapeOf, WAKE } from './wake';
@@ -49,10 +49,11 @@ const FRAGMENT = /* glsl */ `
 ${STANDS}
 ${SKY}
 ${LIGHT}
+${HAZE}
 ${TONE}
 ${WAKE}
 uniform vec3 uLampDir;
-uniform float uSee, uSunlit, uWet, uIndoors, uLoad;
+uniform float uWet, uIndoors, uLoad;
 uniform sampler2D uName;
 /** Where the name stands at the bow: z of its front end, its width, its lower edge, its height. */
 uniform vec4 uNameAt;
@@ -97,7 +98,7 @@ void main() {
       if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) color = mix(color, vec3(0.75), texture2D(uName, at).r * 0.95);
     }
     // Wet and dark where the waves reach.
-    float reach = smoothstep(uHull.w + 2.4, uHull.w + 0.2, q.y + 1.2 * cloudy(q * 0.35));
+    float reach = (1.0 - smoothstep(uHull.w + 0.2, uHull.w + 2.4, q.y + 1.2 * cloudy(q * 0.35)));
     color *= mix(vec3(1.0), vec3(0.6, 0.66, 0.6), reach * 0.8);
     rough = mix(0.38 + 0.25 * dirt, 0.16, reach);
   } else if (vKind.x < 0.5) {
@@ -122,14 +123,14 @@ void main() {
   float nl = max(0.0, dot(N, uLampDir));
   if (nl > 0.0) lamp *= shipShade(vLocal + own * (0.10 + 0.28 * (1.0 - nl)), 0.75);
   vec3 R = reflect(-V, N), around = skylight(N) * 0.318;
-  float f = spec + (1.0 - spec) * pow(1.0 - max(0.0, dot(N, V)), 5.0) * (1.0 - rough * 0.8);
+  float f = spec + (1.0 - spec) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0) * (1.0 - rough * 0.8);
   vec3 mirror = R.y > 0.0 ? skyAt(R, 0.02 + rough).rgb : faceOf(3).rgb * 0.318;
   mirror = mix(mirror, around, rough);
-  vec3 H = normalize(V + uLampDir);
+  vec3 H = normalize(V + uLampDir + 1e-5);
   float a2 = pow(max(rough, 0.06), 4.0), nh = max(0.0, dot(N, H)), d = nh * nh * (a2 - 1.0) + 1.0;
-  vec3 shine = lamp * nl * a2 / (3.14159 * d * d) * 0.25 * (spec + (1.0 - spec) * pow(1.0 - max(0.0, dot(V, H)), 5.0));
+  vec3 shine = lamp * nl * a2 / (3.14159 * d * d) * 0.25 * (spec + (1.0 - spec) * pow(1.0 - clamp(dot(V, H), 0.0, 1.0), 5.0));
   vec3 light = color * (lamp * nl * 0.318 + around * vOpen) + mirror * f * mix(1.0, vOpen, 0.7) + shine + glow;
-  if (uSee < 20000.0) light = mix(mix(faceOf(2).rgb * 0.318, skyAt(normalize(vec3(-V.x, 0.004, -V.z)), 0.03).rgb, uSunlit), light, exp(-3.912 * far / uSee));
+  if (uSee < 20000.0) light = hazed(light, V, far);
   gl_FragColor = vec4(uFlip > 0.0 ? toned(light) : min(light, vec3(60.0)), 1.0);
 }
 `;
@@ -145,7 +146,7 @@ varying float vThere;
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   vec3 to = eyePlace() - world.xyz, along = mat3(modelMatrix) * way.xyz;
-  vec3 across = normalize(cross(along, to));
+  vec3 across = normalize(cross(along, to) + 1e-6);
   float real = abs(way.w), drawn = max(real, 1.1 * uFine * length(to));
   vThere = real / drawn;
   world.xyz += across * sign(way.w) * drawn + normalize(to) * 0.04;
@@ -183,8 +184,8 @@ void main() {
   vec3 to = eyePlace() - world.xyz;
   float far = length(to);
   vec3 seen = transpose(mat3(modelMatrix)) * to;
-  float angle = degrees(atan(seen.x, -seen.z)), middle = 0.5 * (arc.x + arc.y), off = abs(mod(angle - middle + 540.0, 360.0) - 180.0);
-  vColor = look * smoothstep(0.5 * (arc.y - arc.x) + 2.5, 0.5 * (arc.y - arc.x) - 1.0, off);
+  float angle = degrees(atan(seen.x, 1e-6 - seen.z)), middle = 0.5 * (arc.x + arc.y), off = abs(mod(angle - middle + 540.0, 360.0) - 180.0);
+  vColor = look * (1.0 - smoothstep(0.5 * (arc.y - arc.x) - 1.0, 0.5 * (arc.y - arc.x) + 2.5, off));
   world.xyz += to / far * 1.2;
   world.y *= uFlip;
   gl_Position = projectionMatrix * viewMatrix * world;
@@ -199,8 +200,8 @@ uniform float uLamps;
 varying vec3 vColor;
 void main() {
   float r = length(gl_PointCoord - 0.5) * 2.0;
-  float light = smoothstep(0.24, 0.08, r) + 0.16 * pow(max(0.0, 1.0 - r), 2.5);
-  vec3 seen = mix(vColor, vec3(1.0), 0.75 * smoothstep(0.2, 0.0, r) * step(0.01, vColor.r + vColor.g + vColor.b));
+  float light = (1.0 - smoothstep(0.08, 0.24, r)) + 0.16 * pow(max(0.0, 1.0 - r), 2.5);
+  vec3 seen = mix(vColor, vec3(1.0), 0.75 * (1.0 - smoothstep(0.0, 0.2, r)) * step(0.01, vColor.r + vColor.g + vColor.b));
   gl_FragColor = vec4(seen * light * uLamps * (uFlip > 0.0 ? 1.0 : 2.5), 0.0);
 }
 `;
@@ -276,6 +277,8 @@ export class Tanker {
   private readonly wire: ShaderMaterial;
   private readonly lamp: ShaderMaterial;
   private readonly bare: ShaderMaterial;
+  /** Adds up the light from one side. */
+  private readonly adds: ShaderMaterial;
   private readonly bareScene = new Scene();
   private readonly mirrored = new Scene();
   private readonly twins: [Mesh | Points, Mesh | Points][] = [];
@@ -283,6 +286,7 @@ export class Tanker {
   private readonly open: WebGLRenderTarget;
   private readonly mirror: WebGLRenderTarget;
   private readonly shape: Texture;
+  private readonly scanners: Model['scanners'];
   private name_: Texture | null = null;
   private readonly tall: number;
   private readonly shadeFrom = new Vector3();
@@ -290,7 +294,6 @@ export class Tanker {
 
   /** @param around what the water shares with the ship, see wakeUniforms */
   constructor(private readonly painter: Painter, readonly hull: Hull, model: Model, private readonly sky: Sky, private readonly around: Uniforms) {
-    const { renderer } = painter;
     this.tall = Math.max(...model.lamps.map((l) => l.at[1])) + 2;
     this.geometry = new BufferGeometry()
       .setAttribute('position', new BufferAttribute(model.points, 3))
@@ -313,16 +316,14 @@ export class Tanker {
     bare.frustumCulled = false;
     this.bareScene.add(bare);
     this.open = sheet(512, Math.ceil(model.points.length / 3 / 512), { minFilter: NearestFilter, magFilter: NearestFilter });
-    this.lookAround();
+    this.adds = new ShaderMaterial({
+      uniforms: { uFrom: this.bare.uniforms.uFrom, uSide: { value: new Vector3() }, uSize: { value: new Vector2(this.open.width, this.open.height) }, uShade: { value: null } },
+      transparent: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendEquation: AddEquation, depthTest: false, depthWrite: false, vertexShader: OPEN_VERTEX, fragmentShader: OPEN,
+    });
 
     this.mirror = sheet(16, 16, { depthBuffer: true, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
     this.shape = shapeOf(hull);
-    around.uHullShape.value = this.shape;
-    around.uMirror.value = this.mirror.texture;
-    around.uShade.value = this.shade.depthTexture;
-    around.uHull.value.set(hull.length, hull.beam, hull.depth, hull.draught.laden);
-    around.uWay.value.y = 1;
-    around.uScanners.value.forEach((v: Vector3, i: number) => v.set(...model.scanners[i]));
+    this.scanners = model.scanners;
 
     this.uniforms = {
       ...sky.uniforms, ...around,
@@ -349,7 +350,26 @@ export class Tanker {
     }
     this.group.rotation.order = 'YXZ';
     this.group.add(this.body);
-    renderer.setRenderTarget(null);
+  }
+
+  /** From now on this is the ship that the water knows. */
+  launch(): void {
+    const { around, hull } = this;
+    around.uHullShape.value = this.shape;
+    around.uMirror.value = this.mirror.texture;
+    around.uShade.value = this.shade.depthTexture;
+    around.uHull.value.set(hull.length, hull.beam, hull.depth, hull.draught.laden);
+    around.uWay.value.y = 1;
+    around.uScanners.value.forEach((v: Vector3, i: number) => v.set(...this.scanners[i]));
+  }
+
+  /** Compiles its shaders and lets light and shade settle on it. Once, before the first picture. @param pause waits for a quiet moment */
+  async prepare(pause: () => Promise<unknown>): Promise<void> {
+    await this.painter.warm([this.paint, this.wire, this.lamp, this.bare, this.adds]);
+    for (let side = 0; side < SIDES; side += 8) {
+      await pause();
+      this.lookFrom(side, side + 8);
+    }
   }
 
   /** Paints the ship's name on both sides of the bow and on the stern. */
@@ -422,12 +442,13 @@ export class Tanker {
     around.uMirrorMatrix.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(FLIP);
   }
 
+  /** Takes it out of the water. */
   dispose(): void {
     const { around } = this;
     around.uWay.value.set(0, 0);
     around.uHullShape.value = around.uMirror.value = around.uShade.value = null;
     this.shade.depthTexture?.dispose();
-    for (const part of [this.geometry, this.wires, this.lights, this.paint, this.wire, this.lamp, this.bare, this.shade, this.open, this.mirror, this.shape, this.name_]) part?.dispose();
+    for (const part of [this.geometry, this.wires, this.lights, this.paint, this.wire, this.lamp, this.bare, this.adds, this.shade, this.open, this.mirror, this.shape, this.name_]) part?.dispose();
   }
 
   /** Looks at the whole ship from one side, without perspective. */
@@ -468,22 +489,18 @@ export class Tanker {
     renderer.setRenderTarget(null);
   }
 
-  /** Soft shadows: how much of the sky each point sees. Done once. */
-  private lookAround(): void {
-    const { renderer } = this.painter;
+  /** Soft shadows: how much of the sky each point sees. Some of the sides at a time. */
+  private lookFrom(first: number, end: number): void {
+    const { open, adds, painter: { renderer } } = this;
     const map = depthMap(1024);
-    const { open } = this;
-    const adds = new ShaderMaterial({
-      uniforms: { uFrom: this.bare.uniforms.uFrom, uSide: { value: new Vector3() }, uSize: { value: new Vector2(open.width, open.height) }, uShade: { value: map.depthTexture } },
-      transparent: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendEquation: AddEquation, depthTest: false, depthWrite: false, vertexShader: OPEN_VERTEX, fragmentShader: OPEN,
-    });
+    adds.uniforms.uShade.value = map.depthTexture;
     const each = new Points(this.geometry, adds);
     each.frustumCulled = false;
     const scene = new Scene().add(each);
     const auto = renderer.autoClear;
     renderer.setRenderTarget(open);
-    renderer.clear();
-    for (let i = 0; i < SIDES; i++) {
+    if (first === 0) renderer.clear();
+    for (let i = first; i < end; i++) {
       // Evenly from everywhere above, and a little from below: the sea gives light too.
       const y = 1 - ((i + 0.5) / SIDES) * 1.12, r = Math.sqrt(1 - Math.min(1, y * y)), a = i * 2.399963;
       const side = new Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
@@ -498,7 +515,6 @@ export class Tanker {
     }
     renderer.autoClear = auto;
     renderer.setRenderTarget(null);
-    adds.dispose();
     map.depthTexture?.dispose();
     map.dispose();
   }

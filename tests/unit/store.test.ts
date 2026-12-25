@@ -180,6 +180,25 @@ describe('asking no more than needed', () => {
     expect(asked.map((a) => a.stopped())).toEqual([false, false]);
   });
 
+  test('a device that draws only three pictures a second gets its weather too', async () => {
+    const { store, asked, clock, giveAll } = open();
+    const slowly = (ms: number, pictures: number) => {
+      for (let i = 0; i < pictures; i++) {
+        store.pair('wind', ms);
+        clock.ms += 330;
+      }
+    };
+    // A step that is in one picture only is one that the slider passes.
+    slowly(step(4), 1);
+    slowly(step(0), 2);
+    expect(times(asked)).toEqual([step(0), step(1)]);
+    slowly(step(0), 3);
+    expect(asked.map((a) => a.stopped())).toEqual([false, false]);
+    await giveAll();
+    expect(store.pair('wind', step(0))!.exact).toBe(true);
+    expect(asked).toHaveLength(2);
+  });
+
   test('while playing, the next steps are asked for before they are needed, after everything else', async () => {
     const { store, asked, watch, giveAll } = open();
     watch('wind', step(0) + HOUR);
@@ -397,6 +416,52 @@ describe('weather at one place', () => {
       clock.ms += 120;
     }
     expect(asked).toEqual([]);
+  });
+
+  test('while Ship view plays, the next steps around the ship are asked for early, and only once', async () => {
+    const { store, asked, clock, giveAll } = open({ view: THERE });
+    const look = (lon: number, lat: number, ms: number) => {
+      for (let i = 0; i < 8; i++) {
+        const near = store.near(lon, lat);
+        near.pair('wind', ms);
+        near.ahead('wind', ms);
+        clock.ms += 20;
+      }
+    };
+    look(20.9, 20.5, step(0));
+    const early = asked.filter((a) => a.later);
+    expect(times(early)).toEqual([2, 3, 4, 5].map(step));
+    expect(times(asked.filter((a) => !a.later))).toEqual([step(0), step(1)]);
+    await giveAll();
+    // One degree further on, the same small windows still serve.
+    look(21.4, 20.6, step(1));
+    expect(times(asked.slice(6))).toEqual([step(6)]);
+  });
+
+  test('is failing when a step does not come and nothing older is there', async () => {
+    const { store, asked, clock, giveAll } = open({ view: THERE });
+    const near = store.near(20.9, 20.5);
+    for (let i = 0; i < 8; i++) {
+      near.pair('wind', step(0));
+      clock.ms += 20;
+    }
+    expect(near.failing('wind', step(0))).toBe(false);
+    await asked[0].fail();
+    expect(near.failing('wind', step(0))).toBe(true);
+    clock.ms += 5000;
+    for (let i = 0; i < 8; i++) {
+      near.pair('wind', step(0));
+      clock.ms += 20;
+    }
+    await giveAll();
+    expect(near.failing('wind', step(0))).toBe(false);
+  });
+
+  test('is failing without any forecast only when the server does not answer', () => {
+    const { store } = open({ runs: null });
+    expect(store.near(20, 20).failing('wind', NOW)).toBe(false);
+    store.lost = true;
+    expect(store.near(20, 20).failing('wind', NOW)).toBe(true);
   });
 
   test('its small window is not drawn on the map', async () => {

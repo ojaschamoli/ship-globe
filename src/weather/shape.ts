@@ -10,6 +10,9 @@ export interface Fields {
   v?: Float32Array;
   /** Waves and swell: seconds between crests. */
   period?: Float32Array;
+  /** The sky over the ship: cover (%) by clouds of middle height and by high ones. The value is that of the low ones. */
+  mid?: Float32Array;
+  high?: Float32Array;
   /** Layers of the sea: 1 where the forecast itself has a value. The colours go on a little further. */
   own?: Uint8Array;
 }
@@ -182,6 +185,10 @@ export function shape(layer: LayerId, raw: Float32Array[], from: Grid, to: Grid,
       const [low, mid, high] = raw.map(fit);
       // How solid the clouds look from above: thin high ones hide little.
       return { value: low.map((_, i) => 100 * (1 - (1 - 0.009 * low[i]) * (1 - 0.0075 * mid[i]) * (1 - 0.0035 * high[i]))) };
+    }
+    case 'sky': {
+      const [value, mid, high] = raw.map(fit);
+      return { value, mid, high };
     }
     default:
       return { value: fit(raw[0]) };

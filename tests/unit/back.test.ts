@@ -26,11 +26,11 @@ describe('going out with the Back button', () => {
 });
 
 describe('going closer by tapping the ship', () => {
-  test('goes one view closer, and stays at the closest', () => {
+  test('goes one view closer each time, and after the closest one to Ship view', () => {
     expect(viewAfter(0)).toBe(2.5);
     expect(viewAfter(2.4)).toBe(4.3);
     expect(viewAfter(4.3)).toBe(6.2);
-    expect(viewAfter(6.2)).toBe(6.2);
-    expect(viewAfter(7.5)).toBe(6.2);
+    expect(viewAfter(6.2)).toBeNull();
+    expect(viewAfter(7.5)).toBeNull();
   });
 });

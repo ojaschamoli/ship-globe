@@ -34,14 +34,14 @@ vec3 milky(vec3 d) {
 float seasOfMoon(vec2 p) {
   const vec4 SEAS[10] = vec4[10](vec4(-0.24, 0.55, 0.30, 0.9), vec4(0.29, 0.47, 0.20, 0.9), vec4(0.45, 0.14, 0.24, 1.0), vec4(0.80, 0.29, 0.12, 0.9), vec4(0.72, -0.10, 0.17, 0.7), vec4(0.53, -0.26, 0.10, 0.7), vec4(-0.24, -0.34, 0.24, 0.7), vec4(-0.56, -0.40, 0.12, 0.8), vec4(-0.70, 0.22, 0.34, 0.8), vec4(-0.02, 0.83, 0.16, 0.4));
   float dark = 0.0;
-  for (int i = 0; i < 10; i++) dark = max(dark, SEAS[i].w * smoothstep(SEAS[i].z * 1.25, SEAS[i].z * 0.6, length((p - SEAS[i].xy) * vec2(1.0, 1.15))));
+  for (int i = 0; i < 10; i++) dark = max(dark, SEAS[i].w * (1.0 - smoothstep(SEAS[i].z * 0.6, SEAS[i].z * 1.25, length((p - SEAS[i].xy) * vec2(1.0, 1.15)))));
   return 1.0 - 0.5 * dark;
 }
 void main() {
   vec3 d = normalize(vDir);
   vec4 sky = skyAt(d, 0.0);
   float off = length(d - uSunDir);
-  float disc = smoothstep(0.0049, 0.0044, off);
+  float disc = (1.0 - smoothstep(0.0044, 0.0049, off));
   vec3 color = sky.rgb + sky.a * uSunDisc * (disc + 0.012 * exp(-off / 0.012) + 0.0016 * exp(-off / 0.05));
   if (uMilky > 0.0) color += sky.a * uMilky * exp(-0.2 / max(0.03, d.y)) * milky(d * uStars);
   // The Moon is a ball in sunlight, so its phase comes by itself. Drawn a little larger, as it feels.
@@ -51,7 +51,7 @@ void main() {
   float r2 = dot(at, at);
   if (dot(d, uMoonDir) > 0.0 && r2 < 1.4) {
     vec3 n = normalize(east * at.x + north * at.y - uMoonDir * sqrt(max(0.0, 1.0 - r2)));
-    float edge = smoothstep(1.06, 0.94, r2);
+    float edge = (1.0 - smoothstep(0.94, 1.06, r2));
     color = mix(color, sky.rgb + sky.a * uMoonDisc * seasOfMoon(at) * smoothstep(-0.05, 0.25, dot(n, uSunDir)), edge * step(0.01, sky.a));
   } else {
     color += sky.a * uMoonDisc * 0.006 * exp(-max(0.0, sqrt(r2) - 1.0) / 2.5) * step(0.0, dot(d, uMoonDir));

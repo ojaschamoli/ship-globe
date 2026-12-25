@@ -32,7 +32,7 @@ const vec3 BASE = vec3(0.050, 0.095, 0.125);
 ${SMOOTH}
 
 vec2 mapOf(vec3 n) {
-  return vec2(atan(n.x, n.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(n.y, -1.0, 1.0)) / PI);
+  return vec2(atan(n.x, n.z + 1e-7) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(n.y, -1.0, 1.0)) / PI);
 }
 
 // The same pattern from three sides, blended, so it has no seam and no pinched poles.
@@ -79,7 +79,7 @@ void main() {
   float air = exp(-height / 0.011) * 0.80 + exp(-height / 0.045) * 0.30;
   vec3 halo = mix(vec3(0.10, 0.33, 0.95), vec3(0.55, 0.80, 1.0), exp(-height / 0.010)) * air * rimLight;
   float away = length(ray - u_sun);
-  vec3 sunshine = vec3(1.0, 0.97, 0.90) * smoothstep(0.0075, 0.0050, away) * 2.0
+  vec3 sunshine = vec3(1.0, 0.97, 0.90) * (1.0 - smoothstep(0.0050, 0.0075, away)) * 2.0
     + vec3(1.0, 0.86, 0.62) * 0.0032 / (away * away * 90.0 + away * 1.1 + 0.0032) * 1.25
     + vec3(0.55, 0.62, 0.85) * 0.05 * exp(-away * 6.0);
   vec3 sky = SPACE + halo + sunshine;
@@ -112,7 +112,7 @@ void main() {
     shade = 0.86 + 0.14 * smoothstep(0.1, 0.9, here.y);
     if (u_relief > 0.5) {
       // Light comes from one side: compare with the cloud a little nearer to the sun.
-      vec3 side = normalize(u_sun - n * sun);
+      vec3 side = normalize(u_sun - n * sun + 1e-6);
       vec2 nearer = cloudAt(normalize(n + side * 0.007));
       shade *= clamp(1.0 + (here.y - nearer.y) * 1.5, 0.66, 1.10);
       over(acc, vec3(0.0, 0.02, 0.05), nearer.x * (1.0 - cloud) * 0.42 * day * u_cloudy);
@@ -130,7 +130,8 @@ void main() {
   // Air: thin in the middle, thick towards the edge.
   float thick = pow(1.0 - facing, 3.2);
   over(acc, mix(vec3(0.22, 0.47, 0.92), vec3(0.62, 0.82, 1.0), thick), (0.05 + 0.80 * thick) * smoothstep(-0.18, 0.30, sun));
-  acc.rgb += vec3(1.0, 0.45, 0.18) * exp(-pow((sun + 0.02) / 0.06, 2.0)) * 0.06;
+  float dusk = (sun + 0.02) / 0.06;
+  acc.rgb += vec3(1.0, 0.45, 0.18) * exp(-dusk * dusk) * 0.06;
 
   // Zooming in, all of this gives way to the dark base of the weather map.
   acc *= 1.0 - u_weather;
@@ -169,7 +170,7 @@ in vec4 v_color;
 out vec4 color;
 void main() {
   float r = length(gl_PointCoord - 0.5) * 2.0;
-  color = v_color * smoothstep(1.0, 0.15, r);
+  color = v_color * (1.0 - smoothstep(0.15, 1.0, r));
 }`;
 
 export interface LightPictures {

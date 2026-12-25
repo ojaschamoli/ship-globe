@@ -1,12 +1,9 @@
 import type { Vec3 } from '../astro/sun';
 import { clamp, mix, type Hull } from './hull';
+import { HULL_PAINTS, type HullPaint } from './look';
 import { KIND, paint, Parts, type Look } from './parts';
 
 export { KIND } from './parts';
-
-/** The colours to choose from. Under the waterline every hull is red. */
-export const HULL_PAINTS = { navy: '#1d2f45', black: '#1b1d1f', red: '#84261f', green: '#1d4a3b', grey: '#6d777c', blue: '#1c5288' } as const;
-export type HullPaint = keyof typeof HULL_PAINTS;
 
 /** A light that shows from one angle to another, in degrees from the bow. */
 export interface Lamp {

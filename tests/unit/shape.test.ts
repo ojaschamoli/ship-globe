@@ -131,6 +131,11 @@ describe('making a layer out of a forecast', () => {
     expect(deck(0, 0, 0)).toBe(0);
   });
 
+  test('the sky over the ship keeps its three heights of clouds apart', () => {
+    const sky = shape('sky', [flat(FINE, 80), flat(FINE, 30), flat(FINE, 10)], FINE, FINE, 6);
+    expect([sky.value[mid], sky.mid![mid], sky.high![mid]]).toEqual([80, 30, 10]);
+  });
+
   test('air, gusts, clouds and pressure are shown as they come', () => {
     for (const layer of ['air', 'gusts', 'clouds', 'pressure'] as const) {
       const made = shape(layer, [flat(FINE, 17)], FINE, FINE, 6);

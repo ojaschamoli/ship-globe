@@ -2,7 +2,7 @@ import type { Runs } from './catalogue';
 import { meter } from './meter';
 import { runSave, type Order, type Outcome } from './save';
 import { Server } from './server';
-import { WeatherSource, type Ask, type Frame } from './source';
+import { fieldsOf, WeatherSource, type Ask, type Frame } from './source';
 import { DiskVault } from './vault';
 
 /** From the page. refresh and now are the right time: the clock of the device may be wrong. */
@@ -28,7 +28,7 @@ const working = new Map<number, AbortController>();
 
 /** The page gets the numbers themselves, not a copy. */
 const hand = (id: number, frame: Frame, last: boolean): void =>
-  tell({ id, frame, last }, [...new Set([frame.value, frame.u, frame.v, frame.period, frame.own].flatMap((f) => (f ? [f.buffer as ArrayBuffer] : [])))]);
+  tell({ id, frame, last }, [...new Set(fieldsOf(frame).map((f) => f.buffer as ArrayBuffer))]);
 
 self.addEventListener('message', async ({ data }: MessageEvent<Job>) => {
   if ('stop' in data) return working.get(data.stop)?.abort();

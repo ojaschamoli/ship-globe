@@ -22,7 +22,18 @@ describe('the ships the owner has worked on', () => {
     leaveShip(12_000, false);
     const { settings } = await start();
     expect(settings.ship).toBeNull();
-    expect(settings.former).toEqual([{ ship: 'Example Star', from: 0, until: 5000 }, { ship: 'Example Moon', from: 9000, until: 12_000 }]);
+    expect(settings.former).toMatchObject([{ ship: 'Example Star', from: 0, until: 5000 }, { ship: 'Example Moon', from: 9000, until: 12_000 }]);
+  });
+
+  test('a new ship starts with a look of its own, and the former one keeps its own', async () => {
+    const { settings: first, choose, joinShip, leaveShip } = await start();
+    expect(first).toMatchObject({ size: { length: 183, beam: 32 }, paint: 'navy', laden: true });
+    choose({ ship: 'Example Star', size: { length: 120, beam: 20 }, paint: 'red', laden: false });
+    leaveShip(5000, false);
+    joinShip('Example Moon', 9000);
+    const { settings } = await start();
+    expect(settings).toMatchObject({ size: { length: 183, beam: 32 }, paint: 'navy', laden: true });
+    expect(settings.former).toEqual([{ ship: 'Example Star', from: 0, until: 5000, size: { length: 120, beam: 20 }, paint: 'red' }]);
   });
 
   test('who starts the app at home has left no ship', async () => {

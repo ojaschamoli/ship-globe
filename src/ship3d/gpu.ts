@@ -1,4 +1,4 @@
-import { GLSL3, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, RawShaderMaterial, RGBAFormat, Scene, WebGLRenderTarget, type IUniform, type RenderTargetOptions, type WebGLRenderer } from 'three';
+import { GLSL3, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, RawShaderMaterial, RGBAFormat, Scene, WebGLRenderTarget, type IUniform, type Camera, type Material, type RenderTargetOptions, type WebGLRenderer } from 'three';
 
 /** Every shader starts like this: a phone would otherwise round what it reads from a texture. */
 export const PRECISE = /* glsl */ `
@@ -27,6 +27,13 @@ export function sheet(width: number, height: number, options: RenderTargetOption
   return new WebGLRenderTarget(width, height, { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false, generateMipmaps: false, ...options });
 }
 
+/** Lets the graphics chip compile all shaders of a scene while the page goes on. Without this, the first use of each would stop everything. */
+export async function compile(renderer: WebGLRenderer, scene: Scene, camera: Camera): Promise<void> {
+  // Where the chip cannot tell when it is ready, waiting for it would only write a warning.
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(scene, camera);
+  else renderer.compile(scene, camera);
+}
+
 /** Draws pictures into memory, not on the screen. */
 export class Painter {
   private readonly quad = new Mesh(new PlaneGeometry(2, 2));
@@ -53,6 +60,11 @@ export class Painter {
     renderer.render(this.scene, this.camera);
     renderer.setRenderTarget(null);
     target.scissorTest = false;
+  }
+
+  /** Compiles shaders that are used on their own. */
+  warm(materials: Material[]): Promise<void> {
+    return compile(this.renderer, new Scene().add(...materials.map((material) => new Mesh(this.quad.geometry, material))), this.camera);
   }
 
   dispose(): void {

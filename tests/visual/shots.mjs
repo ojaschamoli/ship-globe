@@ -20,6 +20,8 @@ export const SCREENS = {
   fresh: { width: 360, height: 800, deviceScaleFactor: 1 },
   /** What is left of a phone's screen between the bars of a browser. */
   short: { width: 360, height: 640, deviceScaleFactor: 1 },
+  /** The same, for Ship view at many sizes. */
+  small: { width: 360, height: 640, deviceScaleFactor: 1 },
   tall: { width: 412, height: 915, deviceScaleFactor: 1 },
   tablet: { width: 800, height: 1280, deviceScaleFactor: 1 },
   wide: { width: 1280, height: 800, deviceScaleFactor: 1 },
@@ -119,7 +121,7 @@ const checkLayout = (page) =>
   page.evaluate(() => {
     const found = [];
     const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.console', '.tabs', '.hint', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
+    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.chart-button', '.console', '.tabs', '.hint', '.note:not(:empty)', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
     const boxes = panels.map(([name, e]) => [name, e.getBoundingClientRect()]);
     const sheet = document.querySelector('.sheet:not([hidden])');
     const place = sheet?.scrollTop;
@@ -145,7 +147,7 @@ const checkLayout = (page) =>
     // Every word must lie inside its own button or panel.
     const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = words.nextNode(); node; node = words.nextNode()) {
-      const home = node.parentElement.closest('button, .card, .console, .hint, .pick label');
+      const home = node.parentElement.closest('button, .card, .console, .hint, .note, .pick label');
       if (!home || !node.textContent.trim() || !seen(node.parentElement) || node.parentElement.closest('.days, #map')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
@@ -203,6 +205,56 @@ const shipOnScreen = (page) =>
     const p = map.project([s.lon, s.lat]);
     return { x: p.x + map.getContainer().offsetLeft, y: p.y, lon: s.lon, lat: s.lat };
   });
+
+/** Fingers on the screen, as many as there are ways from one place to another. */
+async function touch(page, ways, { steps = 8, pause = 40 } = {}) {
+  const cdp = await page.context().newCDPSession(page);
+  const points = (share) => ways.map(([[x, y], [toX, toY]], id) => ({ id, x: x + (toX - x) * share, y: y + (toY - y) * share }));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(0) });
+  for (let i = 1; i <= steps; i++) {
+    await page.waitForTimeout(pause);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(i / steps) });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+/** Two fingers around the middle of the map, moving apart or together. */
+async function pinch(page, from, to) {
+  const { x, y, width, height } = await page.locator('#map').boundingBox();
+  const [middle, high] = [x + width / 2, y + height * 0.45];
+  await touch(page, [-1, 1].map((side) => [[middle + (side * from) / 2, high], [middle + (side * to) / 2, high]]));
+}
+
+/** Puts a finger on the time slider. */
+const seek = async (page, ms) => {
+  const [from, to] = await page.evaluate(() => window.shipGlobe.store.range(Date.now()));
+  const { x, y, width, height } = await page.locator('.scale').boundingBox();
+  await page.mouse.click(x + (width * (ms - from)) / (to - from), y + height / 2);
+};
+
+/** Ship view has been built, in a quiet moment on the weather map. */
+const built = (page) => page.waitForFunction(() => window.shipGlobe.view.built || window.shipGlobe.view.failed, null, { timeout: 45_000 });
+/** From the closest view of the map to the ship, as a computer without a graphics chip likes it. The step before may have left Ship view open. */
+async function enterDeck(page) {
+  if (await page.evaluate(() => window.shipGlobe.view.open)) return onDeck(page);
+  await closest(page);
+  await built(page);
+  await page.tap('.ship-button');
+  await page.evaluate(() => {
+    const { view } = window.shipGlobe;
+    view.quality.level = 3;
+    view.fit();
+  });
+  await onDeck(page);
+}
+/** The flight is over, and the sea is the one of the forecast. */
+const onDeck = (page) => page.waitForFunction(() => (({ view, outlook }) => view.stage === 'here' && !outlook.waits)(window.shipGlobe), null, { timeout: 45_000 }).then(() => page.waitForTimeout(600));
+const offDeck = (page) => page.waitForFunction(() => !window.shipGlobe.view.active && window.shipGlobe.ready(), null, { timeout: 30_000 });
+/** The closest view of the map, with the ship in the middle. */
+const closest = async (page) => {
+  const { lon, lat } = await shipOnScreen(page);
+  await look(page, { lon, lat, closer: 6.2 });
+};
 
 const clock = (page) => page.evaluate(() => ({ time: window.shipGlobe.clock.time, live: window.shipGlobe.clock.live, playing: window.shipGlobe.clock.playing }));
 const HOUR = 3_600_000;
@@ -280,6 +332,296 @@ const STEPS = {
     }
     expect(views.join() === '4.3,2.5,0', `Back goes through ${views.join()} instead of 4.3,2.5,0`);
   },
+  /** Ship view: down to the ship, around it, and ahead in time. */
+  async deck(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const stand = () => page.evaluate(() => JSON.stringify(window.shipGlobe.view.orbit.stand));
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    const { width, height } = page.viewportSize();
+    await closest(page);
+    await built(page);
+    const { x, y } = await shipOnScreen(page);
+    await page.touchscreen.tap(x, y);
+    await page.waitForFunction(() => window.shipGlobe.view.opacity > 0.9, null, { timeout: 20_000 });
+    await shot('deck-flight');
+    await onDeck(page);
+    await layout('Ship view');
+    await shot('deck');
+    expect(/^12\.6 kn {2}\d{3}°$/.test(await text('.motion')) && /^Waves \d\.\d m$/.test(await text('.height')) && /^Wind \d+ kn, .+ (bow|beam|ahead|astern|side)$/.test(await text('.off-bow')), `Ship view says "${await text('.motion')}", "${await text('.height')}" and "${await text('.off-bow')}"`);
+    expect((await text('.state')) === 'GPS ok', `Ship view says "${await text('.state')}" about the position`);
+
+    // Under Ship view the map neither draws nor loads anything.
+    const drawn = await page.evaluate(async () => {
+      let n = 0;
+      const count = () => n++;
+      window.shipGlobe.map.on('render', count);
+      await new Promise((go) => setTimeout(go, 1500));
+      window.shipGlobe.map.off('render', count);
+      return n;
+    });
+    expect(drawn === 0, `under Ship view the map is drawn ${drawn} times`);
+
+    // One finger walks around the ship. Whoever has done it needs no advice.
+    expect((await text('.note')) === 'Drag to walk around your ship', `the words over the picture are "${await text('.note')}"`);
+    const before = await stand();
+    await touch(page, [[[width * 0.7, height * 0.4], [width * 0.3, height * 0.45]]]);
+    await page.waitForTimeout(800);
+    expect((await stand()) !== before, 'a finger does not walk around the ship');
+    expect((await text('.note')) === '', 'the advice stays after the first walk');
+    await shot('deck-walked');
+
+    // Another time has another sea, and playing runs through it.
+    const calm = [await text('.off-bow'), await text('.height')].join();
+    await seek(page, at + 14 * HOUR);
+    await onDeck(page);
+    expect([await text('.off-bow'), await text('.height')].join() !== calm, 'hours later wind and waves are the same');
+    expect((await text('.state')) === 'If it keeps this course and speed', `hours later Ship view says "${await text('.state')}" about the position`);
+    await layout('Ship view later');
+    await shot('deck-later');
+    const then = (await clock(page)).time;
+    await page.tap('.play');
+    await page.waitForFunction((then) => window.shipGlobe.clock.time > then + 3 * 3_600_000, then, { timeout: 25_000 }).catch(() => problems.push('Play does not run in Ship view'));
+    await page.tap('.play');
+
+    // The card opens and shows everything about this moment.
+    await page.tap('.card .fold');
+    await page.waitForFunction(() => ![...document.querySelectorAll('.card .cell b')].some((e) => e.textContent.includes('…')), null, { timeout: 20_000 });
+    expect((await page.locator('.card .cell:visible').count()) === 9, `the open card has ${await page.locator('.card .cell:visible').count()} values`);
+    await layout('Ship view with the open card');
+    await shot('deck-open');
+    await page.tap('.card .fold');
+  },
+  /** Ship view: past the end of the estimate, in red, and back to the map. */
+  async leave(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    await enterDeck(page);
+    // Nobody knows where the ship will be in five days. Its last known place has a forecast, but that is not the ship's sea.
+    await seek(page, at + 120 * HOUR);
+    await page.waitForFunction(() => seen('.off-bow') === "The ship's position is not known", null, { timeout: 5000 }).catch(async () => problems.push(`in five days Ship view says "${await text('.off-bow')}"`));
+    expect((await text('.height')) === '' && (await text('.state')) === 'The estimate ends after 24 hours', `in five days Ship view says "${await text('.height')}" and "${await text('.state')}"`);
+    await page.waitForTimeout(500);
+    await layout('Ship view without a position');
+    await shot('deck-unknown');
+    await page.evaluate(() => window.shipGlobe.clock.goLive());
+    await onDeck(page);
+
+    // In red there is nothing green or blue.
+    await page.tap('.menu-button');
+    await page.tap('[data-do=light]');
+    await page.tap('#light .choices label:has([value=red])');
+    await page.waitForFunction(() => document.body.dataset.light === 'red', null, { timeout: 3000 });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    const { red, other } = await brightest(page);
+    expect(other <= 2 && red > 100, `Ship view in red: the brightest red is ${red}, and the brightest green or blue ${other}`);
+    problems.push(...(await dimText(page)));
+    await shot('deck-red');
+    await page.tap('.menu-button');
+    await page.tap('[data-do=light]');
+    await page.tap('#light .choices label:has([value=day])');
+
+    // Back closes what lies on top, then leads to the closest view of the map around the ship, and then out as before.
+    expect(await page.evaluate(() => window.shipGlobe.back()) && !(await page.isVisible('#light')) && (await page.evaluate(() => window.shipGlobe.view.open)), 'Back does not close the sheet first');
+    expect(await page.evaluate(() => window.shipGlobe.back()), 'Back leaves the app from Ship view');
+    await offDeck(page);
+    const view = await page.evaluate(() => {
+      const { map, watch, clock, globe } = window.shipGlobe;
+      const { lon, lat } = watch.at(clock.time);
+      const c = map.getCenter();
+      return { size: +globe.size.toFixed(1), off: Math.hypot(c.lng - lon, c.lat - lat), hidden: map.getContainer().style.visibility };
+    });
+    expect(view.size === 6.2 && view.off < 0.05 && !view.hidden, `Back leads to ${JSON.stringify(view)}`);
+    await settled(page);
+    await layout('back on the map');
+    await shot('deck-left');
+
+    // Two fingers: closer than the closest view of the map, and out again.
+    await pinch(page, 60, 260);
+    await page.waitForFunction(() => window.shipGlobe.view.open, null, { timeout: 3000 }).catch(() => problems.push('two fingers do not lead from the map to Ship view'));
+    await onDeck(page);
+    for (let i = 0; i < 6 && (await page.evaluate(() => window.shipGlobe.view.open)); i++) await pinch(page, 260, 40);
+    expect(!(await page.evaluate(() => window.shipGlobe.view.open)), 'two fingers do not lead back to the map');
+    await offDeck(page);
+    expect(await page.evaluate(() => window.shipGlobe.globe.weather === 1), 'after Ship view the map is not the weather map');
+  },
+  /** The sheet with the name and the look of the ship, and the ship that comes of it. */
+  async paint(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const { width, height } = page.viewportSize();
+    const open = async () => {
+      await page.tap('.menu-button');
+      await page.tap('[data-do=look]');
+      await page.waitForSelector('#my-ship:visible');
+    };
+    const fill = async (fields, paint, cargo) => {
+      for (const [name, value] of Object.entries(fields)) await page.fill(`#my-ship [name=${name}]`, value);
+      await page.tap(`#my-ship label:has([value=${paint}])`);
+      await page.tap(`#my-ship label:has([value=${cargo}])`);
+    };
+    await open();
+    for (const [w, h] of [[360, 640], [800, 360], [width, height]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(300);
+      problems.push(...(await checkLayout(page)).map((p) => `the look of the ship at ${w} by ${h}: ${p}`));
+      await shot(`my-ship-${w}x${h}`);
+    }
+    const now = await page.evaluate(() => ['ship', 'length', 'beam'].map((n) => document.querySelector(`#my-ship [name=${n}]`).value).concat([...document.querySelectorAll('#my-ship :checked')].map((e) => e.value)).join());
+    expect(now === ',183,32,navy,laden', `at first the ship is ${now}`);
+    await fill({ ship: 'Example Moon', length: '20', beam: '42' }, 'red', 'empty');
+    await page.click('#my-ship .wide:not(.quiet)');
+    expect((await page.textContent('#my-ship .wrong')) === 'Length is between 60 and 400 metres' && (await page.isVisible('#my-ship')), 'a ship of 20 metres is taken');
+    problems.push(...(await checkLayout(page)).map((p) => `a ship that is too short: ${p}`));
+    await fill({ length: '244' }, 'red', 'empty');
+    await page.click('#my-ship .wide:not(.quiet)');
+    expect(!(await page.isVisible('#my-ship')), 'the sheet stays open after saving');
+    await enterDeck(page);
+    const look = await page.evaluate(() => `${window.shipGlobe.view.built} ${window.shipGlobe.view.scene.draught < window.shipGlobe.view.scene.tanker.hull.draught.laden}`);
+    expect(look === '[244,42,"red","EXAMPLE MOON"] true', `in Ship view the ship is ${look}`);
+    await shot('my-ship');
+
+    // The sheet opens over Ship view too, and the new look is there without going back to the map.
+    await open();
+    await fill({ ship: '', length: '183', beam: '32' }, 'navy', 'laden');
+    await page.click('#my-ship .wide:not(.quiet)');
+    await page.waitForFunction(() => window.shipGlobe.view.built === '[183,32,"navy",""]', null, { timeout: 30_000 }).catch(async () => problems.push(`after the change the ship is ${await page.evaluate(() => window.shipGlobe.view.built)}`));
+    await page.waitForTimeout(500);
+    await shot('my-ship-changed');
+    await page.tap('.chart-button');
+    await offDeck(page);
+  },
+  /** Ship view at many sizes. */
+  async decks(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    await enterDeck(page);
+    const sizes = [[360, 740], [360, 560], [412, 700], [600, 700], [1000, 560], [1280, 620], [800, 360], [800, 300], [915, 330], [360, 640]];
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(500);
+      problems.push(...(await checkLayout(page)).map((p) => `Ship view at ${width} by ${height}: ${p}`));
+      const { gap, picture } = await page.evaluate(() => {
+        const [a, b] = ['#ship-view canvas', '.console'].map((s) => document.querySelector(s).getBoundingClientRect());
+        return { gap: b.top - a.bottom, picture: a.height / innerHeight };
+      });
+      expect(Math.abs(gap) <= 1 && picture > 0.4, `at ${width} by ${height} the picture ends ${gap} above the console and takes ${picture.toFixed(2)} of the screen`);
+      await shot(`deck-${width}x${height}`);
+    }
+  },
+  /** The app sleeps for hours, and Android takes the graphics chip away from Ship view, and from the map under it. */
+  async resets(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    await enterDeck(page);
+    // Nothing is drawn while the app sleeps. The first picture afterwards is hours after the last one.
+    await page.evaluate(() => {
+      const [draw, now] = [window.requestAnimationFrame.bind(window), performance.now.bind(performance)];
+      window.slept = 0;
+      window.requestAnimationFrame = (f) => draw((ms) => f(ms + window.slept));
+      performance.now = () => now() + window.slept;
+    });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => (window.slept = 5 * 3_600_000));
+    await page.waitForTimeout(1500);
+    const awake = await page.evaluate(() => {
+      const { view, clock } = window.shipGlobe;
+      return { stage: view.stage, still: view.scene.stance.every((v) => Math.abs(v) < 12), live: clock.live };
+    });
+    expect(awake.stage === 'here' && awake.still && awake.live, `after hours in the background Ship view is ${JSON.stringify(awake)}`);
+    await shot('deck-awake');
+    // The graphics chip is taken away, as after a long time in the background: the picture comes back by itself, from the same side.
+    const stand = await page.evaluate(() => JSON.stringify(window.shipGlobe.view.orbit.stand.eye.map(Math.round)));
+    await page.evaluate(() => window.shipGlobe.view.scene.renderer.forceContextLoss());
+    await page.waitForFunction(() => !window.shipGlobe.view.lit, null, { timeout: 5000 });
+    await onDeck(page);
+    await shot('deck-again');
+    expect((await page.locator('#ship-view canvas').count()) === 1, 'after a reset of the graphics chip there are several pictures');
+    const again = await page.evaluate(() => JSON.stringify(window.shipGlobe.view.orbit.stand.eye.map(Math.round)));
+    expect(again === stand, `after a reset of the graphics chip the camera is at ${again} instead of ${stand}`);
+    problems.splice(0, problems.length, ...problems.filter((p) => !/WebGL.*[Cc]ontext|CONTEXT_LOST/.test(p)));
+
+    // Whoever changes their mind on the way back sees the map, not the last picture standing still.
+    await page.tap('.chart-button');
+    const turned = await page.evaluate(() => {
+      const { view } = window.shipGlobe;
+      const { stage } = view;
+      document.querySelector('.ship-button').click();
+      return [stage, view.stage, getComputedStyle(view.canvas).display].join();
+    });
+    expect(turned === 'up,down,none', `turning round on the way back to the map gives ${turned}`);
+    await onDeck(page);
+
+    // The chip goes just when the first picture is made. That the old picture fails, and says so late, is no reason to give up the new one.
+    await page.tap('.chart-button');
+    await offDeck(page);
+    await page.evaluate(() => {
+      const { scene } = window.shipGlobe.view;
+      scene.start = () => {
+        scene.renderer.forceContextLoss();
+        return new Promise((_, no) => setTimeout(() => no(new Error('gone')), 400));
+      };
+    });
+    await page.tap('.ship-button');
+    await onDeck(page).catch(() => problems.push('a graphics chip that is reset during the flight closes Ship view for good'));
+    problems.splice(0, problems.length, ...problems.filter((p) => !/WebGL.*[Cc]ontext|CONTEXT_LOST/.test(p)));
+
+    // The map loses its chip while nobody sees it, and is whole again afterwards.
+    await page.evaluate(() => {
+      window.chip = window.shipGlobe.map.getCanvas().getContext('webgl2').getExtension('WEBGL_lose_context');
+      window.chip.loseContext();
+    });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.chip.restoreContext());
+    await page.waitForTimeout(300);
+    await page.tap('.chart-button');
+    await offDeck(page);
+    await settled(page);
+    await page.waitForTimeout(800);
+    await shot('deck-map-again');
+    const missing = await page.evaluate(() => ['light', 'field', 'flow', 'route'].filter((id) => !window.shipGlobe.map.getLayer(id)));
+    if (missing.length) problems.push(`after a reset of the graphics chip under Ship view these are gone: ${missing.join(', ')}`);
+    problems.splice(0, problems.length, ...problems.filter((p) => !/WebGL context|CONTEXT_LOST|custom layer/i.test(p)));
+  },
+  /** Ship view without a forecast, and on a device that cannot draw it. */
+  async nothing(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    await enterDeck(page);
+    // Without a connection there is no sea for a later day, and Ship view says so instead of showing one.
+    page.link.online = false;
+    await seek(page, at + 21 * HOUR);
+    await page.waitForFunction(() => seen('.off-bow') === 'No forecast for this time' && seen('.height') === '', null, { timeout: 20_000 }).catch(async () => problems.push(`without a forecast Ship view says "${await text('.off-bow')}" and "${await text('.height')}"`));
+    await page.waitForTimeout(600);
+    problems.push(...(await checkLayout(page)).map((p) => `Ship view without a forecast: ${p}`));
+    await shot('deck-no-forecast');
+    page.link.online = true;
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => /^Wind/.test(seen('.off-bow')), null, { timeout: 30_000 }).catch(() => problems.push('in Ship view the forecast does not come back with the connection'));
+    await page.tap('.now');
+    problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
+
+    // This device cannot draw it after all: the map comes back, and says why.
+    await page.tap('.chart-button');
+    await offDeck(page);
+    await page.evaluate(() => {
+      const { view } = window.shipGlobe;
+      view.drop();
+      const get = HTMLCanvasElement.prototype.getContext;
+      window.whole = () => (HTMLCanvasElement.prototype.getContext = get);
+      HTMLCanvasElement.prototype.getContext = function (kind, ...more) {
+        return /webgl/.test(kind) ? null : get.call(this, kind, ...more);
+      };
+    });
+    await page.tap('.ship-button');
+    await page.waitForFunction(() => seen('.note') === 'This device could not draw your ship', null, { timeout: 20_000 }).catch(async () => problems.push(`a device that cannot draw the ship says "${await text('.note')}"`));
+    expect(!(await page.evaluate(() => window.shipGlobe.view.open)), 'Ship view stays open although it cannot be drawn');
+    problems.push(...(await checkLayout(page)).map((p) => `no Ship view: ${p}`));
+    await shot('deck-failed');
+    await page.evaluate(() => window.whole());
+    await page.tap('.ship-button');
+    await onDeck(page);
+    problems.splice(0, problems.length, ...problems.filter((p) => !/WebGL context/i.test(p)));
+  },
   /** Nothing moves on the resting planet, so it must hardly cost any battery. */
   async rest(page, shot, problems) {
     await page.waitForTimeout(1600);
@@ -324,8 +666,8 @@ const STEPS = {
     await page.waitForSelector('#check:visible');
     problems.push(...(await checkLayout(page)));
     await page.tap('[data-do=test]');
-    const report = await page.waitForFunction(() => /^\d+ pictures.*/s.exec([...document.querySelectorAll('.checks dd')].map((d) => d.textContent).find((t) => /pictures a second/.test(t)) ?? '')?.[0], null, { timeout: 45_000 }).then((h) => h.jsonValue());
-    if (!/^\d+ pictures a second on average, \d+ in the slowest moments\nQuality [1-4] of 4\nScreen \d+ by \d+, drawn at \d+ by \d+\nGraphics: \S/.test(report)) problems.push(`the report of the smoothness test is wrong: ${report}`);
+    const report = await page.waitForFunction(() => /^\d+ pictures.*/s.exec([...document.querySelectorAll('.checks dd')].map((d) => d.textContent).find((t) => /pictures a second/.test(t)) ?? '')?.[0], null, { timeout: 100_000 }).then((h) => h.jsonValue());
+    if (!/^\d+ pictures a second on average, \d+ in the slowest moments\nQuality [1-4] of 4\nShip view: \d+ pictures a second on average, \d+ in the slowest moments, quality [1-4] of 4\nScreen \d+ by \d+, drawn at \d+ by \d+\nGraphics: \S/.test(report)) problems.push(`the report of the smoothness test is wrong: ${report}`);
     await shot('report');
     await page.tap('#check [data-do=copy]');
     await page.waitForTimeout(300);
@@ -784,7 +1126,10 @@ const APP = {
     page.link.delay = 0;
     const before = page.link.bytes;
     await page.tap('[data-do=save]');
-    await page.waitForFunction(() => /^Saved .* It lasts until/.test(document.querySelector('#saved .saved').textContent), null, { timeout: 100_000 });
+    // Near its limit a save leaves out the last hours of the layers that matter less, and says so.
+    await page.waitForFunction(() => /^Saved .* (It lasts|pressure last) until/.test(document.querySelector('#saved .saved').textContent) && window.shipGlobe.keeper.share === null, null, { timeout: 100_000 });
+    const { until, restUntil } = await page.evaluate(() => window.shipGlobe.keeper.saved);
+    expect(until > at + 6.5 * 24 * HOUR && restUntil > at + 6 * 24 * HOUR, `the save lasts ${((until - at) / 24 / HOUR).toFixed(1)} days, and ${((restUntil - at) / 24 / HOUR).toFixed(1)} for the other layers`);
     const megabytes = (page.link.bytes - before) / 1e6;
     expect(megabytes > 10 && megabytes <= 25, `one save takes ${megabytes.toFixed(1)} MB`);
     await shot('saved');
@@ -1182,7 +1527,7 @@ const APP = {
 
     await page.tap('.menu-button');
     expect((await text('.recording')) === 'Paused', `the menu says that the recorder is "${await text('.recording')}"`);
-    expect((await entries()) === "Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
+    expect((await entries()) === "Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name and look of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
     await layout('the menu ashore');
     await shot('menu-ashore');
     await page.tap('[data-do=recorder]');
@@ -1313,14 +1658,59 @@ const APP = {
   },
 };
 
+Object.assign(APP, {
+  /** Ship view in the app: the ship lies in a port, and then its owner has left it. */
+  async berth(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    await page.fill('[name=ship]', 'Example Star');
+    await page.tap('#welcome .wide');
+    await page.evaluate(() => {
+      const berth = device.fix({ lat: 51.885, lon: 4.29, speedKn: 0, course: null }, 5);
+      device.tell({ gps: 'ok', heading: 200, recording: true, ship: { ...berth, time: Date.now() } });
+    });
+    await page.waitForTimeout(2200);
+    await opened(page);
+    await page.tap('.menu-button');
+    await page.tap('[data-do=look]');
+    expect((await page.inputValue('#my-ship [name=ship]')) === 'Example Star', `the sheet has the name "${await page.inputValue('#my-ship [name=ship]')}"`);
+    await page.fill('#my-ship [name=ship]', ' Example Moon ');
+    await page.click('#my-ship .wide:not(.quiet)');
+    await page.waitForFunction(() => document.querySelector('.card h1').textContent === 'Example Moon', null, { timeout: 2000 }).catch(async () => problems.push(`after the change the ship is called "${await page.textContent('.card h1')}"`));
+    await closest(page);
+    await built(page);
+    // Two fingers look closer at the port, not at the ship.
+    await pinch(page, 60, 200);
+    await page.waitForTimeout(600);
+    expect(!(await page.evaluate(() => window.shipGlobe.view.open)), 'in port two fingers lead to Ship view');
+    await enterDeck(page);
+    expect((await text('.height')) === 'No wave forecast' && /^Wind \d+ kn, /.test(await text('.off-bow')), `in a port Ship view says "${await text('.height')}" and "${await text('.off-bow')}"`);
+    problems.push(...(await checkLayout(page)).map((p) => `in a port: ${p}`));
+    await shot('berth');
+
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=leave]');
+    await page.waitForTimeout(400);
+    problems.push(...(await checkLayout(page)).map((p) => `leaving over Ship view: ${p}`));
+    await page.tap('[data-do=left]:visible');
+    await page.evaluate(() => device.tell({ mode: 'left', ship: null, me: device.fix({ lat: 51.92, lon: 4.48, speedKn: 0, course: null }) }));
+    await offDeck(page).catch(() => problems.push('Ship view stays open without a ship'));
+    await settled(page);
+    expect((await page.textContent('.card h1')) === 'No ship' && (await page.locator('.ship:visible').count()) === 0, `without a ship the card says "${await page.textContent('.card h1')}"`);
+    problems.push(...(await checkLayout(page)).map((p) => `after leaving the ship: ${p}`));
+    await shot('berth-left');
+  },
+});
+
 /** Which steps run on which screen, the longest first. Together they cover every step and every screen. */
 const PLAN = {
-  phone: ['planet', 'rest', 'controls', 'smoothness'],
+  phone: ['planet', 'rest', 'controls', 'smoothness', 'deck', 'leave', 'paint'],
   fresh: ['lines'],
-  wide: ['planet', 'weather', 'find', 'light', 'turn', 'offline', 'layers'],
+  wide: ['planet', 'weather', 'find', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
   short: ['layout'],
-  tablet: ['planet', 'controls'],
-  tall: ['planet', 'find', 'light', 'back', 'edges', 'dateline', 'turn', 'lost'],
+  small: ['decks', 'resets', 'nothing'],
+  tablet: ['planet', 'controls', 'deck', 'leave'],
+  tall: ['planet', 'find', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
   start: Object.keys(STARTS),
   app: Object.keys(APP),
 };

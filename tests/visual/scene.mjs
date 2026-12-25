@@ -32,6 +32,8 @@ const SEAS = {
   calm: { windKn: 5, windFrom: 90, waves: { metres: 0.4, from: 90, seconds: 4 }, swell: null },
   breeze: { windKn: 18, windFrom: 250, waves: { metres: 2.1, from: 250, seconds: 6.4 }, swell: { metres: 1.2, from: 330, seconds: 11 } },
   swell: { windKn: 6, windFrom: 40, waves: { metres: 2.6, from: 200, seconds: 13 }, swell: { metres: 2.5, from: 200, seconds: 14 } },
+  port: { windKn: 11, windFrom: 250, waves: { metres: 0.2, from: 250, seconds: 1.9 }, swell: null },
+  gust: { windKn: 28, windFrom: 250, waves: { metres: 0.52, from: 250, seconds: 2.6 }, swell: null },
   storm: { windKn: 45, windFrom: 300, waves: { metres: 8, from: 300, seconds: 11.5 }, swell: { metres: 3, from: 280, seconds: 15 } },
 };
 
@@ -90,6 +92,12 @@ const SHIPS = {
   dark: { moment: { ...AT, ms: Date.UTC(2026, 11, 10, 2, 0), sea: SEAS.calm, ...sky(0.05, 0, 0) }, ship: MR, eye: { around: 300, far: 260, up: 20, at: [0, 30, 0] } },
   rain: { moment: { ...AT, sea: SEAS.breeze, ...sky(1, 0.8, 0.5, 3) }, ship: MR, eye: { around: 20, far: 260, up: 30 } },
   stormy: { moment: { ...AT, sea: SEAS.storm, ...sky(0.9, 0.6, 0, 1), speedKn: 8 }, ship: MR, eye: { around: 20, far: 300, up: 30, at: [0, 8, 0] } },
+  /** The first pictures of the flight down from the map. */
+  dive: { moment: { ...AT, ms: Date.UTC(2026, 11, 24, 19, 45), sea: SEAS.breeze, ...sky(0.3, 0, 0.2) }, ship: MR, eye: { around: 180, far: 1, up: 2600 } },
+  dives: { moment: FAIR, ship: MR, eye: { around: 180, far: 1, up: 1300 } },
+  /** A light breeze in a harbour under the full Moon. */
+  harbour: { moment: { ms: Date.UTC(2026, 11, 24, 20), lon: 4.3, lat: 51.9, course: 200, speedKn: 0, sea: SEAS.port, ...sky(0.1, 0.1, 0.3) }, ship: MR, eye: { around: 260, far: 300, up: 60 } },
+  harbourday: { moment: { ms: Date.UTC(2026, 11, 24, 12), lon: 4.3, lat: 51.9, course: 200, speedKn: 0, sea: SEAS.port, ...sky(0.1, 0.1, 0.3) }, ship: MR, eye: { around: 260, far: 300, up: 60 } },
   small: { moment: FAIR, ship: { ...MR, length: 100, beam: 16, paint: 'green' }, eye: { around: 100, far: 140, up: 28 } },
   huge: { moment: FAIR, ship: { ...MR, length: 333, beam: 60, paint: 'black' }, eye: { around: 100, far: 430, up: 80 } },
 };

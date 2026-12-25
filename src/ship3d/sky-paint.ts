@@ -107,7 +107,7 @@ float bend(float c, float g) {
 /** How thick the low clouds are at a place, with h from their base to their top. */
 float lowCloud(vec3 p, float h, bool fine) {
   float cover = uCover.x, top = mix(0.6, 1.0, cover);
-  float shape = smoothstep(0.0, 0.14, h) * smoothstep(top, top * 0.35, h);
+  float shape = smoothstep(0.0, 0.14, h) * (1.0 - smoothstep(top * 0.35, top, h));
   if (shape <= 0.0) return 0.0;
   vec2 q = p.xz + uDrift;
   float group = texture(uNoise, vec3(q / 38000.0, 0.13)).b;

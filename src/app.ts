@@ -3,8 +3,8 @@ import { Clock } from './clock';
 import { loadPictures, loadPlaces, loadVoyage, serveTiles } from './data/assets';
 import { lastErrors } from './errors';
 import { Globe } from './globe';
-import { OwnerMarker, PinMarker, ShipMarker } from './map/markers';
-import { zoomFor } from './map/journey';
+import { diving, zoomFor } from './map/journey';
+import { OwnerMarker, PinMarker, SHIP_PIXELS, ShipMarker } from './map/markers';
 import { seaFrom } from './map/sea';
 import { appVersion, inApp, onBack, showBars } from './native/app';
 import { browserDevice, openDevice } from './native/device';
@@ -12,12 +12,17 @@ import { openPosition } from './native/position';
 import { browserSaver, openSaver, type Saving } from './native/saver';
 import { LEVELS, Quality, startRatio } from './quality';
 import { choose, joinShip, leaveShip, settings } from './settings';
-import { typedFix } from './ship/estimate';
+import { typedFix, type ShipNow } from './ship/estimate';
 import { samplePosition } from './ship/sample';
 import { Voyage } from './ship/voyage';
 import { ShipWatch } from './ship/watch';
+import type { Moment } from './ship3d/moment';
+import { Outlook } from './ship3d/outlook';
+import { CALM } from './ship3d/sea-state';
+import { ShipView, type Icon } from './ship3d/view';
 import { testSmoothness } from './smoothness';
 import { aboutText, CREDITS } from './ui/about';
+import { deckText } from './ui/deck-text';
 import { Finder } from './ui/find';
 import { FindSheet } from './ui/find-sheet';
 import { Light, LIGHTS } from './ui/light';
@@ -28,6 +33,7 @@ import { PositionSheet } from './ui/position-sheet';
 import { ON_CARD, readings, WHEN_OPEN } from './ui/readings';
 import { RecorderSheet } from './ui/recorder-sheet';
 import { SavedSheet, savedText } from './ui/saved-sheet';
+import { ShipSheet } from './ui/ship-sheet';
 import { shipText } from './ui/ship-text';
 import { SourcesSheet } from './ui/sources-sheet';
 import { statusLine } from './ui/status';
@@ -52,6 +58,13 @@ const KEEP = 5 * MINUTE;
 const KEEP_FIRST = 20_000;
 /** Between looking where the sun stands. */
 const SUN = 2000;
+/** Ship view gets ready after the map has settled, and the words over it stay for a while. */
+const SETTLED = 3000;
+const READING = 5000;
+/** Hours of forecast for a second of playing: the map shows how weather moves, Ship view how a sea grows. */
+const PACE = { map: 6, ship: 2 };
+/** Knots. A slower ship is not under way. */
+const UNDER_WAY = 1;
 /** Ashore the recorder looks every ten minutes. After longer than this, GPS has lost the owner. */
 const OWNER_FRESH = 15 * MINUTE;
 
@@ -84,7 +97,7 @@ export async function start(): Promise<void> {
         store.answered();
         keepAt = 0;
       }
-      lost = !yes;
+      lost = store.lost = !yes;
     },
   });
   const lookForWeather = (): Promise<boolean> => {
@@ -112,15 +125,18 @@ export async function start(): Promise<void> {
   const quality = new Quality();
   const globe = new Globe(box, store, startRatio(box.clientWidth, box.clientHeight, devicePixelRatio));
   const { map } = globe;
+  let stars: Uint8Array | null = null;
   void loadPictures().then((pictures) => {
     globe.setPictures(pictures);
     watch.sea = seaFrom(pictures.water);
+    stars = new Uint8Array(pictures.stars);
   });
 
   /** Before the first position: somewhere in the time zone that the device is set to. */
   const somewhere: Place = { lon: -new Date().getTimezoneOffset() / 4, lat: 12 };
   const home = (ms = clock.time): Place => watch.at(ms) ?? watch.status.me ?? somewhere;
-  const name = (): string => (watch.status.mode === 'left' ? 'No ship' : settings.ship || (inApp ? 'My ship' : 'Sample ship'));
+  const shipName = (): string => settings.ship || (inApp ? 'My ship' : 'Sample ship');
+  const name = (): string => (watch.status.mode === 'left' ? 'No ship' : shipName());
 
   const sunAt = (ms: number): number => (({ lon, lat }) => sunAltitude(ms, lon, lat))(home(ms));
   /** Its upper edge can be seen from this altitude on, as in the tables. */
@@ -154,7 +170,8 @@ export async function start(): Promise<void> {
     dismiss: () => void position.dismiss(),
     left,
     join: () => welcome.open(''),
-    rename: () => welcome.open(settings.ship ?? ''),
+    look: () => shipSheet.open(settings),
+    chart: leaveShipView,
     recorder: () => void recorder.open(),
     saved: () => void savedSheet.open(),
     find: () => void findSheet.open(),
@@ -177,6 +194,7 @@ export async function start(): Promise<void> {
       // The map goes to the ship here, so the frame loop need not turn the planet to it.
       known = true;
       daysAt = -Infinity;
+      if (view.open) return;
       setPlace(null);
       globe.following = true;
       globe.toPlace(place.lon, place.lat);
@@ -189,14 +207,21 @@ export async function start(): Promise<void> {
     } else {
       choose({ ship });
     }
-    marker.name = ship || 'My ship';
+    dress();
     if (watch.status.gps !== 'ok') void position.allow();
   }, left);
+  const shipSheet = new ShipSheet(ui.sheets, (look) => {
+    choose(look);
+    dress();
+  });
 
   /** The owner works on no ship, from now on or since before they had this app. */
   function left(): void {
     const { recording } = watch.status;
-    void position.choose('left').then(() => leaveShip(watch.now(), recording));
+    void position.choose('left').then(() => {
+      leaveShip(watch.now(), recording);
+      dress();
+    });
   }
 
   const findSheet = new FindSheet(
@@ -216,22 +241,55 @@ export async function start(): Promise<void> {
     void saver.plan(saving);
     keep();
   });
-  const check = new PhoneCheck(ui.sheets, device, position, saver, keeper, watch, appVersion(), () => testSmoothness(globe, clock, home(), quality), () => fadedAt);
+  const check = new PhoneCheck(ui.sheets, device, position, saver, keeper, watch, appVersion(), () => testSmoothness(globe, clock, home(), quality, { view, enter: goToShip, leave: leaveShipView }), () => fadedAt);
 
   const sources = new SourcesSheet(ui.sheets, { net: () => device.net(), weather: lookForWeather, runs: () => forecasts, device: check.report, errors: lastErrors });
   ui.sheets.add('credits', 'Credits', CREDITS);
 
   const marker = new ShipMarker(map, goToShip);
-  marker.name = name();
+  const outlook = new Outlook();
+  const view = new ShipView(document.getElementById('ship-view')!, () => stars, calm);
+  view.onleave = leaveShipView;
+  view.onfail = () => say('This device could not draw your ship');
+  view.onwalk = () => settings.walked || choose({ walked: true });
+  /** The ship on the map and in Ship view gets its name and its looks. */
+  function dress(): void {
+    const { ship, size, paint, laden } = settings;
+    marker.name = shipName();
+    view.setShip({ ...size, paint, laden, name: (ship ?? '').toUpperCase() });
+  }
+  dress();
   const owner = new OwnerMarker(map);
   const pin = new PinMarker(map);
 
+  /** One view closer to the ship. After the closest one on the map comes Ship view. */
   function goToShip(): void {
     const ship = watch.at(clock.time);
     if (!ship) return watch.status.mode === 'left' ? welcome.open('') : positionSheet.open(null);
     setPlace(null);
     globe.following = true;
-    globe.toPlace(ship.lon, ship.lat);
+    const icon = iconOf(ship);
+    if (!globe.toPlace(ship.lon, ship.lat)) view.enter(icon, (moment = momentAt(ship, clock.time)), quality.level);
+  }
+
+  /** Back to the closest view of the map, with the ship in the middle. */
+  function leaveShipView(): void {
+    const ship = watch.at(clock.time);
+    if (ship) globe.putAt(ship.lon, ship.lat);
+    view.leave(ship && iconOf(ship));
+  }
+
+  function iconOf({ lon, lat }: Place): Icon {
+    const { x, y } = map.project([lon, lat]);
+    return { x, y, pixels: SHIP_PIXELS };
+  }
+
+  /** The ship in the sea of the forecast. */
+  function momentAt({ lon, lat, course, speedKn, sure }: ShipNow, ms: number): Moment {
+    const near = store.near(lon, lat);
+    outlook.read(near, sure === 'last-known' || sure === 'unsaved' ? null : { lon, lat }, ms);
+    if (clock.playing) outlook.ahead(near, ms);
+    return { ms, lon, lat, course: course ?? 0, speedKn, sea: outlook.sea ?? CALM, clouds: outlook.clouds, rain: outlook.rain };
   }
 
   /** The first position has come: turns to the ship, unless the owner is looking elsewhere. */
@@ -250,6 +308,10 @@ export async function start(): Promise<void> {
   /** What lies on top goes first: a sheet, a tapped place, then one view further out. */
   back = () => {
     if (ui.sheets.close() || ui.closeOthers()) return true;
+    if (view.open) {
+      leaveShipView();
+      return true;
+    }
     if (!place) return globe.out();
     setPlace(null);
     return true;
@@ -260,6 +322,26 @@ export async function start(): Promise<void> {
     const { lng, lat } = lngLat.wrap();
     setPlace({ lon: lng, lat });
   });
+
+  // Whoever pinches closer than any view of the map wants to see the ship itself.
+  map.on('zoom', ({ originalEvent }) => {
+    const ship = originalEvent && !view.open && watch.at(clock.time);
+    if (!ship || !diving(globe.size, globe.sees(ship.lon, ship.lat), ship.speedKn >= UNDER_WAY)) return;
+    // The fingers are still on the map, but it no longer listens to them.
+    map.stop();
+    map.touchZoomRotate.disable();
+    map.touchZoomRotate.enable();
+    goToShip();
+  });
+
+  /** What Ship view shows, and since when the time in it has been still. */
+  let moment: Moment;
+  let ranAt = 0;
+  /** Words over the picture, until this moment. */
+  let said = { text: '', until: 0 };
+  function say(text: string): void {
+    said = { text, until: performance.now() + READING };
+  }
 
   let last = performance.now();
   let drawnAt = 0;
@@ -283,8 +365,11 @@ export async function start(): Promise<void> {
       clock.setRange((range = next));
       daysAt = -Infinity;
     }
-    clock.tick(seconds, !globe.waiting(clock.time));
+    const before = clock.time;
+    clock.pace = view.open ? PACE.ship : PACE.map;
+    clock.tick(seconds, view.open ? !outlook.waits : !globe.waiting(before));
     const { time } = clock;
+    if (Math.abs(time - before) > seconds * MINUTE) ranAt = now;
     const ship = watch.at(time);
     const { mode, me, recording } = watch.status;
     const here = ship ?? me;
@@ -301,15 +386,27 @@ export async function start(): Promise<void> {
     }
     if (watch.line !== line) globe.route.setPieces((line = watch.line));
     globe.route.sailed = ship?.miles ?? 0;
-    globe.update(time, ship);
-    if (clock.playing) globe.lookAhead(time);
-    marker.update(ship, globe.weather);
-    // Nobody knows where the owner was or will be at another time.
-    owner.update(clock.live ? me : null, !!me && watch.now() - me.time < OWNER_FRESH, ship);
+    if (view.active) {
+      if (ship) moment = momentAt(ship, time);
+      else if (view.open) leaveShipView();
+      view.update(seconds, moment, now - ranAt < 300);
+    }
+    // Under Ship view the map rests.
+    const { covers } = view;
+    box.style.visibility = covers ? 'hidden' : '';
+    if (!covers) {
+      globe.update(time, ship);
+      if (clock.playing) globe.lookAhead(time);
+      marker.update(ship, globe.weather);
+      // Nobody knows where the owner was or will be at another time.
+      owner.update(clock.live ? me : null, !!me && watch.now() - me.time < OWNER_FRESH, ship);
+    }
 
-    const view = globe.weather > 0.5 ? 'weather' : 'planet';
-    ui.setView(view);
-    if (view === 'planet' && place && !globe.flying) setPlace(null);
+    const shows = view.open ? 'ship' : globe.weather > 0.5 ? 'weather' : 'planet';
+    ui.setView(shows);
+    ui.setNote(now < said.until ? said.text : view.late ? 'Getting your ship ready' : covers && !settings.walked ? 'Drag to walk around your ship' : '');
+    if (shows === 'planet' && place && !globe.flying) setPlace(null);
+    if (opened && ship && shows === 'weather' && now - fadedAt > SETTLED && !map.isMoving()) view.prepare(quality.level);
     ui.setTime(time, clock.live, clock.playing, watch.now());
     ui.setFollowing(globe.following);
     ui.setMode(inApp ? mode : 'sample');
@@ -323,32 +420,36 @@ export async function start(): Promise<void> {
     }
     // The planet stands still: draw it once a second to save the battery. The weather moves.
     const moving = globe.weather > 0 || clock.playing || !opened || now - fadedAt < 1500;
-    if (moving || now - drawnAt > 1000) {
+    if (!covers && (moving || now - drawnAt > 1000)) {
       drawnAt = now;
       map.triggerRepaint();
     }
-    if (opened && (moving || map.isMoving()) && quality.tick(seconds)) globe.setQuality(LEVELS[quality.level]);
+    if (opened && !view.active && (moving || map.isMoving()) && quality.tick(seconds)) globe.setQuality(LEVELS[quality.level]);
     if (!opened && globe.ready) open();
   }
 
   function writeNumbers(time: number): void {
-    const { layer } = globe;
-    const pair = globe.shown(time);
-    const from = pair && { name: MODELS[pair.a.model].name, run: Math.min(pair.a.run, pair.b.run) };
+    const ship = watch.at(time);
+    const at = place ?? ship;
+    // Ship view lives from what is there around the ship. The map is not asked, so that it loads nothing.
+    const deck = view.open;
+    const near = at && store.near(at.lon, at.lat, deck || !clock.playing);
+    const layer = deck ? 'wind' : globe.layer;
+    const pair = deck ? near?.pair(layer, time) : globe.shown(time);
+    const from = pair ? { name: MODELS[pair.a.model].name, run: Math.min(pair.a.run, pair.b.run) } : undefined;
     const other = recipeOf(layer, store.opinion === 'first' ? 'second' : 'first').model;
     ui.setStatus(
       statusLine({
-        lost, loading: !pair?.exact, now: watch.now(), time, from: from ?? undefined, layerEnd: store.last(layer),
+        lost, loading: !pair?.exact, now: watch.now(), time, from, layerEnd: store.last(layer),
         savedUntil: MUST.includes(layer) ? keeper.saved?.until : keeper.saved?.restUntil,
       }),
       other === recipeOf(layer, store.opinion).model ? undefined : MODELS[other].full,
     );
 
-    const ship = watch.at(time);
-    const at = place ?? ship;
     // The ship's numbers are asked for on the planet already, so that they are there when the card slides in.
     const wanted = [...ON_CARD, 'clouds', layer, ...(ui.opened ? WHEN_OPEN : [])] as const;
-    const conditions = at && conditionsAt(store.near(at.lon, at.lat, !clock.playing), at.lon, at.lat, time, wanted);
+    const conditions = at && conditionsAt(near!, at.lon, at.lat, time, wanted);
+    if (deck) ui.setSea(deckText(outlook, ship?.course ?? null));
     if (place) {
       ui.setPlace(place, conditions!);
       const { value, unit } = readings(conditions!)[layer];
@@ -378,7 +479,7 @@ export async function start(): Promise<void> {
 
   Object.assign(window, {
     shipGlobe: {
-      map, globe, store, watch, clock, quality, keeper, back,
+      map, globe, store, watch, clock, quality, keeper, back, view, outlook, settings,
       get journey() {
         return globe.journey;
       },

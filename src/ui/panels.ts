@@ -38,8 +38,10 @@ export interface Actions {
   left(): void;
   /** Opens the sheet for the name of the next one. */
   join(): void;
-  /** Opens the sheet with the ship's name. */
-  rename(): void;
+  /** Opens the sheet with the ship's name, its size and its colour. */
+  look(): void;
+  /** Leaves Ship view. */
+  chart(): void;
   /** Opens the sheet that turns the recorder on and off. */
   recorder(): void;
   /** Opens the sheet with the forecast for times without internet. */
@@ -82,7 +84,7 @@ const layerButtons = (ids: ColorLayerId[]): string => ids.map((id) => button('la
 const LAYOUT = `
 <div class="top">
   <section class="card" aria-label="Ship" data-do="card">
-    <header><h1></h1><p class="motion"></p><button class="close" data-do="closePlace" aria-label="Close this place">${ICONS.close}</button></header>
+    <header><h1></h1><p class="motion"></p><p class="height"></p><button class="close" data-do="closePlace" aria-label="Close this place">${ICONS.close}</button></header>
     <div class="where"><p class="position"></p><p class="state" role="status"></p></div>
     <div class="offers"></div>
     <dl class="cells">${cell.repeat(CELLS.length)}</dl>
@@ -101,11 +103,13 @@ const LAYOUT = `
   <div class="go">
     <button class="square planet-button" data-do="planet" aria-label="Whole planet">${ICONS.planet}</button>
     <button class="square ship-button" data-do="ship" aria-label="My ship">${ICONS.ship}</button>
+    <button class="square chart-button" data-do="chart" aria-label="Back to the map">${ICONS.chart}</button>
   </div>
 </div>
 <p class="hint">Zoom in to see the weather</p>
+<p class="note" role="status"></p>
 <section class="console" aria-label="Time and colours">
-  <div class="key-head"><b></b><button class="source" data-do="opinion" hidden><span></span>${ICONS.swap}</button><span class="status" role="status"></span></div>
+  <div class="key-head"><b class="unit-name"></b><b class="off-bow"></b><button class="source" data-do="opinion" hidden><span></span>${ICONS.swap}</button><span class="status" role="status"></span></div>
   <div class="key" aria-hidden="true"></div>
   <div class="time">
     <button class="play" data-do="play" aria-label="Play">${ICONS.play}</button>
@@ -131,7 +135,7 @@ const MENU = `
   <button data-do="aboard" data-for="ashore">I'm on board</button>
   <button data-do="leave" data-for="aboard ashore">I've left this ship</button>
   <button data-do="join" data-for="left">I've joined a ship</button>
-  <button data-do="rename" data-for="aboard ashore sample">Name of the ship</button>
+  <button data-do="look" data-for="aboard ashore sample">Name and look of the ship</button>
   <button data-do="light">Light<span class="light-now"></span></button>
   <button data-do="check">Device check</button>
   <button data-do="sources">Data sources</button>
@@ -149,6 +153,9 @@ const COMING: Record<string, [string, string]> = {
   sky: ['Sky comes in step 5', 'You will point your phone or tablet at the sky and see the names and shapes of the constellations.'],
 };
 
+/** The planet, the weather map, or the ship in its sea. */
+export type View = 'planet' | 'weather' | 'ship';
+
 export class Ui {
   readonly sheets: Sheets;
   /** The red screen shows every layer in one red scale. Holds from the next setLayer() on. */
@@ -157,7 +164,7 @@ export class Ui {
   private readonly menu: HTMLElement;
   private readonly scale: HTMLElement;
   private readonly thumb: HTMLElement;
-  private view = '';
+  private view: View = 'planet';
 
   constructor(
     host: HTMLElement,
@@ -165,12 +172,14 @@ export class Ui {
     private readonly actions: Actions,
     about: string,
   ) {
-    host.insertAdjacentHTML('beforeend', `<div id="ui">${LAYOUT}</div><nav class="tabs" aria-label="Pages">${TABS}</nav>`);
+    host.insertAdjacentHTML('beforeend', `<div id="ui" data-view="planet">${LAYOUT}</div><nav class="tabs" aria-label="Pages">${TABS}</nav>`);
     this.root = host.querySelector<HTMLElement>('#ui')!;
     this.sheets = new Sheets(host, (open) => this.sheetChanged(open));
     this.menu = this.sheets.add('menu', 'Menu', `${MENU}${about}<button class="wide" data-do="closeSheets">Close</button>`);
     this.sheets.add('leave', 'Leave this ship', LEAVE);
     for (const [name, [title, text]] of Object.entries(COMING)) this.sheets.add(name, title, `<h2>${title}</h2><p>${text}</p><button class="wide" data-do="closeSheets">Back to the ship</button>`);
+    // The picture of Ship view ends where the panel with the time begins.
+    new ResizeObserver(([{ target }]) => host.style.setProperty('--console', `${(target as HTMLElement).offsetHeight}px`)).observe(this.find('.console'));
     this.scale = this.find('.scale');
     this.thumb = this.find('.thumb');
     this.drawScale();
@@ -179,11 +188,24 @@ export class Ui {
     this.scale.addEventListener('keydown', (event) => this.key(event));
   }
 
-  setView(view: 'planet' | 'weather'): void {
+  setView(view: View): void {
     if (view === this.view) return;
     // The hint has done its work once the weather has been seen.
     if (view === 'weather') this.root.classList.add('seen-weather');
-    this.view = this.root.dataset.view = view;
+    // Ship view begins with a small card, so that the ship can be seen.
+    if (view === 'ship') this.openCard(false);
+    this.root.dataset.view = this.view = view;
+  }
+
+  /** What Ship view says about the sea. */
+  setSea({ wind, waves }: { wind: string; waves: string }): void {
+    put(this.find('.off-bow'), wind);
+    put(this.find('.height'), waves);
+  }
+
+  /** A few words over the picture. Empty for none. */
+  setNote(text: string): void {
+    put(this.find('.note'), text);
   }
 
   /** True while the card shows all its values. */
@@ -200,7 +222,7 @@ export class Ui {
     for (const b of this.root.querySelectorAll<HTMLElement>('[data-layer]')) b.setAttribute('aria-pressed', String(b.dataset.layer === id));
     this.find('[data-do=pressure]').setAttribute('aria-pressed', String(pressure));
     const { title, unit, toUnit, ticks } = LAYERS[id];
-    put(this.find('.key-head b'), `${title}, ${unit}`);
+    put(this.find('.unit-name'), `${title}, ${unit}`);
     const { red } = this;
     const [colors, place] = [rampColors(id, red), placeOn(id)];
     const css = (i: number): string => `rgb(${colors[i * 4]} ${colors[i * 4 + 1]} ${colors[i * 4 + 2]} / ${(colors[i * 4 + 3] / 255).toFixed(2)})`;
@@ -406,7 +428,8 @@ export class Ui {
       case 'type':
       case 'notSailed':
       case 'join':
-      case 'rename':
+      case 'look':
+      case 'chart':
       case 'recorder':
       case 'saved':
       case 'find':

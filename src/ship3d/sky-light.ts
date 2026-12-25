@@ -14,7 +14,8 @@ vec4 skyIn(sampler2D sky, vec2 at, float blur) {
 }
 /** @param blur in radians */
 vec4 skyAt(vec3 d, float blur) {
-  vec2 at = vec2(atan(d.x, -d.z) / 6.2831853, sqrt(max(0.0, asin(clamp(d.y, -1.0, 1.0))) / 1.5707963));
+  // Straight up is no direction of the compass.
+  vec2 at = vec2(atan(d.x, 1e-7 - d.z) / 6.2831853, sqrt(max(0.0, asin(clamp(d.y, -1.0, 1.0))) / 1.5707963));
   vec4 b = skyIn(uSkyB, at, blur) * vec4(uSkyMix.zzz, 1.0);
   if (uSkyMix.x < 1.0) b = mix(skyIn(uSkyA, at, blur) * vec4(uSkyMix.yyy, 1.0), b, uSkyMix.x);
   return b;
@@ -61,4 +62,18 @@ vec3 skylight(vec3 n) {
 }
 /** Light of the sun or the Moon, after the clouds. */
 vec3 lamplight() { return faceOf(6).rgb; }
+`;
+
+/** Needs SKY and LIGHT. */
+export const HAZE = /* glsl */ `
+/** How many metres one can see, and how much of the air around the ship lies in sunlight. */
+uniform float uSee, uSunlit;
+/** What is left of a colour behind so much air. @param V towards the eye */
+vec3 hazed(vec3 color, vec3 V, float far) {
+  // Far things take the colour of the sky at the horizon. After sunset the air near the ship lies in the dark.
+  // Looking down there is no horizon: the haze has the colour of all the light around, and there is less of it higher up.
+  vec3 haze = mix(faceOf(2).rgb * 0.318, skyAt(normalize(vec3(-V.x, 0.004, -V.z)), 0.03).rgb, uSunlit * (1.0 - smoothstep(0.15, 0.6, V.y)));
+  float high = max(1.0, abs(cameraPosition.y)) / 1500.0;
+  return mix(haze, color, exp(-3.912 * far / uSee * (1.0 - exp(-high)) / high));
+}
 `;

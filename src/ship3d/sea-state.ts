@@ -14,6 +14,9 @@ export interface SeaState {
   swell: Waves | null;
 }
 
+/** What is drawn when there is no forecast. */
+export const CALM: SeaState = { windKn: 4, windFrom: 0, waves: { metres: 0.15, seconds: 3 }, swell: null };
+
 /** Waves of one origin. */
 export interface WaveSystem {
   /** Significant height in metres: the mean of the highest third, from trough to crest. */

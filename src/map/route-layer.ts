@@ -20,11 +20,12 @@ vec2 onScreen(vec2 at) {
 void main() {
   gl_Position = projectTile(vec2(a_at.x + u_copy, a_at.y));
   vec2 here = onScreen(a_at);
-  vec2 come = here - onScreen(a_before);
-  vec2 go = onScreen(a_after) - here;
-  come = length(come) > 1e-3 ? normalize(come) : normalize(go);
-  go = length(go) > 1e-3 ? normalize(go) : come;
-  vec2 along = normalize(come + go);
+  vec2 come = here - onScreen(a_before), go = onScreen(a_after) - here;
+  bool came = length(come) > 1e-3, goes = length(go) > 1e-3;
+  come = came ? normalize(come) : goes ? normalize(go) : vec2(1.0, 0.0);
+  go = goes ? normalize(go) : come;
+  // A ship that turns right back leaves a line without a bend.
+  vec2 along = length(come + go) > 1e-3 ? normalize(come + go) : come;
   // Keep the line as wide in a bend as on a straight stretch.
   float wider = 1.0 / max(0.6, dot(along, go));
   gl_Position.xy += vec2(-along.y, along.x) * a_more.x * u_half * wider * 2.0 / u_screen * gl_Position.w;

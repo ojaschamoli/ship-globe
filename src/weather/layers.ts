@@ -1,7 +1,7 @@
 import type { LayerId } from './sources';
 
-/** The layers that colour the map. Pressure is drawn as lines on top of any of them, and the deck belongs to the planet. */
-export type ColorLayerId = Exclude<LayerId, 'pressure' | 'deck'>;
+/** The layers that colour the map. Pressure is drawn as lines on top of any of them, the deck belongs to the planet and the sky to Ship view. */
+export type ColorLayerId = Exclude<LayerId, 'pressure' | 'deck' | 'sky'>;
 
 /** Lines that move over the colours. */
 export interface Lines {

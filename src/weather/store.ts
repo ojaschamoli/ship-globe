@@ -1,7 +1,7 @@
 import { Catalogue, DAYS, type Runs } from './catalogue';
 import { covers, isWide, wantedBox, type Box } from './grid';
 import type { Wait } from './live';
-import type { Ask, Frame } from './source';
+import { fieldsOf, type Ask, type Frame } from './source';
 import { recipeOf, RECIPES, type LayerId, type Opinion } from './sources';
 
 export type { Frame } from './source';
@@ -19,6 +19,8 @@ const AHEAD = 4;
 const PAUSE = 80;
 /** After this long without being needed, a step is no longer waited for. */
 const GIVE_UP = 1000;
+/** The time between two pictures counts as this long at the most: the screen was off, or the device is slow. */
+const GAP = 100;
 /** Before a step that failed is asked for again. */
 const RETRIES = [3000, 8000, 20_000];
 /** Before asking whether the server has something better than the saved forecast. */
@@ -43,13 +45,21 @@ export interface PairSource {
   last(layer: LayerId): number;
 }
 
+/** The weather at one place while time runs. */
+export interface NearSource extends PairSource {
+  /** Playing: asks for the steps that come next. */
+  ahead(layer: LayerId, ms: number): void;
+  /** True when there is nothing for this moment, and the last try to get it has failed. */
+  failing(layer: LayerId, ms: number): boolean;
+}
+
 /** One step of a layer for one window. */
 interface Slot {
   what: Omit<Ask, 'later'>;
   frame?: Frame;
   /** There while it is on its way. */
   stop?: AbortController;
-  /** Since when it has been needed without a break, and when last. */
+  /** Since when it has been needed without a break, and when last, in time spent looking. */
   since: number;
   needed: number;
   /** Tries in a row without an answer. */
@@ -62,6 +72,8 @@ interface Slot {
 export class WeatherStore {
   /** Whose forecast is wanted, for the layers that have two. */
   opinion: Opinion = 'first';
+  /** The server does not answer. */
+  lost = false;
 
   private runs: Runs = {};
   private catalogue = new Catalogue({}, 0);
@@ -73,6 +85,9 @@ export class WeatherStore {
   private readonly slots = new Map<string, Slot>();
   /** The last weather of each layer that was right when it was shown. */
   private readonly shown = new Map<LayerId, Pair>();
+  /** Milliseconds spent looking at the weather, and when that was counted last. */
+  private looked = 0;
+  private lookedAt = 0;
   private tidied = 0;
 
   /**
@@ -138,7 +153,8 @@ export class WeatherStore {
   }
 
   /** The weather at one place, from the map or from a small window of its own. @param asking false reads only what is here already */
-  near(lon: number, lat: number, asking = true): PairSource {
+  near(lon: number, lat: number, asking = true): NearSource {
+    const around = boxAround(lon, lat);
     return {
       last: (layer) => this.last(layer),
       pair: (layer, ms) => {
@@ -148,16 +164,29 @@ export class WeatherStore {
         const [a, b] = place.times.map((time) => this.at(layer, time, lon, lat, asking));
         return a && b ? { a, b, mix: place.mix, exact: true, off: place.off } : null;
       },
+      ahead: (layer, ms) => {
+        for (const time of this.after(layer, ms, false)) this.at(layer, time, lon, lat, true, true);
+      },
+      failing: (layer, ms) => {
+        const place = this.place(layer, ms, false);
+        // Without any forecast there are no steps either.
+        if (!place) return this.lost;
+        return place.times.some((time) => !this.at(layer, time, lon, lat, false) && this.slot(layer, time, around).fails > 0);
+      },
     };
   }
 
   /** Playing: asks for the steps that come next. */
   ahead(layer: LayerId, ms: number): void {
     const box = layer === 'deck' ? WORLD : layer === 'pressure' ? this.around : this.window;
-    const steps = this.stepsOf(layer, isWide(box));
+    for (const time of this.after(layer, ms, isWide(box))) this.want(this.slot(layer, time, box), true);
+  }
+
+  /** The steps that follow the two around a moment. */
+  private after(layer: LayerId, ms: number, wide: boolean): number[] {
+    const steps = this.stepsOf(layer, wide);
     const next = steps.findIndex((time) => time > ms);
-    if (next < 0) return;
-    for (const time of steps.slice(next + 1, next + 1 + AHEAD)) this.want(this.slot(layer, time, box), true);
+    return next < 0 ? [] : steps.slice(next + 1, next + 1 + AHEAD);
   }
 
   /** True when the last try for something that is needed now has failed. */
@@ -203,12 +232,20 @@ export class WeatherStore {
     return RECIPES[layer].second ? this.opinion : 'first';
   }
 
+  /** Time spent looking. */
+  private looking(): number {
+    const now = this.clock();
+    this.looked += Math.min(GAP, now - this.lookedAt);
+    this.lookedAt = now;
+    return this.looked;
+  }
+
   /** What is here of a step. If that is not the best there can be, it is asked for. */
   private want(slot: Slot, later = false): Frame | undefined {
-    const now = this.clock();
+    const now = this.looking();
     if (now - slot.needed > 2 * PAUSE + 100) slot.since = now;
     slot.needed = now;
-    if (!slot.stop && now >= slot.again && (later || now - slot.since >= PAUSE) && !this.isBest(slot)) this.ask(slot, later);
+    if (!slot.stop && this.clock() >= slot.again && (later || now - slot.since >= PAUSE) && !this.isBest(slot)) this.ask(slot, later);
     return slot.frame;
   }
 
@@ -241,8 +278,8 @@ export class WeatherStore {
     );
   }
 
-  /** One step at a place. The coarse weather of the whole planet does not count. */
-  private at(layer: LayerId, time: number, lon: number, lat: number, asking: boolean): Frame | undefined {
+  /** One step at a place. The coarse weather of the whole planet does not count. @param later it is not needed yet */
+  private at(layer: LayerId, time: number, lon: number, lat: number, asking: boolean, later = false): Frame | undefined {
     const opinion = this.opinionOn(layer);
     let best: Slot | undefined;
     for (const slot of this.slots.values()) {
@@ -250,21 +287,18 @@ export class WeatherStore {
       if (!frame || what.layer !== layer || what.time !== time || what.opinion !== opinion || isWide(what.box) || !covers(what.box, lon, lat)) continue;
       if (!best?.frame || frame.run > best.frame.run || (frame.run === best.frame.run && best.frame.saved)) best = slot;
     }
-    if (best) best.needed = this.clock();
+    if (best) best.needed = this.looking();
     if (!asking || (best && this.isBest(best))) return best?.frame;
-    return this.want(this.slot(layer, time, boxAround(lon, lat))) ?? best?.frame;
+    return this.want(this.slot(layer, time, boxAround(lon, lat)), later) ?? best?.frame;
   }
 
   /** Stops what nobody waits for any more, and forgets what was not needed for longest. */
   private tidy(): void {
-    const now = this.clock();
+    const now = this.looking();
     if (now - this.tidied < 250) return;
-    const locked = now - this.tidied > GIVE_UP;
     this.tidied = now;
     let bytes = 0;
     for (const [key, slot] of this.slots) {
-      // The screen was off: nothing could be needed.
-      if (locked && slot.stop) slot.needed = now;
       if (slot.stop && now - slot.needed > GIVE_UP) {
         slot.stop.abort();
         slot.stop = undefined;
@@ -281,7 +315,7 @@ export class WeatherStore {
   }
 }
 
-const sizeOf = (frame?: Frame): number => (frame ? [frame.value, frame.u, frame.v, frame.period, frame.own].reduce((sum, f) => sum + (f?.byteLength ?? 0), 0) : 0);
+const sizeOf = (frame?: Frame): number => (frame ? fieldsOf(frame).reduce((sum, f) => sum + f.byteLength, 0) : 0);
 
 /** Degrees from side to side of the window around a place. */
 const PLACE = 5;

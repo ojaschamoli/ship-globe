@@ -5,7 +5,7 @@ import { skyRotation, sunDirection } from './astro/sun';
 import type { LightPictures } from './map/light-layer';
 import { FieldLayer } from './map/field-layer';
 import { FlowLayer } from './map/flow-layer';
-import { journeyFor, planetZoom, viewAfter, viewBefore, VIEWS, weatherAmount, zoomFor, type Journey } from './map/journey';
+import { CLOSEST, CLOSEST_ZOOM, journeyFor, planetZoom, viewAfter, viewBefore, VIEWS, weatherAmount, zoomFor, type Journey } from './map/journey';
 import { LightLayer } from './map/light-layer';
 import { RouteLayer } from './map/route-layer';
 import { buildStyle, projectionFor } from './map/style';
@@ -62,7 +62,7 @@ export class Globe {
       // Each photo out of sight still takes 5 MB of a phone's graphics memory.
       maxTileCacheSize: 12,
       minZoom: -2,
-      maxZoom: 9,
+      maxZoom: CLOSEST_ZOOM,
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
@@ -183,15 +183,26 @@ export class Globe {
     this.fly({ lon, lat, zoom: zoomFor(this.journey.fit, lat) }, { duration });
   }
 
-  /** One view closer to a place, or just back to it if it is out of sight. */
-  toPlace(lon: number, lat: number): void {
+  /** One view closer to a place, or just back to it if it is out of sight. False when the map has no closer view. */
+  toPlace(lon: number, lat: number): boolean {
     const { size } = this;
-    const at = this.map.project([lon, lat]);
-    const { clientWidth: w, clientHeight: h } = this.box;
-    const inSight = this.weather < 0.5 || (at.x > w * 0.1 && at.x < w * 0.8 && at.y > h * 0.2 && at.y < h * 0.8);
-    const target = inSight ? viewAfter(size) : Math.max(VIEWS[1], size);
+    const view = this.sees(lon, lat) ? viewAfter(size) : Math.max(VIEWS[1], size);
     // The bottom panel covers more of the map than the top one: aim a little higher.
-    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + target, lat) }, { offset: [0, -h * 0.03], duration: 1500 });
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + (view ?? Math.max(CLOSEST, size)), lat) }, { offset: [0, -this.box.clientHeight * 0.03], duration: 1500 });
+    return view !== null;
+  }
+
+  /** The closest view around a place, at once. */
+  putAt(lon: number, lat: number): void {
+    this.map.jumpTo({ center: [lon, lat], zoom: zoomFor(this.journey.fit + CLOSEST, lat) });
+  }
+
+  /** Is a place well on the screen, clear of the panels? */
+  sees(lon: number, lat: number): boolean {
+    if (this.weather < 0.5) return true;
+    const { clientWidth: w, clientHeight: h } = this.box;
+    const { x, y } = this.map.project([lon, lat]);
+    return x > w * 0.1 && x < w * 0.8 && y > h * 0.2 && y < h * 0.8;
   }
 
   /** The coast around a place that the owner has looked for, or closer if the map is closer already. */
@@ -222,7 +233,7 @@ export class Globe {
   }
 
   /** How much closer than the whole planet the map is now. */
-  private get size(): number {
+  get size(): number {
     return planetZoom(this.map.getZoom(), this.map.getCenter().lat) - this.journey.fit;
   }
 

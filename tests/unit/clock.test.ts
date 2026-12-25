@@ -40,6 +40,14 @@ describe('the shown time', () => {
     expect(c.live).toBe(false);
   });
 
+  test('plays slower where a sea has to change before the eyes of the owner', () => {
+    const { clock: c } = clock(14);
+    c.pace = 2;
+    c.play(true);
+    c.tick(0.5, true);
+    expect(hours(c)).toBe(15);
+  });
+
   test('waits while the next weather is still loading', () => {
     const { clock: c } = clock(14);
     c.play(true);

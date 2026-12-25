@@ -1,7 +1,7 @@
 /** What the app shows, and which public forecast each layer comes from. */
 
-/** deck: the clouds as seen from space, for the planet. */
-export type LayerId = 'wind' | 'gusts' | 'waves' | 'swell' | 'currents' | 'rain' | 'clouds' | 'air' | 'sea' | 'pressure' | 'deck';
+/** deck: the clouds as seen from space, for the planet. sky: those over the ship at three heights, for Ship view. */
+export type LayerId = 'wind' | 'gusts' | 'waves' | 'swell' | 'currents' | 'rain' | 'clouds' | 'air' | 'sea' | 'pressure' | 'deck' | 'sky';
 export type Opinion = 'first' | 'second';
 export type ModelId =
   | 'ecmwf_ifs025'
@@ -44,6 +44,7 @@ export interface Recipe {
 
 const WIND = ['wind_u_component_10m', 'wind_v_component_10m'];
 const WAVES = ['wave_height', 'wave_direction', 'wave_period'];
+const HEIGHTS = ['cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high'];
 
 export const RECIPES: Record<LayerId, { first: Recipe; second?: Recipe }> = {
   wind: { first: { model: 'ecmwf_ifs025', vars: WIND }, second: { model: 'ncep_gfs013', vars: WIND } },
@@ -57,14 +58,15 @@ export const RECIPES: Record<LayerId, { first: Recipe; second?: Recipe }> = {
   air: { first: { model: 'ecmwf_ifs025', vars: ['temperature_2m'] }, second: { model: 'ncep_gfs013', vars: ['temperature_2m'] } },
   sea: { first: { model: 'meteofrance_sea_surface_temperature', vars: ['sea_surface_temperature'] } },
   pressure: { first: { model: 'ecmwf_ifs025', vars: ['pressure_msl'] }, second: { model: 'ncep_gfs025', vars: ['pressure_msl'] } },
-  deck: { first: { model: 'jma_gsm', vars: ['cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high'] } },
+  deck: { first: { model: 'jma_gsm', vars: HEIGHTS } },
+  sky: { first: { model: 'ecmwf_ifs025', vars: HEIGHTS }, second: { model: 'ncep_gfs013', vars: HEIGHTS } },
 };
 
 export const recipeOf = (layer: LayerId, opinion: Opinion): Recipe => RECIPES[layer][opinion] ?? RECIPES[layer].first;
 
 /** Hours between the steps of a layer: in the first three days, after that, and at any time for the whole planet. */
 export const EVERY: Record<LayerId, [near: number, far: number, planet: number]> = {
-  wind: [3, 6, 6], gusts: [3, 6, 6], rain: [3, 6, 6], clouds: [3, 6, 6], pressure: [3, 6, 6],
+  wind: [3, 6, 6], gusts: [3, 6, 6], rain: [3, 6, 6], clouds: [3, 6, 6], pressure: [3, 6, 6], sky: [3, 6, 6],
   // Three hours, because these include the tides. Nobody sees those from far away, and the files are the largest.
   currents: [3, 6, 24],
   // These change slowly.

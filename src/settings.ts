@@ -1,5 +1,16 @@
 import type { Saving } from './native/saver';
+import { USUAL_PAINT, USUAL_SIZE, type HullPaint, type ShipSize } from './ship3d/look';
 import type { LightChoice } from './ui/light';
+
+/** A ship the owner has worked on. Its times tell which part of the track is its own. */
+export interface FormerShip {
+  ship: string;
+  from: number;
+  until: number;
+  /** Missing in what the first versions of the app have saved. */
+  size?: ShipSize;
+  paint?: HullPaint;
+}
 
 /** What the owner chose. It stays on this device. */
 export interface Settings {
@@ -10,8 +21,12 @@ export interface Settings {
   ship: string | null;
   /** The owner has worked on this ship since then. 0 when it is the first one. */
   joined: number;
-  /** The ships before, oldest first. Their times tell which part of the track is theirs. */
-  former: { ship: string; from: number; until: number }[];
+  /** For the 3D ship: its size, the colour of its hull, and whether it lies deep with cargo. */
+  size: ShipSize;
+  paint: HullPaint;
+  laden: boolean;
+  /** The ships before, oldest first. */
+  former: FormerShip[];
   /** The recorder was on when the owner left the last ship, so it goes on again on the next one. */
   record: boolean;
   /** How the forecast is saved. Null until the owner has chosen. */
@@ -20,6 +35,8 @@ export interface Settings {
   light: LightChoice;
   /** The owner has read why the screen turns red. */
   redTold: boolean;
+  /** They know how to walk around the ship. */
+  walked: boolean;
 }
 
 const PLACE = 'ship-globe';
@@ -32,7 +49,9 @@ function read(): Partial<Settings> {
   }
 }
 
-export const settings: Settings = { ship: null, joined: 0, former: [], record: false, saving: null, light: 'auto', redTold: false, ...read() };
+const USUAL = { size: USUAL_SIZE, paint: USUAL_PAINT, laden: true };
+
+export const settings: Settings = { ship: null, joined: 0, ...USUAL, former: [], record: false, saving: null, light: 'auto', redTold: false, walked: false, ...read() };
 
 export function choose(change: Partial<Settings>): void {
   Object.assign(settings, change);
@@ -43,10 +62,10 @@ export function choose(change: Partial<Settings>): void {
   }
 }
 
-export const joinShip = (ship: string, now: number): void => choose({ ship, joined: now });
+export const joinShip = (ship: string, now: number): void => choose({ ...USUAL, ship, joined: now });
 
-/** The owner no longer works on this ship. Its name stays, so that its track can still be found. */
+/** The owner no longer works on this ship. Its name and its look stay, so that its voyages can still be seen. */
 export function leaveShip(now: number, record: boolean): void {
-  const { ship, joined, former } = settings;
-  choose({ ship: null, record, former: ship === null ? former : [...former, { ship, from: joined, until: now }] });
+  const { ship, joined, former, size, paint } = settings;
+  choose({ ship: null, record, former: ship === null ? former : [...former, { ship, from: joined, until: now, size, paint }] });
 }

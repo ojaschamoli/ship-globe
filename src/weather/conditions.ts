@@ -34,12 +34,11 @@ export interface Conditions {
   sea?: number | null;
 }
 
-const ALL: readonly (keyof Conditions)[] = ['wind', 'gusts', 'waves', 'swell', 'currents', 'rain', 'clouds', 'pressure', 'air', 'sea'];
+type Field = 'value' | 'u' | 'v' | 'period' | 'mid' | 'high';
 
-/** @param wanted anything else is not even asked for */
-export function conditionsAt(source: PairSource, lon: number, lat: number, ms: number, wanted: readonly (keyof Conditions)[] = ALL): Conditions {
-  /** One field of a layer at the place, blended between the two forecast times. */
-  const read = (id: LayerId, field: 'value' | 'u' | 'v' | 'period'): number | null | undefined => {
+/** Reads the fields of layers at one place and time. undefined: still loading. null: none here. */
+export function fieldsAt(source: PairSource, lon: number, lat: number, ms: number): (id: LayerId, field: Field) => number | null | undefined {
+  return (id, field) => {
     if (ms > source.last(id) + HOUR) return null;
     const pair = source.pair(id, ms);
     if (!pair?.exact) return undefined;
@@ -51,6 +50,13 @@ export function conditionsAt(source: PairSource, lon: number, lat: number, ms: n
     const value = field === 'period' && Number.isNaN(a) ? b : field === 'period' && Number.isNaN(b) ? a : a * (1 - pair.mix) + b * pair.mix;
     return Number.isNaN(value) ? null : value;
   };
+}
+
+const ALL: readonly (keyof Conditions)[] = ['wind', 'gusts', 'waves', 'swell', 'currents', 'rain', 'clouds', 'pressure', 'air', 'sea'];
+
+/** @param wanted anything else is not even asked for */
+export function conditionsAt(source: PairSource, lon: number, lat: number, ms: number, wanted: readonly (keyof Conditions)[] = ALL): Conditions {
+  const read = fieldsAt(source, lon, lat, ms);
   /** Where a layer is going to, in degrees from north. Blending east and north avoids the jump at 360. */
   const heading = (id: LayerId): number => (Math.atan2(read(id, 'u') ?? 0, read(id, 'v') ?? 0) * DEG + 360) % 360;
   const waves = (id: 'waves' | 'swell') => (metres: number): Waves => {

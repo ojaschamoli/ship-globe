@@ -55,6 +55,9 @@ button:active { filter: brightness(1.25); }
 #map, #ui { position: absolute; inset: 0 0 var(--tabs-bottom) var(--tabs-left); }
 /* The marks on the map stay under the panels. */
 #map { isolation: isolate; }
+/* Ship view lies over the map, and ends above the panel with the time. */
+#ship-view { position: absolute; inset: 0 0 calc(var(--tabs-bottom) + var(--console, 0px)) var(--tabs-left); pointer-events: none; }
+#ship-view canvas { display: block; width: 100%; height: 100%; pointer-events: auto; touch-action: none; cursor: grab; }
 #map canvas:focus-visible { outline-offset: -3px; }
 
 #ui {
@@ -71,10 +74,24 @@ button:active { filter: brightness(1.25); }
 
 /* ---- What slides in with the weather ---- */
 .card, .weather-buttons, .console, .planet-button { transition: opacity 0.25s, transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), visibility 0.3s; }
-#ui:not([data-view='weather']) :is(.weather-buttons, .console, .planet-button), #ui:not([data-view='weather'], .lost, .asks) .card { opacity: 0; visibility: hidden; }
-#ui:not([data-view='weather'], .lost, .asks) .card { transform: translateY(-24px); }
+#ui:not([data-view='weather']) :is(.weather-buttons, .planet-button), #ui[data-view='planet'] .console, #ui[data-view='planet']:not(.lost, .asks) .card { opacity: 0; visibility: hidden; }
+#ui[data-view='planet']:not(.lost, .asks) .card { transform: translateY(-24px); }
 #ui:not([data-view='weather']) .weather-buttons { transform: translateX(24px); }
-#ui:not([data-view='weather']) .console { transform: translateY(48px); }
+#ui[data-view='planet'] .console { transform: translateY(48px); }
+
+/* ---- Ship view: a slim card, and one button back to the map ---- */
+#ui[data-view='ship'] :is(h1, .position, .find-button, .go > :not(.chart-button), .unit-name, .key), #ui:not([data-view='ship']) :is(.height, .chart-button, .off-bow) { display: none; }
+#ui[data-view='ship']:not(.opened) .cells { display: none; }
+#ui[data-view='ship'] .card { min-width: 250px; width: fit-content; }
+#ui[data-view='ship'] :is(.motion, .height) { font-size: 18px; line-height: 24px; }
+.height { font-weight: 700; white-space: nowrap; }
+/* As high as the key on the map with its name, so that the picture keeps its size. */
+#ui[data-view='ship'] .key-head { flex-wrap: wrap; align-content: center; gap: 0 12px; height: 42px; line-height: 21px; }
+#ui[data-view='ship'] .off-bow { font-size: 14px; }
+#ui[data-view='ship'] .source::after { inset: -22px -10px -5px; }
+/* A few words over the picture. */
+.note { grid-area: 2 / 1 / 3 / 3; place-self: end center; margin: 0 76px 6px 16px; padding: 9px 16px; background: var(--glass); border-radius: 5px; text-align: center; }
+.note:empty { display: none; }
 
 /* ---- Card with the ship, or with the place the owner tapped ---- */
 .top { grid-area: 1 / 1 / 3 / 2; padding-left: calc(var(--gap) + var(--clear-left)); min-width: 0; }
@@ -92,7 +109,7 @@ button:active { filter: brightness(1.25); }
 .offers button + button { background: none; box-shadow: inset 0 0 0 1px var(--haze); color: var(--foam); }
 .card[data-kind='place'] .offers { display: none; }
 /* No weather numbers while nobody knows for which place, nor on the planet under a question. */
-:is(.lost, .asks:not([data-view='weather'])) .card[data-kind='ship'] :is(.cells, .fold) { display: none; }
+:is(.lost, .asks[data-view='planet']) .card[data-kind='ship'] :is(.cells, .fold) { display: none; }
 /* Something to read or to answer. */
 .asks .state:not(.warn) { color: var(--foam); }
 .close { display: none; position: relative; margin: -10px -12px -8px 0; width: 48px; height: 48px; place-items: center; align-self: center; }
@@ -220,7 +237,7 @@ button:active { filter: brightness(1.25); }
 .choices + p { margin-top: 14px; }
 
 /* ---- Typing: at the top, because the keyboard comes from below ---- */
-.sheet.typing { inset: calc(var(--edge-top) + 12px) auto auto 50%; max-height: calc(100dvh - var(--edge-top) - 24px); }
+.sheet.typing { inset: calc(var(--edge-top) + 12px) auto auto 50%; max-height: calc(min(100dvh, 100% - var(--tabs-bottom) - var(--clear-bottom)) - var(--edge-top) - 24px); }
 .sheet fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0 9px; margin: 0; padding: 0; border: 0; }
 .sheet legend { padding: 12px 0 5px; color: var(--haze); font-size: 14px; }
 .sheet fieldset > label { color: var(--haze); font-size: 17px; }
@@ -235,6 +252,16 @@ button:active { filter: brightness(1.25); }
 .pick input:focus-visible + b { outline: 3px solid var(--foam); outline-offset: -5px; }
 .field { display: grid; gap: 5px; margin: 12px 0; color: var(--haze); font-size: 14px; }
 .sheet .field input { width: 100%; margin: 0; }
+.sheet .size { justify-content: space-between; }
+.sheet .size input { width: 88px; margin: 0 0 0 8px; }
+.paints label { flex: 1 1 30%; display: grid; grid-template-columns: 34px 1fr; align-items: center; column-gap: 10px; min-height: 48px; color: var(--foam) !important; }
+.paints input { position: absolute; opacity: 0; pointer-events: none; }
+.paints i { width: 34px; height: 34px; border: 2px solid var(--haze); border-radius: 50%; }
+.paints :checked + i { border-color: var(--foam); box-shadow: 0 0 0 3px var(--lamp); }
+.paints :focus-visible + i { outline: 3px solid var(--foam); outline-offset: 5px; }
+.cargo .pick { flex: 1; margin: 0; }
+.cargo label { flex: 1; }
+.cargo .pick b { width: 100%; font-size: 16px; }
 .sheet .wrong { min-height: 24px; margin-top: 10px; color: var(--lamp); }
 .pair { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; }
 .sheet .pair .wide { margin-top: 6px; }
@@ -298,6 +325,10 @@ button:active { filter: brightness(1.25); }
   .cell .unit { font-size: 15px; }
   .square { width: 54px; height: 54px; }
   .console { --side: 20px; padding-top: 10px; }
+  #ui[data-view='ship'] :is(.motion, .height) { font-size: 24px; line-height: 32px; }
+  #ui[data-view='ship'] .card { min-width: 380px; }
+  #ui[data-view='ship'] .key-head { height: 48px; }
+  #ui[data-view='ship'] .off-bow { font-size: 18px; }
   .key-head { font-size: 15px; line-height: 20px; }
   .source::after { inset: -4px -10px -24px; }
   .key { height: 22px; }
@@ -374,6 +405,9 @@ button:active { filter: brightness(1.25); }
   .console { padding-top: 5px; }
   .key-head { position: absolute; right: calc(90px + var(--edge-right)); margin-top: 30px; }
   .source::after { inset: -25px -10px -6px; }
+  /* Between the time and the button for now. */
+  #ui[data-view='ship'] .key-head { flex-flow: column; align-items: end; height: 40px; margin-top: 1px; line-height: 19px; }
+  #ui[data-view='ship'] .source::after { inset: -24px -10px -5px; }
   .reading { height: 38px; padding-top: 6px; }
   .key { margin-top: 0; height: 16px; }
   .key span { line-height: 16px; }
@@ -403,6 +437,8 @@ button:active { filter: brightness(1.25); }
 body[data-light='night']::before, body[data-light='red']::before { content: ''; position: fixed; inset: 0; z-index: 10; pointer-events: none; }
 body[data-light='night']::before { background: rgb(0 0 0 / 0.4); }
 body[data-light='red']::before { background: rgb(255 0 0); mix-blend-mode: multiply; }
+/* A blue sea would be black in it. */
+body[data-light='red'] #ship-view canvas { filter: grayscale(1); }
 /* Only the red part of a colour is left. Small text gets more of it, and what is filled gets a rim instead, so that nothing glares. */
 body[data-light='red'] { --haze: #d4d4d4; --filled: #500; --on-filled: var(--foam); --chosen: #500; --on-chosen: var(--foam); }
 body[data-light='red'] :is(.play, .wide:not(.quiet), .offers button:first-child, .layers:not(.switch) [aria-pressed='true'], .pick :checked + b) { box-shadow: inset 0 0 0 1px var(--lamp); }

@@ -54,18 +54,18 @@ vec2 churned(vec2 p) {
   float astern = -0.485 * L - p.y;
   if (astern > -0.1 * L) {
     float s = max(astern, 0.0), w = 0.2 * B + 0.055 * s, off = abs(p.x) / w;
-    white = smoothstep(-0.05 * L, 0.03 * L, astern) * smoothstep(1.2, 0.25, off) * ((0.62 + 0.25 * shallow) * exp(-s / (0.5 * L)) + 0.24 * exp(-s / (3.5 * L)));
+    white = smoothstep(-0.05 * L, 0.03 * L, astern) * (1.0 - smoothstep(0.25, 1.2, off)) * ((0.62 + 0.25 * shallow) * exp(-s / (0.5 * L)) + 0.24 * exp(-s / (3.5 * L)));
     // The two edges of the wash stay white for longer than its middle.
-    white = max(white, 0.55 * exp(-s / (1.1 * L)) * smoothstep(0.35, 0.0, abs(off - 0.95)) * smoothstep(0.0, 0.1 * L, astern));
+    white = max(white, 0.55 * exp(-s / (1.1 * L)) * (1.0 - smoothstep(0.0, 0.35, abs(off - 0.95))) * smoothstep(0.0, 0.1 * L, astern));
     w = 0.42 * B + 0.045 * s;
-    smoothed = smoothstep(-0.05 * L, 0.12 * L, astern) * smoothstep(1.0, 0.55, abs(p.x) / w) * exp(-s / (8.0 * L));
+    smoothed = smoothstep(-0.05 * L, 0.12 * L, astern) * (1.0 - smoothstep(0.55, 1.0, abs(p.x) / w)) * exp(-s / (8.0 * L));
   }
   float share = 0.5 + p.y / L, behindBow = 0.462 * L - p.y;
   if (behindBow > -8.0 && share > 0.0) {
     float d = abs(p.x) - hullAt(share, uHull.w), b = max(behindBow, 0.0);
     // The wave that the bow throws aside, and the foam that slides along the plates.
-    float thrown = smoothstep(3.0 + 0.09 * b, 0.0, abs(d - 0.6 - 0.13 * b)) * exp(-b / (0.17 * L));
-    float skin = smoothstep(1.0 + 0.02 * b, 0.0, d) * (0.4 + 0.5 * exp(-b / (0.12 * L)));
+    float thrown = (1.0 - smoothstep(0.0, 3.0 + 0.09 * b, abs(d - 0.6 - 0.13 * b))) * exp(-b / (0.17 * L));
+    float skin = (1.0 - smoothstep(0.0, 1.0 + 0.02 * b, d)) * (0.4 + 0.5 * exp(-b / (0.12 * L)));
     white = max(white, smoothstep(-8.0, 5.0, behindBow) * max(thrown, skin));
   }
   return clamp(vec2(white, smoothed) * speed, 0.0, 1.0);
@@ -79,7 +79,7 @@ vec2 fan(vec2 p, float speed, float foot, float height) {
   vec2 slope = vec2(0.0);
   for (int i = 0; i < 2; i++) {
     float t = (s + (i == 0 ? -q : q)) / (4.0 * max(y, 0.05)), c2 = 1.0 / (1.0 + t * t), c = sqrt(c2), k = k0 / c2;
-    float a = height * inversesqrt(1.0 + k0 * s * 0.6) * exp(-0.55 * t * t) * smoothstep(1.0, 0.25, k * foot * 0.6) * smoothstep(1.0, 1.06, s * s / (8.0 * y * y + 0.01)) * exp(-s / 1400.0);
+    float a = height * inversesqrt(1.0 + k0 * s * 0.6) * exp(-0.55 * t * t) * (1.0 - smoothstep(0.25, 1.0, k * foot * 0.6)) * smoothstep(1.0, 1.06, s * s / (8.0 * y * y + 0.01)) * exp(-s / 1400.0);
     float g = a * k * cos(k * (s * c + y * c * t));
     slope += vec2(sign(p.x) * g * c * t, -g * c);
   }

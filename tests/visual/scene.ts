@@ -1,8 +1,10 @@
 // Ship view alone, for scene.mjs: shows it in any weather, and measures what the graphics chip has drawn.
-import { WebGLRenderer } from 'three';
+import { DataUtils, MathUtils, WebGLRenderer } from 'three';
 import { Painter } from '../../src/ship3d/gpu';
+import type { ShipLook } from '../../src/ship3d/look';
+import type { Moment } from '../../src/ship3d/moment';
+import { ShipScene } from '../../src/ship3d/scene';
 import { systemsOf, type SeaState } from '../../src/ship3d/sea-state';
-import { ShipView, type Moment, type ShipLook } from '../../src/ship3d/view';
 import { Waves, type WaveSize } from '../../src/ship3d/waves';
 
 let bench: { renderer: WebGLRenderer; painter: Painter } | undefined;
@@ -57,7 +59,7 @@ interface Shot {
   ship?: ShipLook & { laden: boolean };
 }
 
-let view: ShipView | undefined;
+let view: ShipScene | undefined;
 
 async function look({ moment, eye, size = 128, ratio = 1, ev = 0, quick = false, ship }: Shot): Promise<object> {
   const file = await fetch('/public/data/planet/stars.json').then((r) => r.json());
@@ -67,8 +69,9 @@ async function look({ moment, eye, size = 128, ratio = 1, ev = 0, quick = false,
   canvas.style.cssText = 'display:block;width:100vw;height:100vh';
   document.body.replaceChildren(canvas);
   const began = performance.now();
-  view = new ShipView(canvas, stars, size);
+  view = new ShipScene(canvas, stars, size);
   view.resize(innerWidth, innerHeight, ratio);
+  await view.prepare();
   view.set(moment);
   view.sky.bias = 2 ** ev;
   const { camera } = view;
@@ -78,7 +81,7 @@ async function look({ moment, eye, size = 128, ratio = 1, ev = 0, quick = false,
   camera.updateProjectionMatrix();
   camera.lookAt(...(eye.at ?? [0, 8, 0]));
   const built = performance.now();
-  if (ship) view.setShip(ship, ship.laden);
+  if (ship) await view.setShip(ship);
   view.renderer.getContext().finish();
   const shipMs = Math.round(performance.now() - built);
   await view.start(quick ? 'quick' : 'fine');
@@ -150,7 +153,7 @@ async function walk(shot: Shot, pictures: number, { degrees, seconds }: { degree
   return { error: show.renderer.getContext().getError(), strip: strip.toDataURL('image/png').split(',')[1], stance };
 }
 
-/** The part of the two larger patches that is more white than not. */
+/** The part of the two larger patches that looks white. The net of bubbles in the water shader leaves little of what is less than a third white. */
 async function white(waves: Waves): Promise<number> {
   const { renderer } = tools();
   const { size } = waves;
@@ -159,8 +162,7 @@ async function white(waves: Waves): Promise<number> {
     const target = waves.uniforms[`uMoved${c}`].value.renderTarget;
     const raw = new Uint16Array(size * size * 4);
     renderer.readRenderTargetPixels(target, 0, 0, size, size, raw, undefined, 0);
-    // Half precision: 0x3800 is one half.
-    for (let i = 3; i < raw.length; i += 4) if (raw[i] >= 0x3800) sum++;
+    for (let i = 3; i < raw.length; i += 4) sum += MathUtils.smoothstep(DataUtils.fromHalfFloat(raw[i]), 0.3, 0.7);
   }
   return sum / (size * size);
 }

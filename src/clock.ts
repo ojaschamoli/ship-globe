@@ -1,6 +1,4 @@
 const HOUR = 3_600_000;
-/** Forecast time for every second of playing. */
-const PACE = 6 * HOUR;
 /** A longer gap means the screen was locked or hidden: play goes on from where it was. */
 const LONGEST_GAP = 2;
 
@@ -10,6 +8,8 @@ export class Clock {
   /** Follows the real time. */
   live = true;
   playing = false;
+  /** Hours of forecast for every second of playing. */
+  pace = 6;
 
   constructor(
     private range: [number, number],
@@ -46,7 +46,7 @@ export class Clock {
   tick(seconds: number, ready: boolean): void {
     if (this.live) this.time = this.hold(this.now());
     if (!this.playing || !ready || seconds > LONGEST_GAP) return;
-    this.time = this.hold(this.time + seconds * PACE);
+    this.time = this.hold(this.time + seconds * this.pace * HOUR);
     if (this.time >= this.range[1]) this.playing = false;
   }
 

@@ -16,6 +16,8 @@ const HULL = `
   </g>
 </svg>`;
 
+/** The length of the ship on the weather map: the hull of the drawing, at the size that update() gives it. */
+export const SHIP_PIXELS = 69 * 0.8;
 /** Half the length of the ship on the screen. A smaller circle of doubt would not be seen. */
 const HALF_SHIP = 30;
 

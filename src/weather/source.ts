@@ -40,6 +40,9 @@ export interface Frame extends Fields {
   saved: boolean;
 }
 
+/** Everything of a frame that takes memory. */
+export const fieldsOf = ({ value, u, v, period, mid, high, own }: Fields): (Float32Array | Uint8Array)[] => [value, u, v, period, mid, high, own].filter((f) => f !== undefined);
+
 export interface Saved {
   at: number;
   /** What it cost. */
@@ -313,6 +316,8 @@ function between(a: Fields, b: Fields, mix: number): Fields {
     value: both(a.value, b.value),
     u: a.u && both(a.u, b.u!),
     v: a.v && both(a.v, b.v!),
+    mid: a.mid && both(a.mid, b.mid!),
+    high: a.high && both(a.high, b.high!),
     // Swell that comes or goes has its period in one of the two only.
     period: a.period?.map((s, i) => (s !== s ? b.period![i] : b.period![i] !== b.period![i] ? s : s * (1 - mix) + b.period![i] * mix)),
     own: a.own?.map((yes, i) => yes & b.own![i]),

@@ -1,4 +1,4 @@
-import { DataTexture, DataUtils, FloatType, LinearMipmapLinearFilter, NearestFilter, RepeatWrapping, RGFormat, Vector2, Vector3, Vector4, type RawShaderMaterial, type Texture, type WebGLRenderTarget } from 'three';
+import { DataTexture, DataUtils, FloatType, LinearMipmapLinearFilter, NearestFilter, RepeatWrapping, RGFormat, Vector2, Vector3, Vector4, type RawShaderMaterial, type WebGLRenderTarget } from 'three';
 import { brush, sheet, type Painter, type Uniforms } from './gpu';
 import { FIRST_K, measure, rippling, scaleOf, SLOPE_STEPS, slopeStep, type Surface, type WaveSystem } from './sea-state';
 
@@ -161,7 +161,7 @@ void main() {
   ivec2 p = ivec2(gl_FragCoord.xy), q = p + ivec2(uPatch * uN, 0);
   vec4 a = texelFetch(uA, q, 0) / uGain[uPatch], b = texelFetch(uB, q, 0) / uGain[uPatch];
   float fold = (1.0 + b.z) * (1.0 + b.w) - a.w * a.w, edge = uFolds[uPatch];
-  float now = clamp(0.5 + (edge - fold) / max(0.02, 0.6 * (1.0 - edge)), 0.0, 1.0);
+  float now = clamp(0.5 + (edge - fold) / max(1e-6, 0.6 * (1.0 - edge)), 0.0, 1.0);
   o0 = vec4(a.x, a.z, a.y, min(1.0, max(now, texelFetch(uBefore, p, 0).a * uStays)));
   o1 = vec4(b.xy, b.zw);
 }
@@ -217,7 +217,8 @@ export class Waves {
   private readonly steps: [done: number, once: number][] = [];
   private readonly brushes;
   /** Stays the same from call to call, so that nothing is built anew while the sea moves. */
-  private probe: { count: number; target: WebGLRenderTarget; list: DataTexture; look: RawShaderMaterial } | null = null;
+  private probe: { count: number; target: WebGLRenderTarget; list: DataTexture } | null = null;
+  private readonly look: RawShaderMaterial;
 
   constructor(private readonly painter: Painter, readonly size: WaveSize) {
     const patches = (this.patches = PATCHES[size]);
@@ -244,10 +245,16 @@ export class Waves {
       uRoughness: { value: 0 },
       uFinest: { value: patches[2].to },
     };
+    this.look = brush(HEIGHTS, { ...this.uniforms, uPoints: { value: null } });
     for (let done = 1; done < size; ) {
       const once = size / done >= 4 ? 4 : 2;
       this.steps.push([(done *= once), once]);
     }
+  }
+
+  /** Every shader that makes a part of the waves. */
+  get materials(): RawShaderMaterial[] {
+    return [...Object.values(this.brushes), this.look];
   }
 
   /** The waves change without a jump: every one keeps its place, only its strength changes. */
@@ -316,13 +323,14 @@ export class Waves {
       this.forget();
       const list = new DataTexture(new Float32Array(width * height * 2), width, height, RGFormat, FloatType);
       const target = sheet(width, height, { minFilter: NearestFilter, magFilter: NearestFilter });
-      this.probe = { count: points.length, target, list, look: brush(HEIGHTS, { ...this.uniforms, uPoints: { value: list as Texture } }) };
+      this.probe = { count: points.length, target, list };
+      this.look.uniforms.uPoints.value = list;
     }
-    const { target, list, look } = this.probe;
+    const { target, list } = this.probe;
     const places = list.image.data as Float32Array;
     points.forEach((p, i) => places.set(p, i * 2));
     list.needsUpdate = true;
-    this.painter.paint(look, target);
+    this.painter.paint(this.look, target);
     const raw = new Uint16Array(width * height * 4);
     await this.painter.renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height, raw);
     return Float32Array.from(points, (_, i) => DataUtils.fromHalfFloat(raw[i * 4]));
@@ -331,11 +339,12 @@ export class Waves {
   dispose(): void {
     this.forget();
     for (const target of [this.spectrum, ...this.work, ...this.finished.flat()]) target.dispose();
-    for (const material of Object.values(this.brushes)) material.dispose();
+    for (const material of this.materials) material.dispose();
   }
 
   private forget(): void {
-    for (const part of [this.probe?.target, this.probe?.list, this.probe?.look]) part?.dispose();
+    this.probe?.target.dispose();
+    this.probe?.list.dispose();
     this.probe = null;
   }
 }

@@ -1,18 +1,12 @@
-import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, DataUtils, Group, LinearFilter, LinearMipmapLinearFilter, Matrix3, Mesh, NearestFilter, NoBlending, Points, RepeatWrapping, RGBAFormat, ShaderMaterial, SphereGeometry, UnsignedByteType, Vector2, Vector3, WebGL3DRenderTarget, type WebGLRenderTarget } from 'three';
+import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, DataUtils, Group, LinearFilter, LinearMipmapLinearFilter, Matrix3, Mesh, NearestFilter, NoBlending, Points, RepeatWrapping, RGBAFormat, ShaderMaterial, SphereGeometry, UnsignedByteType, Vector2, Vector3, WebGL3DRenderTarget, type RawShaderMaterial, type WebGLRenderTarget } from 'three';
 import type { Vec3 } from '../astro/sun';
 import { AIR, CLEAR_SIZE, CLEAR_TABLE, daylight, EYE, MANY_TABLE, sunlight, THROUGH, THROUGH_TABLE } from './atmosphere';
 import { brush, sheet, type Painter, type Uniforms } from './gpu';
 import { heavensAt, towards, type Heavens } from './heavens';
+import type { Clouds } from './moment';
 import { DOME, DOME_VERTEX, STARS, STARS_VERTEX } from './sky-front';
 import { AROUND, SKY } from './sky-light';
 import { CLEAR, CLEAR_AIR, CLEAR_LIGHT, COPY, NOISE, NOISE_SLICE, PICTURE } from './sky-paint';
-
-/** How much of the sky each deck of clouds covers, from 0 to 1. */
-export interface Clouds {
-  low: number;
-  mid: number;
-  high: number;
-}
 
 /** The sky that a forecast asks for. */
 export interface SkyState {
@@ -91,6 +85,11 @@ const PER_FRAME: Record<Size, number> = { quick: 50_000, fine: 33_000 };
 const DRIFTS = 9;
 /** Hours. Between skies further apart the sun does not wander, it fades out and in again. */
 const FAR = 2;
+/** Milliseconds. By more than this only a hand or a player moves the time, and somebody is waiting to see it. */
+const JUMP = 10 * 60_000;
+/** Seconds that one sky takes to give way to the next: as time goes by, and after a jump. */
+const SLOWLY = 2.5;
+const AT_ONCE = 0.45;
 
 export class Sky {
   /** The sky itself with sun, Moon and stars, to put in a scene. */
@@ -103,7 +102,7 @@ export class Sky {
   bias = 1;
 
   private state: SkyState | null = null;
-  private painted: { key: string; at: number; size: Size } | null = null;
+  private painted: { key: string; ms: number; at: number; size: Size } | null = null;
   private job: Job | null = null;
   /** The last picture gives way to the present one, while the next is prepared. */
   private pictures: [last: Picture, present: Picture, next: Picture];
@@ -117,6 +116,7 @@ export class Sky {
   private readonly drift = new Vector2();
   private readonly noise: WebGL3DRenderTarget;
   private readonly tables;
+  private readonly first;
   private readonly brushes;
   private readonly front: Uniforms;
   private readonly dome: Mesh;
@@ -157,14 +157,11 @@ export class Sky {
       copy: brush(COPY, { uFrom: { value: null } }),
       around: brush(SKY + AROUND, { uSkyA: { value: null }, uSkyB: { value: null }, uSkyMix: { value: new Vector3(1, 1, 1) }, uLampDir: vector(), uLampColor: vector(), uWide: { value: 0.03 } }),
     };
-    this.once(AIR + THROUGH_TABLE, { uSize: { value: new Vector2(32, 128) } }, through);
-    this.once(AIR + THROUGH + MANY_TABLE, { ...table, uSize: { value: new Vector2(32, 32) } }, many);
-    const slice = brush(NOISE_SLICE, { uAt: { value: 0 } });
-    for (let i = 0; i < NOISE; i++) {
-      slice.uniforms.uAt.value = (i + 0.5) / NOISE;
-      painter.paint(slice, this.noise, i);
-    }
-    slice.dispose();
+    this.first = {
+      through: brush(AIR + THROUGH_TABLE, { uSize: { value: new Vector2(32, 128) } }),
+      many: brush(AIR + THROUGH + MANY_TABLE, { ...table, uSize: { value: new Vector2(32, 32) } }),
+      slice: brush(NOISE_SLICE, { uAt: { value: 0 } }),
+    };
 
     const canvas = ([w, h]: readonly [number, number]) => sheet(w, h, { minFilter: NearestFilter, magFilter: NearestFilter });
     this.canvas = { quick: canvas(SIZES.quick), fine: canvas(SIZES.fine) };
@@ -192,6 +189,22 @@ export class Sky {
     }
   }
 
+  /** Every shader that paints a part of the sky. */
+  get materials(): RawShaderMaterial[] {
+    return [...Object.values(this.first), ...Object.values(this.brushes)];
+  }
+
+  /** What is the same for every sky: how the air scatters light, and what clouds are made of. Once, before anything else. */
+  prepare(): void {
+    const { painter, tables, first: { through, many, slice } } = this;
+    painter.paint(through, tables.through);
+    painter.paint(many, tables.many);
+    for (let i = 0; i < NOISE; i++) {
+      slice.uniforms.uAt.value = (i + 0.5) / NOISE;
+      painter.paint(slice, this.noise, i);
+    }
+  }
+
   /** The sky that should be there now. It is painted bit by bit in update. */
   set(state: SkyState): void {
     this.state = state;
@@ -202,11 +215,15 @@ export class Sky {
     this.front.uPixel.value = ratio;
   }
 
-  /** Paints the whole sky at once. For the first picture. */
-  async finish(size: Size, ahead: Vector3): Promise<void> {
+  /** Paints a whole sky, for the first picture. @param pause between two parts of it, so that the map can go on */
+  async finish(size: Size, ahead: Vector3, pause?: () => Promise<unknown>): Promise<void> {
     if (!this.state) return;
     this.begin(size, false);
-    this.work(Infinity);
+    while (this.job && this.job.row < SIZES[size][1]) {
+      this.work(pause ? PER_FRAME[size] : Infinity);
+      await pause?.();
+      if (this.gone) return;
+    }
     await this.develop();
     if (this.gone) return;
     this.take();
@@ -229,14 +246,18 @@ export class Sky {
     this.drift.x += (Math.sin((windFrom * Math.PI) / 180) * speed + way[0]) * seconds;
     this.drift.y -= (Math.cos((windFrom * Math.PI) / 180) * speed - way[1]) * seconds;
 
+    // A fine sky of another hour would only be in the way.
+    if (this.job?.size === 'fine' && this.far(this.job.state.ms)) this.job = null;
+    if (this.far(this.pictures[1].ms)) this.lasts = Math.min(this.lasts, AT_ONCE);
     this.fade = Math.min(1, this.fade + seconds / this.lasts);
     if (this.next === 'ready' && this.fade >= 1) {
+      const { ms } = this.pictures[1];
       this.take();
       this.fade = 0;
-      this.lasts = running ? Math.min(0.5, Math.max(0.07, this.clock - this.changed)) : 2.5;
+      this.lasts = running ? Math.min(0.5, Math.max(0.07, this.clock - this.changed)) : this.far(ms) ? AT_ONCE : SLOWLY;
       this.changed = this.clock;
     }
-    if (!this.job && share > 0 && this.due(running)) this.begin(running ? 'quick' : 'fine', running);
+    if (!this.job && share > 0 && this.due(running)) this.begin(running || (this.painted && this.far(this.painted.ms)) ? 'quick' : 'fine', running);
     if (this.job) this.work(PER_FRAME[this.job.size] * share);
     if (this.job && this.job.row >= SIZES[this.job.size][1] && this.next === 'free') void this.develop();
     this.show(ahead, running);
@@ -245,7 +266,7 @@ export class Sky {
   dispose(): void {
     this.gone = true;
     for (const target of [...Object.values(this.tables), ...Object.values(this.canvas), this.noise, ...this.pictures.flatMap((p) => [p.view, p.around])]) target.dispose();
-    for (const material of Object.values(this.brushes)) material.dispose();
+    for (const material of this.materials) material.dispose();
     for (const thing of [this.dome, this.stars]) {
       thing?.geometry.dispose();
       (thing?.material as ShaderMaterial | undefined)?.dispose();
@@ -257,10 +278,9 @@ export class Sky {
     return sheet(w, h, { minFilter: LinearMipmapLinearFilter, generateMipmaps: true, wrapS: RepeatWrapping });
   }
 
-  private once(fragment: string, uniforms: Uniforms, target: WebGLRenderTarget): void {
-    const material = brush(fragment, uniforms);
-    this.painter.paint(material, target);
-    material.dispose();
+  /** The time that should be shown is a different one. */
+  private far(ms: number): boolean {
+    return Math.abs(this.state!.ms - ms) > JUMP;
   }
 
   private due(running: boolean): boolean {
@@ -278,7 +298,7 @@ export class Sky {
     const raised = LEVEL / (daylight(sun.altitude, moon) / LUX_PER_UNIT);
     // Atlas, 1953, for rain. Spray thickens the air of a storm as well.
     const see = Math.min(CLEAR_AIR * Math.exp(-Math.max(0, windKn - 22) / 18), rain > 0.05 ? 18_600 * rain ** -0.63 : CLEAR_AIR);
-    this.painted = { key: keyOf(state), at: this.clock, size };
+    this.painted = { key: keyOf(state), ms: state.ms, at: this.clock, size };
     this.job = { size, row: 0, state, raised, see, sunlit: Math.min(1, Math.max(0, (sun.altitude + 2) / 5)), running };
 
     const power = SUN * raised;
@@ -376,7 +396,7 @@ export class Sky {
 
     const apart = Math.abs(b.ms - a.ms) > FAR * 3_600_000;
     const { lon, lat, ms } = this.state!;
-    const heavens = heavensAt(f === 1 && !running ? ms : apart ? (f < 0.5 ? a.ms : b.ms) : mix(a.ms, b.ms), lon, lat);
+    const heavens = heavensAt(f === 1 && !running && !this.far(b.ms) ? ms : apart ? (f < 0.5 ? a.ms : b.ms) : mix(a.ms, b.ms), lon, lat);
     const { sun, moon, stars } = heavens;
     const shown = f < 1 && apart ? Math.abs(2 * f - 1) : 1;
     u.uSunDir.value.set(...towards(sun));

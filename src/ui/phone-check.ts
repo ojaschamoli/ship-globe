@@ -105,7 +105,7 @@ export class PhoneCheck {
   ) {
     this.sheet = sheets.add('check', 'Device check', `<h2>Device check</h2><dl class="checks"></dl>
       <button class="wide" data-do="unrestrict" hidden>Let the recorder always run</button>
-      <button class="wide" data-do="test">Test the smoothness</button><p>The map flies around for 15 seconds.</p>
+      <button class="wide" data-do="test">Test the smoothness</button><p>The map and your ship move by themselves for 25 seconds.</p>
       <button class="wide" data-do="closed">Test saving with the app closed</button><p>With WiFi on, close the app for two minutes, then look here again.</p>
       <button class="wide quiet" data-do="copy">Copy all of this</button><p>Without the position and the name of the ship.</p>
       <button class="wide quiet" data-do="closeSheets">Close</button>`);

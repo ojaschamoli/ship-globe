@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { journeyFor, planetZoom, weatherAmount, zoomFor } from '../../src/map/journey';
+import { CLOSEST_ZOOM, diving, journeyFor, planetZoom, viewBefore, VIEWS, weatherAmount, zoomFor } from '../../src/map/journey';
 
 describe('the way from planet to weather map', () => {
   test('fits the planet to the shorter side of the screen', () => {
@@ -47,5 +47,31 @@ describe('planet size', () => {
     expect(planetZoom(3, 60)).toBeCloseTo(4);
     expect(planetZoom(3, -60)).toBeCloseTo(4);
     expect(zoomFor(planetZoom(3, 47), 47)).toBeCloseTo(3);
+  });
+});
+
+describe('the way down to the ship', () => {
+  test('pinching closer than any view leads there, if the ship is on the screen and under way', () => {
+    expect(diving(7.1, true, true)).toBe(true);
+    expect(diving(6.9, true, true)).toBe(false);
+    expect(diving(7.1, false, true)).toBe(false);
+  });
+
+  test('in a port the map stays, to look at the berths around the ship', () => {
+    expect(diving(7.1, true, false)).toBe(false);
+  });
+
+  test('the map can be pinched that close on every screen', () => {
+    for (const [width, height] of [[360, 800], [412, 915], [800, 1280], [1280, 800], [960, 1536]]) {
+      const zoom = zoomFor(journeyFor(width, height).fit + 7.05, 0);
+      expect(zoom).toBeLessThan(CLOSEST_ZOOM);
+      expect(diving(planetZoom(zoom, 0) - journeyFor(width, height).fit, true, true)).toBe(true);
+    }
+  });
+
+  test('Back leads from the ship to the closest map view', () => {
+    expect(viewBefore(7.1)).toBe(VIEWS.at(-1));
+    expect(viewBefore(6.2)).toBe(4.3);
+    expect(viewBefore(0)).toBeNull();
   });
 });

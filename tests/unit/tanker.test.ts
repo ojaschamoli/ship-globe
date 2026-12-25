@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hullOf } from '../../src/ship3d/hull';
-import { buildTanker, HULL_PAINTS, KIND, type Lamp } from '../../src/ship3d/tanker';
+import { HULL_PAINTS } from '../../src/ship3d/look';
+import { buildTanker, KIND, type Lamp } from '../../src/ship3d/tanker';
 
 const deg = (v: number): number => Math.round(v * 10) / 10;
 
