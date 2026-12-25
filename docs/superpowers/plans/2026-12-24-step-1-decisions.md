@@ -9,7 +9,7 @@ Each line says what was chosen, why, and what it costs if the choice was wrong.
 - **A typed position can carry speed and course.** Without them the app works them out from the last position, if that is 30 minutes to 24 hours old. Cost: a slip of the finger gives a wrong estimate.
 - **Typing again within 30 minutes corrects the first position.** Cost: the first one is lost if both were right.
 - **After 24 hours without GPS the estimated ship stops and says so.** Cost: none.
-- **The estimated ship waits at the coast.** A ship drawn on land looks broken. Cost: it pauses at a narrow strait until GPS is back.
+- **The estimated ship waits at the coast.** A ship drawn on land looks broken. From a river it may go up to 30 miles to the sea. Cost: it pauses at a narrow strait until GPS is back.
 - **Speed and course are evened out over 20 seconds.** Rolling would swing the line ahead by miles. Cost: they follow a turn a little late.
 - **After a position that is not believable, the app asks every second for up to 30 seconds.** Cost: a little battery.
 - **For a time before the first record, the ship stays where it is now** and the card says "Nothing was recorded at this time". Cost: none.
@@ -25,7 +25,7 @@ Each line says what was chosen, why, and what it costs if the choice was wrong.
 - **"The ship has sailed with you" is told only after a stay of 30 minutes or more.** Cost: a very short call brings no notice.
 - **After a launch, "I'm ashore" within 15 minutes puts the ship back at its anchorage.** Cost: you type the position if that is wrong.
 - **Notices also come while the app is open, silently, and the card repeats them until you tap OK.** Cost: one more tap after a trip.
-- **"Have you left this ship?" opens the app, which asks once more.** Leaving hides the ship and its track and stops the recorder. Cost: one more tap.
+- **"Have you left this ship?" opens the app, which asks once more.** Leaving hides the ship and its track and stops the recorder, which goes on with the next ship if it was on. Cost: one more tap.
 - **Your own positions ashore are deleted after 24 hours.** Cost: a later answer leaves a gap in the track.
 - **Your own dot shows only at the present time**, never on top of the ship, and is dashed after 15 minutes without GPS. Cost: it is missing for a moment.
 - **Ashore, the ship is drawn as surely as by GPS** with the words "You've been ashore since". Cost: the map is wrong if it sails without you, until you say so.
@@ -38,7 +38,8 @@ Each line says what was chosen, why, and what it costs if the choice was wrong.
 
 - **Waves, swell and air temperature change every 6 hours, sea temperature once a day.** This saves about a third of the data. Cost: coarser steps for things that change slowly.
 - **Clouds seen from space come from the Japanese forecast alone.** Only that one has the look of a satellite picture. Cost: no clouds on the planet if it fails for a day.
-- **Waves, swell, currents and sea temperature have numbers only where the forecast has its own value.** Cost: "–" close to some coasts and in many ports.
+- **Waves, swell, currents and sea temperature have numbers only where the forecast has its own value.** The colours reach a little further, so that the coast looks clean. Cost: "–" close to some coasts and in many ports.
+- **"Forecast ends Fri 1 Jan" says it for every layer**, in place of a sentence for each. Cost: none.
 - **Gusts are never shown below the wind.** The two come from different forecasts. Cost: gusts read a few knots high where the forecasts disagree.
 - **The old picture stays until the new one is there**, greyed out if it belongs to another time, with "…" for numbers. Cost: none.
 - **A step is loaded only after a short stop on it.** Dragging over ten days would load dozens. Cost: a short wait after letting go.
@@ -54,7 +55,8 @@ Each line says what was chosen, why, and what it costs if the choice was wrong.
 - **A save stops at 24 MB, with wind, waves, swell, rain and pressure first.** A stormy week costs more. Cost: the other layers can end sooner, and the app says when.
 - **Save now needs WiFi too, and a WiFi that Android calls metered counts as a SIM card.** A phone's hotspot looks like that. Cost: a ship's WiFi marked as metered cannot save, and the app says why.
 - **The app saves by itself while it is open, and about four times a day it looks whether a save is due.** Cost: a save can come up to six hours late.
-- **After a crash the hidden save waits for its next turn.** It must not drain the battery. Cost: the same.
+- **The hidden save tries up to three times after a lost connection. After a crash it waits for its next turn.** It must not drain the battery. Cost: the same.
+- **Everything about saving is in one sheet, "Saved forecast"**, which also tells how the last save with the app closed went. Cost: one more line in the menu.
 - **A WiFi that blocks the weather counts as no connection**, so it never throws away a good save. Cost: none.
 - **The Device check can test saving with the app closed.** Only your device can prove that. Cost: none.
 
@@ -63,6 +65,7 @@ Each line says what was chosen, why, and what it costs if the choice was wrong.
 - **Exact names come first, then ports before cities, then near before far.** Cost: a wanted place can stand a few lines lower.
 - **Slips of the finger are forgiven only when nothing else fits.** Cost: a misspelt word that is also a real name is not corrected.
 - **A city beside a port with the same name is left out.** Cost: the position is the port's.
+- **Ports in the US and Canada carry their state, and sailors' spelling wins over the official list.** Cost: none.
 - **Before you type, the 12 nearest bigger ports are shown.** Cost: none.
 - **A found place keeps its name on the card and on the map until you close it.** Cost: none.
 
@@ -85,6 +88,7 @@ Each line says what was chosen, why, and what it costs if the choice was wrong.
 
 - **One page saves, whether the app is open or closed, and it alone decides whether a save is due.** Only the page knows which area is saved. Cost: none.
 - **Weather files are asked for under two official names of the same server, 12 pieces at a time.** Cost: none if one name fails.
+- **The map joins small pieces of weather to at most 4 per step; a save does not.** Fewer pieces are faster, more cost less data. Cost: a little more data while you look around.
 - **Whole files are kept on the device, not single answers.** Cost: none.
 - **A place card reads the map's own weather, or a small window of 5 degrees around the place.** Cost: none.
 - **The edges of loaded weather fade.** Cost: a softer edge while you move fast.
@@ -95,6 +99,9 @@ Each line says what was chosen, why, and what it costs if the choice was wrong.
 - **On the simulated tablet, the answers to notices were sent by a command**, because it has no place to show notices. Cost: the tap itself is only checked by a unit test.
 - **"Nothing green or blue in red" is checked on real pictures of the screen.** Cost: none.
 - **The browser version keeps the sample ship** and has no "ashore". Cost: none.
+- **The position carried "on board, ashore, left" from the first day**, long before the app could tell them apart. Cost: none.
+- **The limit of 25 MB for the app file counted from the day live weather replaced the sample weather.** Cost: one large file on the way.
+- **Telling sea from land at the start runs as a plain loop**, half a second faster on a slow device. Cost: none.
 
 ## What the last review found, all fixed
 
