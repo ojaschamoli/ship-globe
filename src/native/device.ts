@@ -16,8 +16,17 @@ export interface Facts {
   unrestricted: boolean;
 }
 
+/** How the device is connected. */
+export interface Net {
+  /** A cable counts as WiFi. */
+  by: 'wifi' | 'sim' | 'other' | 'none';
+  /** Android has found the internet behind it. */
+  internet: boolean;
+}
+
 export interface DeviceSource {
   facts(): Promise<Facts>;
+  net(): Promise<Net>;
   /** Opens Android's question about running without battery limits. */
   unrestrict(): Promise<void>;
 }
@@ -27,6 +36,7 @@ export const openDevice = (): DeviceSource => registerPlugin<DeviceSource>('Devi
 /** Stands in for the device when the page runs in a browser. */
 export const browserDevice = (): DeviceSource => ({
   facts: async () => ({ model: 'Browser', android: 'none', memoryGb: 0, webView: /Chrome\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? 'unknown', gps: true, gyroscope: true, rotation: true, camera: true, unrestricted: true }),
+  net: async () => ({ by: navigator.onLine ? 'other' : 'none', internet: navigator.onLine }),
   unrestrict: async () => {},
 });
 

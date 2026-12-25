@@ -105,12 +105,22 @@ export function colorAt(id: ColorLayerId, stored: number): number[] {
   return a.map((v, i) => v + (b[i] - v) * t);
 }
 
-/** The whole scale as 256 colours, for the graphics chip. */
-export function rampColors(id: ColorLayerId): Uint8Array {
+/** On the red screen the one scale of all layers goes from this red to that. */
+const RED = [20, 150];
+
+/**
+ * The whole scale as 256 colours, for the graphics chip.
+ * @param red for the red screen
+ */
+export function rampColors(id: ColorLayerId, red = false): Uint8Array {
   const [low, high] = endsOf(id);
   const { power } = LAYERS[id];
   const out = new Uint8Array(256 * 4);
-  for (let i = 0; i < 256; i++) out.set(colorAt(id, low + (i / 255) ** power * (high - low)).map(Math.round), i * 4);
+  for (let i = 0; i < 256; i++) {
+    const color = colorAt(id, low + (i / 255) ** power * (high - low));
+    if (red) color.splice(0, 3, RED[0] + (i / 255) * (RED[1] - RED[0]), 0, 0);
+    out.set(color.map(Math.round), i * 4);
+  }
   return out;
 }
 

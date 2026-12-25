@@ -90,7 +90,7 @@ export class Voyage {
   }
 }
 
-function distance([lonA, latA]: [number, number], [lonB, latB]: [number, number]): number {
+export function distance([lonA, latA]: [number, number], [lonB, latB]: [number, number]): number {
   const h = Math.sin(((latB - latA) * RAD) / 2) ** 2 + Math.cos(latA * RAD) * Math.cos(latB * RAD) * Math.sin(((lonB - lonA) * RAD) / 2) ** 2;
   return ((2 * Math.asin(Math.sqrt(h))) / RAD) * 60;
 }

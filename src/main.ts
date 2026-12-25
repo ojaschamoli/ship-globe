@@ -1,8 +1,10 @@
 import { start } from './app';
+import { watchErrors } from './errors';
 
 /** Written in index.html, so that it also works when the rest of the page did not arrive. */
 declare function stopLoading(title: string, text: string, again?: boolean): void;
 
+watchErrors();
 const canvas = document.createElement('canvas').getContext('webgl2');
 canvas?.getExtension('WEBGL_lose_context')?.loseContext();
 if (canvas) void start();

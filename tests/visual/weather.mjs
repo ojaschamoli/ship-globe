@@ -7,7 +7,7 @@ import { weatherServer } from '../unit/weather-server.ts';
 
 const { request } = createRequire(import.meta.url)('playwright');
 const FILES = new URL('./recorded/', import.meta.url).pathname;
-const SERVER = /^https:\/\/openmeteo\.s3(\.us-west-2)?\.amazonaws\.com\/(data_spatial\/[^?]+)$/;
+export const SERVER = /^https:\/\/openmeteo\.s3(\.us-west-2)?\.amazonaws\.com\/(data_spatial\/[^?]+)$/;
 /** Milliseconds before an answer comes. */
 const DELAY = 300;
 

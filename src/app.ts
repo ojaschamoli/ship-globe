@@ -1,11 +1,12 @@
-import { sunDirection } from './astro/sun';
+import { sunAltitude } from './astro/sun';
 import { Clock } from './clock';
-import { loadPictures, loadVoyage, serveTiles } from './data/assets';
+import { loadPictures, loadPlaces, loadVoyage, serveTiles } from './data/assets';
+import { lastErrors } from './errors';
 import { Globe } from './globe';
 import { OwnerMarker, PinMarker, ShipMarker } from './map/markers';
 import { zoomFor } from './map/journey';
 import { seaFrom } from './map/sea';
-import { appVersion, inApp, onBack } from './native/app';
+import { appVersion, inApp, onBack, showBars } from './native/app';
 import { browserDevice, openDevice } from './native/device';
 import { openPosition } from './native/position';
 import { browserSaver, openSaver, type Saving } from './native/saver';
@@ -16,7 +17,10 @@ import { samplePosition } from './ship/sample';
 import { Voyage } from './ship/voyage';
 import { ShipWatch } from './ship/watch';
 import { testSmoothness } from './smoothness';
-import { aboutText } from './ui/about';
+import { aboutText, CREDITS } from './ui/about';
+import { Finder } from './ui/find';
+import { FindSheet } from './ui/find-sheet';
+import { Light, LIGHTS } from './ui/light';
 import { closeLoading } from './ui/loading';
 import { Ui, type Place } from './ui/panels';
 import { PhoneCheck } from './ui/phone-check';
@@ -25,9 +29,11 @@ import { ON_CARD, readings, WHEN_OPEN } from './ui/readings';
 import { RecorderSheet } from './ui/recorder-sheet';
 import { SavedSheet, savedText } from './ui/saved-sheet';
 import { shipText } from './ui/ship-text';
+import { SourcesSheet } from './ui/sources-sheet';
 import { statusLine } from './ui/status';
 import { daylight } from './ui/timeline';
 import { Welcome } from './ui/welcome';
+import type { Runs } from './weather/catalogue';
 import { conditionsAt } from './weather/conditions';
 import { Keeper } from './weather/keeper';
 import type { ColorLayerId } from './weather/layers';
@@ -37,7 +43,6 @@ import { MODELS, recipeOf } from './weather/sources';
 import { WeatherStore } from './weather/store';
 import { DiskVault } from './weather/vault';
 
-const RAD = Math.PI / 180;
 const MINUTE = 60_000;
 /** Milliseconds between looking for a new forecast, and between looking for a lost server. */
 const LOOK = 30 * MINUTE;
@@ -45,6 +50,8 @@ const LOOK_AGAIN = MINUTE;
 /** Between looking whether a save is due, and before the first time: the map comes first. */
 const KEEP = 5 * MINUTE;
 const KEEP_FIRST = 20_000;
+/** Between looking where the sun stands. */
+const SUN = 2000;
 /** Ashore the recorder looks every ten minutes. After longer than this, GPS has lost the owner. */
 const OWNER_FRESH = 15 * MINUTE;
 
@@ -63,11 +70,15 @@ export async function start(): Promise<void> {
   /** The weather server did not answer the last time. */
   let lost = false;
   let lookedAt = -Infinity;
+  let forecasts: Runs = {};
   /** When to look whether a save is due. */
   let keepAt = Infinity;
   const store = new WeatherStore((ask, wait) => weather.frame(ask, wait));
   const weather = new LiveWeather(worker, () => watch.now(), {
-    runs: (runs) => store.setRuns(runs, watch.now()),
+    runs(runs) {
+      forecasts = runs;
+      store.setRuns(runs, watch.now());
+    },
     reached(yes) {
       if (yes && lost) {
         store.answered();
@@ -76,12 +87,12 @@ export async function start(): Promise<void> {
       lost = !yes;
     },
   });
-  const lookForWeather = (): void => {
+  const lookForWeather = (): Promise<boolean> => {
     lookedAt = performance.now();
-    weather.refresh();
+    return weather.refresh().catch(() => false);
   };
-  lookForWeather();
-  addEventListener('online', lookForWeather);
+  void lookForWeather();
+  addEventListener('online', () => void lookForWeather());
 
   const saver = inApp ? openSaver() : browserSaver();
   const saving = (): Saving => settings.saving ?? (inApp ? 'normal' : 'asked');
@@ -111,12 +122,9 @@ export async function start(): Promise<void> {
   const home = (ms = clock.time): Place => watch.at(ms) ?? watch.status.me ?? somewhere;
   const name = (): string => (watch.status.mode === 'left' ? 'No ship' : settings.ship || (inApp ? 'My ship' : 'Sample ship'));
 
-  const sunUp = (ms: number): boolean => {
-    const { lon, lat } = home(ms);
-    const [x, y, z] = sunDirection(ms);
-    // Up from half a degree below the horizon on, as in the tables.
-    return x * Math.sin(lon * RAD) * Math.cos(lat * RAD) + y * Math.sin(lat * RAD) + z * Math.cos(lon * RAD) * Math.cos(lat * RAD) > -0.0145;
-  };
+  const sunAt = (ms: number): number => (({ lon, lat }) => sunAltitude(ms, lon, lat))(home(ms));
+  /** Its upper edge can be seen from this altitude on, as in the tables. */
+  const sunUp = (ms: number): boolean => sunAt(ms) > -0.83;
 
   let place: Place | null = null;
   const ui = new Ui(document.getElementById('screen')!, range, {
@@ -149,9 +157,19 @@ export async function start(): Promise<void> {
     rename: () => welcome.open(settings.ship ?? ''),
     recorder: () => void recorder.open(),
     saved: () => void savedSheet.open(),
+    find: () => void findSheet.open(),
+    light: () => light.open(),
     check: () => void check.open(),
+    sources: () => sources.open(),
+    credits: () => ui.sheets.show('credits'),
   }, aboutText(!inApp));
   ui.setLayer(globe.layer, globe.pressure);
+  const light = new Light(ui.sheets, (screen) => {
+    globe.field.red = ui.red = screen === 'red';
+    ui.setLayer(globe.layer, globe.pressure);
+    showBars(screen !== 'red');
+  });
+  light.look(sunAt(watch.now()));
 
   const positionSheet = new PositionSheet(ui.sheets, (place) => {
     clock.goLive();
@@ -181,6 +199,16 @@ export async function start(): Promise<void> {
     void position.choose('left').then(() => leaveShip(watch.now(), recording));
   }
 
+  const findSheet = new FindSheet(
+    ui.sheets,
+    async () => new Finder(await loadPlaces()),
+    () => watch.at(watch.now()) ?? watch.status.me,
+    (hit) => {
+      setPlace(hit);
+      globe.toFound(hit.lon, hit.lat);
+    },
+  );
+
   const device = inApp ? openDevice() : browserDevice();
   const recorder = new RecorderSheet(ui.sheets, position, device, watch);
   const savedSheet = new SavedSheet(ui.sheets, keeper, saver, saving, (saving) => {
@@ -189,6 +217,9 @@ export async function start(): Promise<void> {
     keep();
   });
   const check = new PhoneCheck(ui.sheets, device, position, saver, keeper, watch, appVersion(), () => testSmoothness(globe, clock, home(), quality));
+
+  const sources = new SourcesSheet(ui.sheets, { net: () => device.net(), weather: lookForWeather, runs: () => forecasts, device: check.report, errors: lastErrors });
+  ui.sheets.add('credits', 'Credits', CREDITS);
 
   const marker = new ShipMarker(map, goToShip);
   marker.name = name();
@@ -213,7 +244,7 @@ export async function start(): Promise<void> {
   function setPlace(next: Place | null): void {
     place = next;
     if (next) globe.following = false;
-    pin.put(next && [next.lon, next.lat]);
+    pin.put(next);
   }
 
   /** What lies on top goes first: a sheet, a tapped place, then one view further out. */
@@ -234,6 +265,7 @@ export async function start(): Promise<void> {
   let drawnAt = 0;
   let writtenAt = 0;
   let daysAt = -Infinity;
+  let sunLookedAt = 0;
   let known = false;
   let line: typeof watch.line | null = null;
   let opened = false;
@@ -244,7 +276,7 @@ export async function start(): Promise<void> {
     const seconds = (now - last) / 1000;
     last = now;
     // Also right after the screen was off for longer than this.
-    if (now - lookedAt > (lost ? LOOK_AGAIN : LOOK)) lookForWeather();
+    if (now - lookedAt > (lost ? LOOK_AGAIN : LOOK)) void lookForWeather();
     if (opened && now > keepAt) keep();
     const next = store.range(watch.now());
     if (next[0] !== range[0] || next[1] !== range[1]) {
@@ -262,6 +294,11 @@ export async function start(): Promise<void> {
       daysAt = now;
       ui.setRange(range, daylight(range, sunUp, 20 * MINUTE));
     }
+    if (now - sunLookedAt > SUN) {
+      sunLookedAt = now;
+      light.look(sunAt(watch.now()));
+      if (opened) light.explain();
+    }
     if (watch.line !== line) globe.route.setPieces((line = watch.line));
     globe.route.sailed = ship?.miles ?? 0;
     globe.update(time, ship);
@@ -272,12 +309,13 @@ export async function start(): Promise<void> {
 
     const view = globe.weather > 0.5 ? 'weather' : 'planet';
     ui.setView(view);
-    if (view === 'planet' && place) setPlace(null);
+    if (view === 'planet' && place && !globe.flying) setPlace(null);
     ui.setTime(time, clock.live, clock.playing, watch.now());
     ui.setFollowing(globe.following);
     ui.setMode(inApp ? mode : 'sample');
     ui.setRecording(recording);
     ui.setSaved(savedText(keeper).short);
+    ui.setLight(LIGHTS[settings.light]);
     // Numbers that change faster than this cannot be read.
     if (opened && now - writtenAt > 120) {
       writtenAt = now;

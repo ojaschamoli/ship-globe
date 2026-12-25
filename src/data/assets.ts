@@ -1,6 +1,7 @@
 import { addProtocol } from 'maplibre-gl';
 import type { LightPictures } from '../map/light-layer';
 import type { VoyageData } from '../ship/voyage';
+import type { Places } from '../ui/find';
 import { downloads } from '../ui/loading';
 import { keepTrying } from './retry';
 import { landFile, readPack } from './tilepack';
@@ -8,15 +9,18 @@ import { landFile, readPack } from './tilepack';
 const PLANET = 'data/planet/';
 
 /** Fetches one of our own files, however long the connection takes to come back. */
-const load = (name: string, signal?: AbortSignal): Promise<ArrayBuffer> =>
+const get = (path: string, tell: (trouble: boolean) => void, signal?: AbortSignal): Promise<ArrayBuffer> =>
   keepTrying(
     async () => {
-      const res = await fetch(PLANET + name, { signal });
-      if (!res.ok) throw new Error(`${res.status} for ${name}`);
+      const res = await fetch(path, { signal });
+      if (!res.ok) throw new Error(`${res.status} for ${path}`);
       return res.arrayBuffer();
     },
-    { tell: downloads.one(), signal },
+    { tell, signal },
   );
+
+/** What the first picture needs. The loading screen shows how it gets on. */
+const load = (name: string, signal?: AbortSignal): Promise<ArrayBuffer> => get(PLANET + name, downloads.one(), signal);
 
 /** Newer browsers have this. It is much faster than a loop, so the picture does not stop. */
 const { fromBase64 } = Uint8Array as { fromBase64?: (text: string) => Uint8Array<ArrayBuffer> };
@@ -61,6 +65,11 @@ export async function loadPictures(): Promise<LightPictures> {
     createImageBitmap(new Blob([await load(name)], { type }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const [lights, water, stars] = await Promise.all([picture('lights.webp', 'image/webp'), picture('water.png', 'image/png'), loadData('stars.json')]);
   return { lights, water, stars };
+}
+
+/** The ports and cities of the world, for Find. */
+export async function loadPlaces(): Promise<Places> {
+  return JSON.parse(new TextDecoder().decode(await get('data/places.json', () => {}))) as Places;
 }
 
 export async function loadVoyage(): Promise<VoyageData> {

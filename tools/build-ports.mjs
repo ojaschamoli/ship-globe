@@ -1,21 +1,19 @@
 // Makes the app's map of land and water around the ports that take tankers, in cells of about
 // 40 metres, so that the app can tell a taxi from a ship.
 // Run: npm run data:ports        Output: android/app/src/main/assets/water.bin
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { deflateRawSync, gunzipSync } from 'node:zlib';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { deflateRawSync } from 'node:zlib';
 import { unzipSync } from 'fflate';
 import { fromUrl } from 'geotiff';
 import * as shapefile from 'shapefile';
 import sharp from 'sharp';
+import { portIndex, tankerPorts } from './ports.mjs';
 
 const OUT = new URL('../android/app/src/main/assets/water.bin', import.meta.url);
 // ESA WorldCover 2021, from Sentinel satellites. CC BY 4.0.
 const COVER = 'https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_';
 // Natural Earth. Public domain.
 const COASTS = 'https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_land.zip';
-// World Port Index, packed by seaport-data-js. CC BY 4.0.
-const PORTS = new URL('../node_modules/seaport-data-js/esm/ports.data.js', import.meta.url);
-const TANKER_PORTS = new URL('tanker-ports.txt', import.meta.url);
 
 /** Cells in a degree: every fourth of the source's. */
 const FINE = 3000;
@@ -54,11 +52,9 @@ async function patiently(work) {
 }
 
 async function ports() {
-  const [, packed] = /gzip = "([^"]+)"/.exec(await readFile(PORTS, 'utf8'));
-  const list = JSON.parse(gunzipSync(Buffer.from(packed, 'base64')).toString())
+  const list = (await portIndex())
     .filter((p) => ['Small', 'Medium', 'Large'].includes(p.harbor_size) || p.oil_terminal_depth_m || p.facility_oil_terminal || p.facility_liquid_bulk);
-  const lines = (await readFile(TANKER_PORTS, 'utf8')).trim().split('\n').filter((line) => !line.startsWith('#'));
-  return [...list, ...lines.map((line) => line.split(',').map(Number)).map(([, latitude, longitude]) => ({ latitude, longitude }))];
+  return [...list, ...(await tankerPorts())];
 }
 
 /** The tiles around the ports, by the three-degree file they are in. */

@@ -44,6 +44,13 @@ export interface Actions {
   recorder(): void;
   /** Opens the sheet with the forecast for times without internet. */
   saved(): void;
+  /** Opens the sheet that looks for ports and cities. */
+  find(): void;
+  /** Opens the sheet with the day, night and red screens. */
+  light(): void;
+  /** Opens the sheet with what the internet lets through. */
+  sources(): void;
+  credits(): void;
   /** Opens the sheet with what this device can do. */
   check(): void;
 }
@@ -51,6 +58,9 @@ export interface Actions {
 export interface Place {
   lon: number;
   lat: number;
+  /** Known when the owner has looked for it by name. */
+  name?: string;
+  country?: string;
 }
 
 const HOUR = 3_600_000;
@@ -82,6 +92,7 @@ const LAYOUT = `
 </div>
 <div class="side">
   <button class="menu-button square" data-do="menu" aria-label="Menu" aria-expanded="false">${ICONS.menu}</button>
+  <button class="find-button square" data-do="find" aria-label="Find a port or a city">${ICONS.find}</button>
   <div class="weather-buttons">
     <div class="layers first" role="group" aria-label="Weather layer">${layerButtons(FIRST)}${button('more', ICONS.more, 'More', 'class="more-layers" aria-expanded="false" aria-controls="others"')}</div>
     <div class="layers others" id="others" role="group" aria-label="More weather layers">${layerButtons(OTHERS)}</div>
@@ -121,7 +132,10 @@ const MENU = `
   <button data-do="leave" data-for="aboard ashore">I've left this ship</button>
   <button data-do="join" data-for="left">I've joined a ship</button>
   <button data-do="rename" data-for="aboard ashore sample">Name of the ship</button>
+  <button data-do="light">Light<span class="light-now"></span></button>
   <button data-do="check">Device check</button>
+  <button data-do="sources">Data sources</button>
+  <button data-do="credits">Credits</button>
 </div>`;
 
 const LEAVE = `
@@ -137,6 +151,8 @@ const COMING: Record<string, [string, string]> = {
 
 export class Ui {
   readonly sheets: Sheets;
+  /** The red screen shows every layer in one red scale. Holds from the next setLayer() on. */
+  red = false;
   private readonly root: HTMLElement;
   private readonly menu: HTMLElement;
   private readonly scale: HTMLElement;
@@ -185,7 +201,8 @@ export class Ui {
     this.find('[data-do=pressure]').setAttribute('aria-pressed', String(pressure));
     const { title, unit, toUnit, ticks } = LAYERS[id];
     put(this.find('.key-head b'), `${title}, ${unit}`);
-    const [colors, place] = [rampColors(id), placeOn(id)];
+    const { red } = this;
+    const [colors, place] = [rampColors(id, red), placeOn(id)];
     const css = (i: number): string => `rgb(${colors[i * 4]} ${colors[i * 4 + 1]} ${colors[i * 4 + 2]} / ${(colors[i * 4 + 3] / 255).toFixed(2)})`;
     const key = this.find('.key');
     key.style.backgroundImage = `linear-gradient(to right, ${Array.from({ length: 33 }, (_, i) => css(Math.min(255, i * 8))).join(', ')})`;
@@ -193,7 +210,7 @@ export class Ui {
       .map((tick) => {
         const at = place(tick / toUnit);
         const i = Math.round(at * 255) * 4;
-        const light = ((0.3 * colors[i] + 0.59 * colors[i + 1] + 0.11 * colors[i + 2]) * colors[i + 3]) / 255 > 150;
+        const light = !red && ((0.3 * colors[i] + 0.59 * colors[i + 1] + 0.11 * colors[i + 2]) * colors[i + 3]) / 255 > 150;
         const side = at < 0.02 ? 'first' : at > 0.98 ? 'last' : '';
         return `<span style="left:${(at * 100).toFixed(1)}%" class="${side} ${light ? 'on-light' : ''}">${String(tick).replace('-', '−')}</span>`;
       })
@@ -243,17 +260,17 @@ export class Ui {
     this.card('ship', name, ship ? `${ship.speedKn.toFixed(1)} kn${ship.speedKn ? course : ''}` : '', ship ? formatPosition(ship.lat, ship.lon).join('  ') : '', weather);
     this.root.classList.toggle('lost', !ship);
     this.root.classList.toggle('asks', asks);
-    const state = this.find('.state');
-    put(state, text);
-    state.classList.toggle('warn', warn);
+    this.say(text, warn);
     const offers = this.find('.offers');
     if (offers.dataset.offer === offer.join(' ')) return;
     offers.dataset.offer = offer.join(' ');
     offers.innerHTML = offer.map((what) => `<button data-do="${what}">${OFFERS[what]}</button>`).join('');
   }
 
-  setPlace({ lon, lat }: Place, weather: Conditions): void {
-    this.card('place', formatPosition(lat, lon).join('  '), '', '', weather);
+  setPlace({ lon, lat, name, country = '' }: Place, weather: Conditions): void {
+    const position = formatPosition(lat, lon).join('  ');
+    this.card('place', name ?? position, '', name ? position : '', weather);
+    this.say(country, false);
   }
 
   setRecording(on: boolean): void {
@@ -265,6 +282,11 @@ export class Ui {
     if (this.menu.dataset.mode === mode) return;
     this.menu.dataset.mode = mode;
     for (const b of this.menu.querySelectorAll<HTMLElement>('[data-for]')) b.hidden = !b.dataset.for!.split(' ').includes(mode);
+  }
+
+  /** @param text what the menu says about the light */
+  setLight(text: string): void {
+    put(this.menu.querySelector('.light-now')!, text);
   }
 
   /** @param text what the menu says about the saved forecast */
@@ -310,6 +332,13 @@ export class Ui {
       if (tab.dataset.tab === name) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     }
+  }
+
+  /** Beside the position. */
+  private say(text: string, warn: boolean): void {
+    const state = this.find('.state');
+    put(state, text);
+    state.classList.toggle('warn', warn);
   }
 
   private find(selector: string): HTMLElement {
@@ -380,6 +409,10 @@ export class Ui {
       case 'rename':
       case 'recorder':
       case 'saved':
+      case 'find':
+      case 'light':
+      case 'sources':
+      case 'credits':
       case 'check':
         return actions[b.dataset.do]();
     }

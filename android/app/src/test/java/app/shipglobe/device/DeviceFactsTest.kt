@@ -5,6 +5,11 @@ import android.app.Application
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED
+import android.net.NetworkCapabilities.TRANSPORT_CELLULAR
+import android.net.NetworkCapabilities.TRANSPORT_ETHERNET
+import android.net.NetworkCapabilities.TRANSPORT_WIFI
 import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -14,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSensor
 
 @RunWith(RobolectricTestRunner::class)
@@ -37,5 +43,25 @@ class DeviceFactsTest {
         for (name in listOf("gps", "gyroscope", "rotation", "camera", "unrestricted")) assertTrue(name, facts.getBoolean(name))
         assertEquals(5.8, facts.getDouble("memoryGb"), 0.0)
         for (name in listOf("android", "model")) assertTrue(name, facts.getString(name)!!.isNotBlank())
+    }
+
+    @Test
+    fun `tells how it is connected, and whether the internet is behind it`() {
+        val networks = app.getSystemService(ConnectivityManager::class.java)
+        fun over(transport: Int?, internet: Boolean): String {
+            val capabilities = transport?.let {
+                ShadowNetworkCapabilities.newInstance().also { capabilities ->
+                    shadowOf(capabilities).addTransportType(it)
+                    if (internet) shadowOf(capabilities).addCapability(NET_CAPABILITY_VALIDATED)
+                }
+            }
+            shadowOf(networks).setNetworkCapabilities(networks.activeNetwork, capabilities)
+            return net(app).toString()
+        }
+        assertEquals("""{"by":"none","internet":false}""", over(null, false))
+        assertEquals("""{"by":"wifi","internet":true}""", over(TRANSPORT_WIFI, true))
+        assertEquals("""{"by":"wifi","internet":false}""", over(TRANSPORT_WIFI, false))
+        assertEquals("""{"by":"wifi","internet":true}""", over(TRANSPORT_ETHERNET, true))
+        assertEquals("""{"by":"sim","internet":true}""", over(TRANSPORT_CELLULAR, true))
     }
 }

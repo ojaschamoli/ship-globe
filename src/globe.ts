@@ -194,6 +194,17 @@ export class Globe {
     this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + target, lat) }, { offset: [0, -h * 0.03], duration: 1500 });
   }
 
+  /** The coast around a place that the owner has looked for, or closer if the map is closer already. */
+  toFound(lon: number, lat: number): void {
+    const { size } = this;
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + Math.max(VIEWS[2], size), lat) }, { offset: [0, -this.box.clientHeight * 0.03], duration: 2200 });
+  }
+
+  /** On the way to a place. */
+  get flying(): boolean {
+    return this.bound !== null;
+  }
+
   /** One view further out, around the same place. False when the whole planet is already in sight. */
   out(): boolean {
     const view = viewBefore(this.size);

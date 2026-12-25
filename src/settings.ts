@@ -1,4 +1,5 @@
 import type { Saving } from './native/saver';
+import type { LightChoice } from './ui/light';
 
 /** What the owner chose. It stays on this device. */
 export interface Settings {
@@ -15,6 +16,10 @@ export interface Settings {
   record: boolean;
   /** How the forecast is saved. Null until the owner has chosen. */
   saving: Saving | null;
+  /** Day, night or red screen. */
+  light: LightChoice;
+  /** The owner has read why the screen turns red. */
+  redTold: boolean;
 }
 
 const PLACE = 'ship-globe';
@@ -27,7 +32,7 @@ function read(): Partial<Settings> {
   }
 }
 
-export const settings: Settings = { ship: null, joined: 0, former: [], record: false, saving: null, ...read() };
+export const settings: Settings = { ship: null, joined: 0, former: [], record: false, saving: null, light: 'auto', redTold: false, ...read() };
 
 export function choose(change: Partial<Settings>): void {
   Object.assign(settings, change);

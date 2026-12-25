@@ -1,0 +1,270 @@
+# Names sailors use for ports that the World Port Index calls something else:
+# name in the index | country | name on the screen | other names to find it by
+# The index's own names can always be found as well.
+La Coruna | ES | A Coruna
+Arhus | DK | Aarhus
+Abu Zaby | AE | Abu Dhabi
+Port Adelaide | AU | Adelaide
+Ain Sukhna Terminal | EG | Ain Sukhna
+Alger | DZ | Algiers
+Amuay (Bahia De Amuay) | VE | Amuay
+Port Du Havre-Antifer | FR | Antifer
+Antwerpen | BE | Antwerp
+Apra Harbor | GU | Apra | Guam
+Al Aqabah | JO | Aqaba
+Rada De Arica | CL | Arica
+Arkhangels'k | RU | Arkhangelsk
+Ashqelon | IL | Ashkelon
+Bandar-E Pars Terminal | IR | Assaluyeh
+Bandar Khomeyni | IR | Bandar Imam Khomeini
+Bandar-E Mahshahr | IR | Bandar Mahshahr
+Baniyas | SY | Banias
+Al Basrah | IQ | Basra | Basrah
+Al-Basra Oil Terminal | IQ | Basrah Oil Terminal
+Batangas City | PH | Batangas
+Bayrut | LB | Beirut
+Banghazi | LY | Benghazi
+Puerto De Bilbao | ES | Bilbao
+Bintulu Port | MY | Bintulu
+Banzart | TN | Bizerte
+Blanglancang | ID | Blang Lancang | Arun, Lhokseumawe
+Bluff Harbor | NZ | Bluff
+Bontang Lng Terminal | ID | Bontang
+Boosaaso | SO | Bosaso
+Botany Bay | AU | Botany
+Rade De Brest | FR | Brest
+Brunsbuttel Canal Terminals | DE | Brunsbuttel
+Bullen Baai | CW | Bullenbay
+Butinge Oil Terminal | LT | Butinge
+Puerto Caldera | CR | Caldera
+Puerto Del Callao | PE | Callao
+Vinh Cam Ranh | VN | Cam Ranh
+Canaport (St. John) | CA | Canaport
+El Grao | ES | Castellon
+Botas | TR | Ceyhan
+Chittagong | BD | Chattogram
+Rade De Cherbourg | FR | Cherbourg
+Chiba Ko | JP | Chiba
+Ch'ongjin | KP | Chongjin
+Illichivsk | UA | Chornomorsk
+Come By Chance Harbor | CA | Come By Chance
+Kobenhavn | DK | Copenhagen
+Kerkira | GR | Corfu
+Puerto Cristobal | PA | Cristobal
+Grand Cul De Sac Bay | LC | Cul de Sac
+Daesan Hang | KR | Daesan | Taesan
+Jazirat Das | AE | Das Island
+Botas Dortyol Oil Terminal | TR | Dortyol
+Dos Bocas Terminal | MX | Dos Bocas
+Dubayy | AE | Dubai
+Dunkerque Port Ouest | FR | Dunkirk | Dunkirk West
+Dunkerque Port Est | FR | Dunkirk East
+Elat | IL | Eilat
+Kamarajar Port | IN | Ennore
+As Sidr | LY | Es Sider
+Fawley Marine Terminal | GB | Fawley
+Finnart Oil Terminal | GB | Finnart
+Porto De Mucuripe | BR | Fortaleza
+Al Fujayrah | AE | Fujairah
+Galle Harbor | LK | Galle
+Port Polnochny | PL | Gdansk North Port
+Genova | IT | Genoa
+Goteborg | SE | Gothenburg
+Playa De Guayanilla | PR | Guayanilla
+Puerto Maritimo De Guayaquil | EC | Guayaquil
+Kunsan | KR | Gunsan
+Gwangyang Hang | KR | Gwangyang | Kwangyang
+Haldia Port | IN | Haldia
+Al Hamriyah Lpg Terminal | AE | Hamriyah
+Bahai De La Habana | CU | Havana
+Iraklion | GR | Heraklion
+Thanh Ho Chi Minh | VN | Ho Chi Minh City
+Al Ahmadi | YE | Hodeidah | Al Hudaydah
+Hound Point Terminal | GB | Hound Point
+Hua-Lien Kang | TW | Hualien
+Port Of Ilheus | BR | Ilheus
+Puerto Ilo | PE | Ilo
+Inchon | KR | Incheon
+Port Ingleside | US | Ingleside
+El Ismailiya | EG | Ismailia
+Iwakuni Ko | JP | Iwakuni
+Izmayil | UA | Izmail
+Jakarta | ID | Jakarta | Tanjung Priok
+Mina Jabal Ali | AE | Jebel Ali
+Jiddah | SA | Jeddah
+Jinzhou Wan | CN | Jinzhou
+El Jorf Lasfar | MA | Jorf Lasfar
+Jose Terminal | VE | Jose
+Ju Aymah Oil Terminal | SA | Juaymah
+Al Jubayl | SA | Jubail
+Kakinada Bay | IN | Kakinada
+Karaikal Port | IN | Karaikal
+Tanjung Balai Karimun | ID | Karimun
+Kashima Ko | JP | Kashima
+Kasim Terminal | ID | Kasim
+Kattupalli Port | IN | Kattupalli
+Kawasaki Ko | JP | Kawasaki
+Chi-Lung | TW | Keelung
+Kirteh Oil Terminal | MY | Kerteh
+Ras Al Khafji | SA | Khafji
+Kharg Island Oil Terminal | IR | Kharg Island | Kharg
+Khawr Khasab | OM | Khasab
+Khawr Al Zubair | IQ | Khor al Zubair
+Khawr Fakkan | AE | Khor Fakkan
+Kochi (Cochin) | IN | Kochi | Cochin
+Calcutta | IN | Kolkata
+Kuantan New Port | MY | Kuantan
+Victoria | MY | Labuan
+Al Ladhiqiyah | SY | Latakia
+Jazireh-Ye Lavan Oil Terminal | IR | Lavan
+Port Of Le Havre | FR | Le Havre
+Porto De Leixoes | PT | Leixoes
+Lisboa | PT | Lisbon
+Longkou Gang | CN | Longkou
+Port Lyttelton | NZ | Lyttelton
+Porto De Maceio | BR | Maceio
+Bukhta Nagayeva (Magadan) | RU | Magadan
+Ujung Pandang | ID | Makassar
+Al Manamah | BH | Manama
+Al Burayqah | LY | Marsa el Brega
+Mitsiwa Harbor | ER | Massawa
+Bahia De Matarani | PE | Matarani
+Moulmein Harbor | MM | Mawlamyine
+Megara Oil Terminal | GR | Megara
+Melaka | MY | Melaka | Malacca
+Merak Mas Terminal | ID | Merak
+Umm Said | QA | Mesaieed
+Mina Abd Allah | KW | Mina Abdullah
+Mina Al Fahl | OM | Mina al Fahal
+Misratah | LY | Misurata
+Mizushima Ko | JP | Mizushima
+Muqdisho | SO | Mogadishu
+Puerto Moin | CR | Moin
+Al Mukha | YE | Mokha
+Marmagao | IN | Mormugao
+Al Mukalla | YE | Mukalla
+Muroran Ko | JP | Muroran
+Muuga-Port of Tallin | EE | Muuga
+Mergui | MM | Myeik
+Mykolayiv | UA | Mykolaiv | Nikolaev
+Mitilini | GR | Mytilene
+Port Nador | MA | Nador
+Nagoya Ko | JP | Nagoya
+Napoli | IT | Naples
+Nemrut Limani Bay | TR | Nemrut
+New York City | US | New York
+Jawaharlal Nehru Port (Nhava Shiva) | IN | Nhava Sheva
+Niigata Ko | JP | Niigata
+Odesa | UA | Odesa | Odessa
+Oita Ko | JP | Oita
+Porto Di Oristano | IT | Oristano
+Port Owendo | GA | Owendo
+Pago Pago Harbor | AS | Pago Pago
+Paldiski Lounasadam | EE | Paldiski
+Porto Di Palermo | IT | Palermo
+Puerto De Pasajes | ES | Pasajes | Pasaia
+Johor | MY | Pasir Gudang
+Bassein | MM | Pathein
+Patrai | GR | Patras
+Pulau Pinang | MY | Penang
+Peng-Hu Kang | TW | Penghu
+Pipavav Bandar | IN | Pipavav
+Piraievs | GR | Piraeus
+Yuzhnyy | UA | Pivdennyi
+Pohnpei Harbor | FM | Pohnpei
+Point Lisas Port | TT | Point Lisas
+Port Of Spain | TT | Port of Spain
+Muhamamad Bin Qasim | PK | Port Qasim
+Bur Sa'id | EG | Port Said
+Porto Da Praia | CV | Praia
+Rada Punta Arenas | CL | Punta Arenas
+Pyeongtaek Hang | KR | Pyeongtaek
+Qingdao Gang | CN | Qingdao
+Bahia Quintero (Ventanas) | CL | Quintero
+Ras Tannurah | SA | Ras Tanura
+Porto Di Corsini | IT | Ravenna
+Rodhos | GR | Rhodes
+Point Richmond | US | Richmond
+Rijeka Luka | HR | Rijeka
+Puerto De Haina | DO | Rio Haina
+Rostov-Na-Donu | RU | Rostov-on-Don
+Rotterdam | NL | Rotterdam | Pernis
+Port Of Rouen | FR | Rouen
+Jabal Az Zannah/ruways | AE | Ruwais
+Safaja | EG | Safaga
+St John | CA | Saint John
+Sankt-Peterburg | RU | Saint Petersburg
+Sakai-Senboku | JP | Sakai | Senboku
+Sakaide Ko | JP | Sakaide
+Mina Raysut | OM | Salalah
+Saldanha Bay | ZA | Saldanha
+Port De Salvador | BR | Salvador
+Puerto San Antonio | CL | San Antonio
+Sint Nicolaas Baai | AW | San Nicolas
+Bahia San Vicente | CL | San Vicente
+Pelabuhan Sandakan | MY | Sandakan
+Santo Tomas De Castilla | GT | Santo Tomas de Castilla | Santo Tomas
+Sao Francisco | BR | Sao Francisco do Sul
+Sarroch Oil Terminal | IT | Sarroch
+Sendai-Shiogama | JP | Sendai
+Sapangar Bay | MY | Sepanggar
+Sevilla | ES | Seville
+Mersa Sfax | TN | Sfax
+Bandar-E Shahid Rejaie | IR | Shahid Rajaee | Bandar Abbas
+Ash Shariqah | AE | Sharjah
+Mina Ash Shuaybah | KW | Shuaiba
+Sidi Kerir (Kurayr) | EG | Sidi Kerir
+Kampong Saom | KH | Sihanoukville
+Sikka | IN | Sikka | Jamnagar
+Keppel - (East Singapore) | SG | Singapore | Keppel, East Singapore
+Jazireh-Ye Sirri | IR | Sirri Island
+Sitrah | BH | Sitra
+Slagenstangen | NO | Slagentangen
+Port Of Sohar | OM | Sohar
+Tg. Sorong | ID | Sorong
+Soudha | GR | Souda
+Si Racha Terminal | TH | Sriracha
+St John's | CA | St. John's
+Butzfleth | DE | Stade
+Stigsnaesvaerket | DK | Stigsnaes
+Stura | NO | Sture
+Sawakin Harbor | SD | Suakin
+Su-Ao | TW | Suao
+Porto De Suape | BR | Suape
+As Suways | EG | Suez
+Sungaipakning | ID | Sungai Pakning
+Pelabuhan Sungai Udang | MY | Sungai Udang
+Supsa Marine Terminal | GE | Supsa
+Suva Harbor | FJ | Suva
+Tai-Chung Kang | TW | Taichung
+Tan-Shui | TW | Taipei | Tamsui
+Vanasadam - Port of Tallinn | EE | Tallinn
+Tanger | MA | Tangier
+Tangier-Mediterranean | MA | Tangier Med
+Tartus | SY | Tartous
+Tianjin Xin Gang | CN | Tianjin
+Mersa Tobruq | LY | Tobruk
+Tomakomai Ko | JP | Tomakomai
+Trincomalee Harbor | LK | Trincomalee
+Mina Tarabulus (Tripoli) | LY | Tripoli
+Tarabulus | LB | Tripoli
+Ube Ko | JP | Ube
+Umm Al Qaywayn | AE | Umm Al Quwain
+Vadinar Terminal | IN | Vadinar
+Rada Di Vado | IT | Vado Ligure
+Valletta Harbors | MT | Valletta
+Bahia De Valparaiso | CL | Valparaiso
+Porto Di Lido-Venezia | IT | Venice
+Victoria Harbor | CA | Victoria
+Vishakhapatnam | IN | Visakhapatnam | Vizag
+Vlores | AL | Vlore
+Gavan Vysotsk | RU | Vysotsk
+Wakayama-Shimotsu Ko | JP | Wakayama-Shimotsu | Shimotsu
+Hankow | CN | Wuhan
+Wu Hu | CN | Wuhu
+Puerto Yabucoa | PR | Yabucoa
+Rangoon | MM | Yangon
+Az Zawiya | LY | Zawia
+Zhangjiangang | CN | Zhangjiagang
+Zirkuh | AE | Zirku
+Ez Zueitina | LY | Zueitina

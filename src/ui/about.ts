@@ -1,15 +1,30 @@
 /** The last part of the menu. */
-export function aboutText(sample: boolean): string {
-  return `
-<h2>About Ship Globe</h2>
-${sample ? '<p>This is the page in a browser. The ship on it is made up.</p>' : '<p>The name of your ship and its position stay on this device.</p>'}
-<p>Not for navigating the ship. The bridge has the real position, route and warnings.</p>
-<h2>Where the data comes from</h2>
-<ul>
-  <li>Weather: Open-Meteo.com (CC BY 4.0), from ECMWF, NOAA, JMA and Météo-France with the Copernicus Marine Service</li>
-  <li>Photos of the Earth by day and night: NASA</li>
-  <li>Coastlines, ports and names: Natural Earth</li>
-  <li>Stars: d3-celestial by Olaf Frohn</li>
-  <li>Map engine: MapLibre. Lettering: B612 by Airbus</li>
-</ul>`;
-}
+export const aboutText = (sample: boolean): string => `
+<p>${sample ? 'This is the page in a browser. The ship on it is made up.' : 'The name of your ship and its position stay on this device.'}</p>
+<p>Not for navigating the ship. The bridge has the real position, route and warnings.</p>`;
+
+const link = (to: string, text: string): string => `<a href="${to}" target="_blank" rel="noopener">${text}</a>`;
+const CC_BY = link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0');
+
+/** Every source that asks to be named, with what was changed where the licence wants to know. */
+export const CREDITS = `
+<h2>Credits</h2>
+<dl class="credits">
+  <dt>Weather</dt>
+  <dd>${link('https://open-meteo.com/', 'Weather data by Open-Meteo.com')}, ${CC_BY}, cut to the size that the map needs. The forecasts are by ECMWF, NOAA, JMA and Météo-France. Currents and sea temperature: generated using E.U. Copernicus Marine Service Information.</dd>
+  <dt>Photos of the Earth</dt>
+  <dd>NASA Blue Marble and Black Marble</dd>
+  <dt>Coasts, cities and names</dt>
+  <dd>${link('https://www.naturalearthdata.com/', 'Natural Earth')}</dd>
+  <dt>Ports</dt>
+  <dd>World Port Index of the US National Geospatial-Intelligence Agency, from ${link('https://github.com/aashishvanand/seaport-data-js', 'seaport-data-js')} by Aashish Vivekanand, ${CC_BY}, with tanker ports and names added</dd>
+  <dt>Land and water at the ports</dt>
+  <dd>© ${link('https://esa-worldcover.org/', 'ESA WorldCover')} project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, ${CC_BY}, made into land and water only</dd>
+  <dt>Stars</dt>
+  <dd>${link('https://github.com/ofrohn/d3-celestial', 'd3-celestial')} by Olaf Frohn, BSD licence</dd>
+  <dt>Software</dt>
+  <dd>MapLibre GL JS (BSD), Open-Meteo file reader (GPL 2), Astronomy Engine by Don Cross (MIT), Capacitor (MIT)</dd>
+  <dt>Lettering</dt>
+  <dd>B612 by Airbus (SIL Open Font License)</dd>
+</dl>
+<button class="wide quiet" data-do="closeSheets">Close</button>`;

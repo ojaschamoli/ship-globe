@@ -4,6 +4,7 @@ import { Body, GeoVector, RotateVector, Rotation_EQJ_EQD, SiderealTime } from 'a
 export type Vec3 = [number, number, number];
 
 const HOUR_ANGLE = Math.PI / 12;
+const RAD = Math.PI / 180;
 
 /** How far the Earth has turned under the stars, in radians. */
 export function skyRotation(ms: number): number {
@@ -19,4 +20,10 @@ export function sunDirection(ms: number): Vec3 {
   const sinLat = ofDate.z / length;
   const cosLat = Math.sqrt(1 - sinLat * sinLat);
   return [Math.sin(lon) * cosLat, sinLat, Math.cos(lon) * cosLat];
+}
+
+/** How high the middle of the sun stands over the horizon of a place, in degrees. */
+export function sunAltitude(ms: number, lon: number, lat: number): number {
+  const [x, y, z] = sunDirection(ms);
+  return Math.asin((x * Math.sin(lon * RAD) + z * Math.cos(lon * RAD)) * Math.cos(lat * RAD) + y * Math.sin(lat * RAD)) / RAD;
 }

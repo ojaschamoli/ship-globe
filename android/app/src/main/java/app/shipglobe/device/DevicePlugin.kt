@@ -8,6 +8,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED
+import android.net.NetworkCapabilities.TRANSPORT_CELLULAR
+import android.net.NetworkCapabilities.TRANSPORT_ETHERNET
+import android.net.NetworkCapabilities.TRANSPORT_WIFI
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -24,6 +29,9 @@ import com.getcapacitor.annotation.CapacitorPlugin
 class DevicePlugin : Plugin() {
     @PluginMethod
     fun facts(call: PluginCall) = call.resolve(facts(context))
+
+    @PluginMethod
+    fun net(call: PluginCall) = call.resolve(net(context))
 
     /** Asks the owner to let the app run without Android's battery limits. */
     @PluginMethod
@@ -48,6 +56,19 @@ fun facts(context: Context): JSObject {
         .put("rotation", sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) != null)
         .put("camera", features.hasSystemFeature(PackageManager.FEATURE_CAMERA))
         .put("unrestricted", context.mayAlwaysRun)
+}
+
+/** How the device is connected. What the page knows as Net, in src/native/device.ts. */
+fun net(context: Context): JSObject {
+    val networks = context.getSystemService(ConnectivityManager::class.java)
+    val network = networks.getNetworkCapabilities(networks.activeNetwork)
+    val by = when {
+        network == null -> "none"
+        network.hasTransport(TRANSPORT_CELLULAR) -> "sim"
+        network.hasTransport(TRANSPORT_WIFI) || network.hasTransport(TRANSPORT_ETHERNET) -> "wifi"
+        else -> "other"
+    }
+    return JSObject().put("by", by).put("internet", network?.hasCapability(NET_CAPABILITY_VALIDATED) == true)
 }
 
 /** False while Android may stop the recorder to save the battery. */

@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "data:planet": "node tools/build-planet.mjs",
+    "data:places": "node tools/build-places.mjs",
     "data:ports": "node tools/build-ports.mjs",
     "shots": "node tests/visual/shots.mjs",
     "app": "node tools/build-app.mjs"

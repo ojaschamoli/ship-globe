@@ -1,4 +1,5 @@
 # Ports and terminals where tankers load, discharge or bunker, with the names sailors use. Places to within a few kilometres.
+# Those with a country are not in the World Port Index.
 A Coruna, 43.37, -8.4
 Aarhus, 56.15, 10.23
 Abidjan, 5.27, -4.0
@@ -6,7 +7,7 @@ Acajutla, 13.57, -89.83
 Adelaide, -34.8, 138.5
 Aden, 12.8, 44.9
 Agadir, 30.42, -9.63
-Agioi Theodoroi, 37.92, 23.07
+Agioi Theodoroi, 37.92, 23.07, GR
 Ain Sukhna, 29.6, 32.35
 Algeciras, 36.15, -5.42
 Algiers, 36.77, 3.07
@@ -32,10 +33,10 @@ Augusta, 37.2, 15.22
 Aveiro, 40.65, -8.73
 Avonmouth, 51.5, -2.7
 Bahia Blanca, -38.8, -62.27
-Balao, 0.98, -79.67
+Balao, 0.98, -79.67, EC
 Balboa, 8.95, -79.57
 Balikpapan, -1.27, 116.8
-Balongan, -6.33, 108.4
+Balongan, -6.33, 108.4, ID
 Baltimore, 39.25, -76.55
 Banana, -5.98, 12.4
 Bandar Abbas, 27.13, 56.2
@@ -48,14 +49,14 @@ Barbers Point, 21.3, -158.12
 Barcelona, 41.35, 2.17
 Barry, 51.4, -3.27
 Basrah Oil Terminal, 29.68, 48.8
-Bassens, 44.9, -0.55
+Bassens, 44.9, -0.55, FR
 Basuo, 19.1, 108.62
 Bata, 1.82, 9.73
 Batangas, 13.75, 121.05
 Baton Rouge, 30.45, -91.2
 Batumi, 41.65, 41.63
 Bayonne, 43.53, -1.5
-Bayport, 29.61, -95.02
+Bayport, 29.61, -95.02, US
 Bayuquan, 40.3, 122.1
 Beaumont, 30.078, -94.084
 Beihai, 21.48, 109.08
@@ -72,10 +73,11 @@ Bintulu, 3.26, 113.07
 Bitung, 1.44, 125.19
 Bizerte, 37.26, 9.88
 Bluff, -46.6, 168.35
-Bonaire, 12.2, -68.3
+Bonaire, 12.2, -68.3, BQ
 Bonny, 4.43, 7.17
 Bontang, 0.1, 117.48
 Botany, -33.97, 151.21
+Botlek, 51.88, 4.29, NL
 Bremerhaven, 53.55, 8.58
 Brest, 48.38, -4.47
 Bridgetown, 13.1, -59.62
@@ -84,32 +86,32 @@ Brisbane, -27.4, 153.15
 Brofjorden, 58.35, 11.43
 Brownsville, 25.95, -97.4
 Brunsbuttel, 53.89, 9.15
-Budge Budge, 22.47, 88.17
+Budge Budge, 22.47, 88.17, IN
 Buenaventura, 3.88, -77.07
 Bullenbay, 12.19, -69.02
 Burgas, 42.48, 27.5
-Burnaby, 49.3, -122.95
+Burnaby, 49.3, -122.95, CA
 Busan, 35.1, 129.05
 Butinge, 56.05, 20.95
 Cabedelo, -6.97, -34.83
 Cadiz, 36.53, -6.28
-Cai Mep, 10.53, 107.02
+Cai Mep, 10.53, 107.02, VN
 Cairns, -16.93, 145.78
 Calabar, 4.97, 8.32
 Caldera, 9.92, -84.72
 Callao, -12.05, -77.15
 Campana, -34.15, -58.95
-Caofeidian, 38.93, 118.5
-Caojing, 30.7, 121.4
+Caofeidian, 38.93, 118.5, CN
+Caojing, 30.7, 121.4, CN
 Cape Town, -33.9, 18.43
 Cartagena, 37.58, -0.97
 Castellon, 39.97, 0.02
 Cebu, 10.3, 123.9
 Ceyhan, 36.87, 35.94
-Cezi, 30.12, 121.92
+Cezi, 30.12, 121.92, CN
 Charleston, 32.83, -79.93
 Chattogram, 22.3, 91.8
-Chelsea, 42.38, -71.03
+Chelsea, 42.38, -71.03, US
 Cherry Point, 48.86, -122.75
 Chiba, 35.55, 140.05
 Chornomorsk, 46.33, 30.67
@@ -120,40 +122,40 @@ Colombo, 6.95, 79.85
 Come By Chance, 47.8, -54.0
 Comodoro Rivadavia, -45.86, -67.47
 Conakry, 9.52, -13.72
-Conchan, -12.26, -76.93
+Conchan, -12.26, -76.93, PE
 Convent, 30.03, -90.83
 Copenhagen, 55.69, 12.62
-Corinth, 37.93, 22.93
+Corinth, 37.93, 22.93, GR
 Corinto, 12.48, -87.17
 Corpus Christi, 27.82, -97.45
-Coryton, 51.5, 0.5
+Coryton, 51.5, 0.5, GB
 Cotonou, 6.35, 2.43
 Covenas, 9.52, -75.77
-Crib Point, -38.35, 145.22
+Crib Point, -38.35, 145.22, AU
 Cristobal, 9.35, -79.9
-Cul de Sac Saint Lucia, 13.95, -61.03
+Cul de Sac, 13.95, -61.03
 Daesan, 37.02, 126.42
 Dahej, 21.69, 72.53
 Dakar, 14.68, -17.43
+Dalian Xingang, 38.95, 121.9, CN
 Dalian, 38.95, 121.85
-Dalian Xingang, 38.95, 121.9
 Damietta, 31.48, 31.76
 Dampier, -20.63, 116.73
 Dar es Salaam, -6.83, 39.3
 Darwin, -12.48, 130.87
 Das Island, 25.15, 52.87
 Davao, 7.1, 125.65
-Daxie, 29.95, 121.95
+Daxie, 29.95, 121.95, CN
 De-Kastri, 51.47, 140.78
 Delfzijl, 53.32, 6.97
 Devonport, -41.17, 146.37
-Dinh Vu, 20.83, 106.78
+Dinh Vu, 20.83, 106.78, VN
 Djibouti, 11.6, 43.13
-Dock Sud, -34.65, -58.35
+Dock Sud, -34.65, -58.35, AR
 Donges, 47.31, -2.07
-Dongguan, 22.9, 113.55
-Dongjiakou, 35.6, 119.78
-Dongying, 38.1, 118.97
+Dongguan, 22.9, 113.55, CN
+Dongjiakou, 35.6, 119.78, CN
+Dongying, 38.1, 118.97, CN
 Dordrecht, 51.81, 4.67
 Dortyol, 36.87, 36.12
 Dos Bocas, 18.43, -93.18
@@ -161,51 +163,52 @@ Douala, 4.05, 9.7
 Duba, 27.35, 35.7
 Dublin, 53.35, -6.2
 Dumai, 1.69, 101.46
-Dung Quat, 15.4, 108.78
+Dung Quat, 15.4, 108.78, VN
 Dunkirk, 51.03, 2.25
 Duqm, 19.67, 57.72
 Durban, -29.87, 31.03
 Durres, 41.31, 19.45
 East London, -33.03, 27.92
-Eastham, 53.32, -2.95
+Eastham, 53.32, -2.95, GB
 Eemshaven, 53.44, 6.83
-El Dekheila, 31.13, 29.8
+El Dekheila, 31.13, 29.8, EG
 El Segundo, 33.91, -118.43
-Eleusis, 38.03, 23.53
+Eleusis, 38.03, 23.53, GR
 Emden, 53.34, 7.2
 Ennore, 13.26, 80.34
 Es Sider, 30.63, 18.35
 Esbjerg, 55.47, 8.43
-Escravos, 5.6, 5.18
+Escravos, 5.6, 5.18, NG
 Esmeraldas, 0.99, -79.65
 Esperance, -33.87, 121.9
 Europoort, 51.95, 4.12
-Falconara, 43.65, 13.4
+Falconara, 43.65, 13.4, IT
 Fangcheng, 21.6, 108.33
 Fawley, 50.83, -1.33
 Ferrol, 43.47, -8.25
 Finnart, 56.12, -4.83
-Flotta, 58.85, -3.1
+Flotta, 58.85, -3.1, GB
 Fort-de-France, 14.6, -61.03
 Fortaleza, -3.72, -38.48
 Foynes, 52.62, -9.1
 Fredericia, 55.56, 9.75
 Frederikshavn, 57.43, 10.55
 Fredrikstad, 59.2, 10.95
+Freeport, 26.52, -78.77
 Freeport, 28.94, -95.33
-Freeport Bahamas, 26.52, -78.77
 Freetown, 8.5, -13.2
 Fujairah, 25.17, 56.36
 Fukuyama, 34.45, 133.42
+Fuzhou Jiangyin, 25.45, 119.3, CN
 Fuzhou, 26.05, 119.3
 Gabes, 33.92, 10.1
 Gaeta, 41.22, 13.57
-Gaolan, 21.95, 113.2
-Garyville, 30.05, -90.6
+Gaolan, 21.95, 113.2, CN
+Garyville, 30.05, -90.6, US
 Gavle, 60.68, 17.22
 Gdansk, 54.38, 18.7
 Geelong, -38.12, 144.38
-Geismar, 30.2, -91.02
+Geismar, 30.2, -91.02, US
 Gela, 37.05, 14.23
 General Santos, 6.1, 125.15
 Genoa, 44.4, 8.9
@@ -214,14 +217,14 @@ Geraldton, -28.78, 114.6
 Ghent, 51.15, 3.78
 Gijon, 43.56, -5.7
 Gladstone, -23.83, 151.25
-Go Dau, 10.65, 107.0
+Go Dau, 10.65, 107.0, VN
 Gothenburg, 57.69, 11.87
 Grangemouth, 56.03, -3.68
 Gresik, -7.15, 112.66
 Guayanilla, 18.0, -66.77
 Guayaquil, -2.28, -79.9
 Guaymas, 27.92, -110.87
-Gulei, 23.75, 117.6
+Gulei, 23.75, 117.6, CN
 Gunsan, 35.97, 126.6
 Gwadar, 25.1, 62.3
 Hafnarfjordur, 64.07, -21.95
@@ -234,14 +237,14 @@ Hamina, 60.53, 27.17
 Hammerfest, 70.67, 23.67
 Hamriyah, 25.47, 55.47
 Hazira, 21.09, 72.63
-Heroya, 59.1, 9.63
+Heroya, 59.1, 9.63, NO
 Himeji, 34.77, 134.63
 Hobart, -42.88, 147.33
 Hon Gai, 20.97, 107.05
 Hound Point, 56.0, -3.37
 Houston, 29.73, -95.25
 Hualien, 23.98, 121.63
-Huanghua, 38.32, 117.87
+Huanghua, 38.32, 117.87, CN
 Huelva, 37.15, -6.9
 Huizhou, 22.7, 114.6
 Iligan, 8.24, 124.2
@@ -259,8 +262,7 @@ Jacksonville, 30.38, -81.6
 Jebel Ali, 25.02, 55.05
 Jeddah, 21.45, 39.15
 Jiangyin, 31.92, 120.25
-Jiangyin Fujian, 25.45, 119.3
-Jieyang, 22.93, 116.25
+Jieyang, 22.93, 116.25, CN
 Jinzhou, 40.8, 121.07
 Jizan, 16.9, 42.5
 Jorf Lasfar, 33.13, -8.63
@@ -282,7 +284,7 @@ Kawasaki, 35.5, 139.75
 Keelung, 25.15, 121.75
 Kerteh, 4.6, 103.45
 Khafji, 28.42, 48.53
-Khalifa Port, 24.8, 54.65
+Khalifa Port, 24.8, 54.65, AE
 Kharg, 29.23, 50.32
 Khor al Zubair, 30.18, 47.88
 Khor Fakkan, 25.35, 56.37
@@ -294,12 +296,12 @@ Kobe, 34.67, 135.22
 Kochi, 9.97, 76.25
 Kokkola, 63.85, 23.03
 Koper, 45.55, 13.73
-Kozmino, 42.73, 133.05
-Kribi, 2.94, 9.9
+Kozmino, 42.73, 133.05, RU
+Kribi, 2.94, 9.9, CM
 Krishnapatnam, 14.25, 80.13
 Kuala Tanjung, 3.37, 99.47
 Kuantan, 3.97, 103.43
-Kwinana, -32.22, 115.75
+Kwinana, -32.22, 115.75, AU
 La Libertad, -2.22, -80.92
 La Pallice, 46.16, -1.22
 La Spezia, 44.1, 9.85
@@ -316,11 +318,11 @@ Lavera, 43.39, 5.0
 Lazaro Cardenas, 17.93, -102.18
 Le Havre, 49.48, 0.15
 Leixoes, 41.19, -8.7
-Lekki, 6.42, 4.0
+Lekki, 6.42, 4.0, NG
 Lianyungang, 34.75, 119.42
 Liepaja, 56.53, 21.0
-Limay, 14.52, 120.6
-Limbe, 4.0, 9.2
+Limay, 14.52, 120.6, PH
+Limbe, 4.0, 9.2, CM
 Limetree Bay, 17.7, -64.75
 Lisbon, 38.7, -9.1
 Livorno, 43.57, 10.3
@@ -329,13 +331,13 @@ Lome, 6.14, 1.29
 Long Beach, 33.75, -118.2
 Longkou, 37.65, 120.3
 Luanda, -8.8, 13.23
-Lubuk Gaung, 1.75, 101.35
+Lubuk Gaung, 1.75, 101.35, ID
 Lulea, 65.57, 22.17
 Lumut, 4.2, 100.6
 Lyttelton, -43.6, 172.72
 Maceio, -9.68, -35.72
 Mackay, -21.1, 149.23
-Macun, 20.0, 110.03
+Macun, 20.0, 110.03, CN
 Mailiao, 23.79, 120.17
 Malabo, 3.76, 8.78
 Malmo, 55.62, 13.0
@@ -347,11 +349,11 @@ Maracaibo, 10.65, -71.6
 Mariveles, 14.43, 120.5
 Marsa el Brega, 30.42, 19.58
 Marsaxlokk, 35.83, 14.55
-Marsden Point, -35.83, 174.5
+Marsden Point, -35.83, 174.5, NZ
 Martinez, 38.03, -122.12
 Matanzas, 23.05, -81.53
 Matarani, -17.0, -72.1
-Matola, -25.97, 32.5
+Matola, -25.97, 32.5, MZ
 Matsuyama, 33.86, 132.7
 Megara, 37.96, 23.4
 Mejillones, -23.07, -70.42
@@ -368,9 +370,9 @@ Mina Saqr, 25.98, 56.05
 Misurata, 32.37, 15.22
 Mizushima, 34.5, 133.73
 Mobile, 30.7, -88.03
-Moerdijk, 51.69, 4.6
+Moerdijk, 51.69, 4.6, NL
 Mohammedia, 33.72, -7.38
-Moheshkhali, 21.55, 91.85
+Moheshkhali, 21.55, 91.85, BD
 Moin, 10.0, -83.08
 Mombasa, -4.06, 39.62
 Mongla, 22.47, 89.6
@@ -391,10 +393,10 @@ Nador, 35.28, -2.92
 Nagoya, 35.03, 136.85
 Nakhodka, 42.8, 132.9
 Nanjing, 32.2, 118.85
-Nansha, 22.65, 113.65
+Nansha, 22.65, 113.65, CN
 Nantong, 32.0, 120.8
 Naples, 40.83, 14.28
-Negishi, 35.4, 139.63
+Negishi, 35.4, 139.63, JP
 Nemrut, 38.77, 26.92
 New Haven, 41.28, -72.9
 New Mangalore, 12.93, 74.8
@@ -402,15 +404,15 @@ New Orleans, 29.93, -90.05
 New Plymouth, -39.05, 174.05
 New York, 40.65, -74.15
 Newcastle, -32.9, 151.78
-Nghi Son, 19.31, 105.82
-Ngqura, -33.8, 25.68
-Nha Be, 10.7, 106.75
+Nghi Son, 19.31, 105.82, VN
+Ngqura, -33.8, 25.68, ZA
+Nha Be, 10.7, 106.75, VN
 Nhava Sheva, 18.95, 72.95
 Niigata, 37.97, 139.05
 Nikiski, 60.68, -151.4
 Ningbo, 29.95, 121.85
 Nishihara, 26.22, 127.8
-Norco, 30.0, -90.4
+Norco, 30.0, -90.4, US
 Norrkoping, 58.6, 16.2
 Nouadhibou, 20.9, -17.05
 Nouakchott, 17.99, -16.03
@@ -421,11 +423,11 @@ Odessa, 46.5, 30.75
 Oita, 33.26, 131.68
 Omisalj, 45.22, 14.55
 Onne, 4.7, 7.15
-Onsan, 35.42, 129.35
+Onsan, 35.42, 129.35, KR
 Oran, 35.71, -0.64
 Oristano, 39.87, 8.55
 Owendo, 0.29, 9.5
-Pajaritos, 18.13, -94.4
+Pajaritos, 18.13, -94.4, MX
 Paldiski, 59.33, 24.07
 Palermo, 38.13, 13.37
 Papeete, -17.53, -149.57
@@ -433,16 +435,16 @@ Paradip, 20.26, 86.67
 Paramaribo, 5.82, -55.17
 Paranagua, -25.5, -48.52
 Pascagoula, 30.35, -88.5
-Pecem, -3.53, -38.8
-Pengerang, 1.35, 104.15
+Pecem, -3.53, -38.8, BR
+Pengerang, 1.35, 104.15, MY
 Philadelphia, 39.88, -75.18
 Pipavav, 20.9, 71.5
-Pisco, -13.73, -76.22
+Pisco, -13.73, -76.22, PE
 Pivdennyi, 46.62, 31.02
-Plaju, -2.98, 104.8
+Plaju, -2.98, 104.8, ID
 Ploce, 43.05, 17.43
 Plymouth, 50.37, -4.13
-Point Comfort, 28.65, -96.55
+Point Comfort, 28.65, -96.55, US
 Point Lisas, 10.38, -61.5
 Pointe Noire, -4.78, 11.83
 Pointe-a-Pierre, 10.32, -61.48
@@ -456,20 +458,20 @@ Port Everglades, 26.09, -80.12
 Port Gentil, -0.72, 8.78
 Port Harcourt, 4.77, 7.0
 Port Hedland, -20.31, 118.58
-Port Jerome, 49.47, 0.53
+Port Jerome, 49.47, 0.53, FR
 Port Louis, -20.15, 57.5
 Port Moresby, -9.47, 147.15
 Port Qasim, 24.77, 67.33
 Port Said, 31.25, 32.3
 Port Sudan, 19.6, 37.23
-Portland Maine, 43.65, -70.25
-Portland Oregon, 45.6, -122.77
+Portland, 43.65, -70.25
+Portland, 45.6, -122.77
 Porto Empedocle, 37.28, 13.53
-Porto Marghera, 45.45, 12.25
+Porto Marghera, 45.45, 12.25, IT
 Porto Torres, 40.85, 8.4
 Porvoo, 60.3, 25.55
-Poti, 42.15, 41.65
-Prigorodnoye, 46.62, 142.9
+Poti, 42.15, 41.65, GE
+Prigorodnoye, 46.62, 142.9, RU
 Primorsk, 60.34, 28.71
 Progreso, 21.3, -89.67
 Providence, 41.8, -71.4
@@ -480,7 +482,7 @@ Puerto Rosales, -38.92, -62.07
 Puerto Sandino, 12.2, -86.77
 Punta Arenas, -53.17, -70.9
 Punta Cardon, 11.65, -70.2
-Purfleet, 51.47, 0.25
+Purfleet, 51.47, 0.25, GB
 Pyeongtaek, 36.97, 126.85
 Qingdao, 36.05, 120.2
 Qinzhou, 21.7, 108.6
@@ -489,7 +491,7 @@ Quebec, 46.83, -71.2
 Quintero, -32.77, -71.5
 Rabigh, 22.73, 39.0
 Rades, 36.8, 10.3
-Ras Al Khair, 27.53, 49.2
+Ras Al Khair, 27.53, 49.2, SA
 Ras Laffan, 25.92, 51.58
 Ras Lanuf, 30.52, 18.57
 Ras Tanura, 26.64, 50.16
@@ -508,20 +510,20 @@ Rostock, 54.15, 12.1
 Rouen, 49.42, 1.03
 Ruwais, 24.15, 52.73
 Safi, 32.3, -9.25
-Saint James, 30.0, -90.83
+Saint James, 30.0, -90.83, US
 Saint John, 45.22, -66.03
 Sakai, 34.55, 135.42
 Sakaide, 34.35, 133.85
 Salalah, 16.94, 54.0
 Saldanha, -33.02, 17.97
 Salina Cruz, 16.17, -95.2
-Saltend, 53.73, -0.25
+Saltend, 53.73, -0.25, GB
 Samsun, 41.3, 36.33
 San Antonio, -33.58, -71.62
 San Diego, 32.7, -117.17
 San Juan, 18.44, -66.1
 San Lorenzo, -32.73, -60.73
-San Nicolas Aruba, 12.43, -69.9
+San Nicolas, 12.43, -69.9
 San Pedro, 4.73, -6.62
 San Vicente, -36.73, -73.13
 Sandakan, 5.8, 118.1
@@ -546,8 +548,8 @@ Sihanoukville, 10.63, 103.5
 Sikka, 22.45, 69.8
 Sillamae, 59.42, 27.74
 Sines, 37.94, -8.87
-Sint Eustatius, 17.5, -62.99
-Sipitang, 5.07, 115.55
+Sint Eustatius, 17.5, -62.99, BQ
+Sipitang, 5.07, 115.55, MY
 Sitra, 26.15, 50.65
 Skhira, 34.28, 10.1
 Skikda, 36.89, 6.93
@@ -557,9 +559,9 @@ South Riding Point, 26.62, -78.23
 Split, 43.52, 16.43
 Sriracha, 13.12, 100.88
 Stade, 53.65, 9.51
-Stanlow, 53.28, -2.85
+Stanlow, 53.28, -2.85, GB
 Stenungsund, 58.08, 11.82
-Stignaes, 55.2, 11.25
+Stigsnaes, 55.2, 11.25
 Sture, 60.62, 4.85
 Suape, -8.39, -34.96
 Subic Bay, 14.8, 120.28
@@ -573,18 +575,18 @@ Swinoujscie, 53.9, 14.27
 Tacoma, 47.27, -122.4
 Taicang, 31.65, 121.2
 Taichung, 24.27, 120.51
-Taixing, 32.1, 119.93
+Taixing, 32.1, 119.93, CN
 Takoradi, 4.88, -1.75
 Talara, -4.58, -81.28
-Taman, 45.12, 36.68
+Taman, 45.12, 36.68, RU
 Tampa, 27.9, -82.45
 Tanga, -5.07, 39.12
 Tangier Med, 35.88, -5.5
 Tanjung Gerem, -5.97, 106.0
-Tanjung Langsat, 1.45, 104.01
+Tanjung Langsat, 1.45, 104.01, MY
 Tanjung Perak, -7.2, 112.73
 Tanjung Uban, 1.07, 104.22
-Taoyuan, 25.12, 121.2
+Taoyuan, 25.12, 121.2, TW
 Taranto, 40.48, 17.2
 Tarragona, 41.1, 1.22
 Tartous, 34.9, 35.87
@@ -595,9 +597,9 @@ Tema, 5.64, 0.02
 Terneuzen, 51.33, 3.82
 Texas City, 29.37, -94.9
 Thessaloniki, 40.63, 22.92
-Thilawa, 16.67, 96.25
+Thilawa, 16.67, 96.25, MM
 Tianjin, 38.98, 117.78
-Tieshan, 21.6, 109.55
+Tieshan, 21.6, 109.55, CN
 Toamasina, -18.15, 49.42
 Tobruk, 32.07, 24.0
 Tokuyama, 34.04, 131.8
@@ -605,15 +607,15 @@ Tomakomai, 42.63, 141.6
 Topolobampo, 25.6, -109.05
 Townsville, -19.25, 146.83
 Trabzon, 41.0, 39.74
-Tranmere, 53.38, -3.0
+Tranmere, 53.38, -3.0, GB
 Trieste, 45.6, 13.77
 Trincomalee, 8.56, 81.2
 Tripoli, 32.92, 13.2
-Tsing Yi, 22.35, 114.08
+Tsing Yi, 22.35, 114.08, HK
 Tuapse, 44.1, 39.07
 Tuban, -6.78, 111.95
 Tuticorin, 8.75, 78.2
-Tutunciftlik, 40.75, 29.77
+Tutunciftlik, 40.75, 29.77, TR
 Tuxpan, 20.95, -97.35
 Ube, 33.93, 131.23
 Ulsan, 35.5, 129.38
@@ -623,7 +625,7 @@ Vado Ligure, 44.27, 8.45
 Valdez, 61.1, -146.4
 Valencia, 39.45, -0.32
 Varna, 43.2, 27.9
-Vasilikos, 34.72, 33.33
+Vasilikos, 34.72, 33.33, CY
 Ventspils, 57.4, 21.53
 Veracruz, 19.2, -96.13
 Vila do Conde, -1.54, -48.75
@@ -632,24 +634,24 @@ Vladivostok, 43.1, 131.88
 Vlissingen, 51.44, 3.7
 Vlore, 40.45, 19.48
 Volos, 39.35, 22.95
-Vuda, -17.68, 177.38
+Vuda, -17.68, 177.38, FJ
 Vysotsk, 60.62, 28.57
 Walvis Bay, -22.95, 14.5
 Warri, 5.52, 5.73
 Wellington, -41.27, 174.8
 Wenzhou, 27.95, 120.9
-Whitegate, 51.81, -8.25
+Whitegate, 51.81, -8.25, IE
 Wilhelmshaven, 53.6, 8.13
 Willemstad, 12.1, -68.93
-Wilmington NC, 34.2, -77.95
+Wilmington, 34.2, -77.95
 Xiamen, 24.47, 118.07
 Xiuyu, 25.2, 119.0
 Yabucoa, 18.05, -65.83
 Yanbu, 23.95, 38.22
 Yangpu, 19.73, 109.2
-Yangshan, 30.63, 122.07
+Yangshan, 30.63, 122.07, CN
 Yantai, 37.55, 121.4
-Yeosu, 34.8, 127.73
+Yeosu, 34.8, 127.73, KR
 Yokkaichi, 34.95, 136.65
 Yorktown, 37.23, -76.45
 Zarate, -34.08, -59.0

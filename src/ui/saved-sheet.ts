@@ -1,6 +1,6 @@
 import type { ClosedRun, SaverSource, Saving } from '../native/saver';
 import type { Keeper } from '../weather/keeper';
-import type { Sheets } from './sheets';
+import { choice, type Sheets } from './sheets';
 import { formatMinute, formatMoment } from './timeline';
 
 const HOUR = 3_600_000;
@@ -51,8 +51,6 @@ export function closedText(last: ClosedRun | null): { text: string; bad?: true }
   return { text: `Worked ${at}. ${last.bytes ? `${megabytes(last.bytes)} in ${last.seconds} s` : 'The last save was still good'}` };
 }
 
-const choice = (value: Saving, label: string, about: string): string => `<label><input type="radio" name="saving" value="${value}" /><b>${label}</b><span>${about}</span></label>`;
-
 const SHEET = `
 <h2>Saved forecast</h2>
 <p>The weather around your ship, for times without internet.</p>
@@ -62,9 +60,9 @@ const SHEET = `
 <p class="trouble warn" role="status"></p>
 <h2 id="by-itself">Save by itself</h2>
 <div class="choices" role="radiogroup" aria-labelledby="by-itself">
-  ${choice('normal', 'Normal', '7 days, saved twice a day. Up to 1.5&nbsp;GB a month.')}
-  ${choice('low', 'Low', '5 days, a smaller area and fewer layers. Up to 0.6&nbsp;GB a month.')}
-  ${choice('asked', 'Only when I press Save', 'Nothing is saved by itself.')}
+  ${choice('saving', 'normal', 'Normal', '7 days, saved twice a day. Up to 1.5&nbsp;GB a month.')}
+  ${choice('saving', 'low', 'Low', '5 days, a smaller area and fewer layers. Up to 0.6&nbsp;GB a month.')}
+  ${choice('saving', 'asked', 'Only when I press Save', 'Nothing is saved by itself.')}
 </div>
 <p class="month"></p>
 <p class="closed" hidden></p>

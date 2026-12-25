@@ -10,6 +10,11 @@
   --haze: #a7bfcb;
   --lamp: #ffb43b;
   --alarm: #ff7a63;
+  /* Filled buttons, and what is chosen among several. */
+  --filled: var(--foam);
+  --on-filled: var(--deep);
+  --chosen: var(--lamp);
+  --on-chosen: var(--deep);
   /* What the camera hole and Android's bars cover. The app sets the first names, browsers know the second. */
   --edge-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   --edge-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
@@ -75,22 +80,22 @@ button:active { filter: brightness(1.25); }
 .top { grid-area: 1 / 1 / 3 / 2; padding-left: calc(var(--gap) + var(--clear-left)); min-width: 0; }
 .card { max-width: 348px; padding: 10px 12px; background: var(--glass); border-radius: 5px; }
 .card header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.card h1 { font-size: 16px; line-height: 22px; white-space: pre; }
+.card h1 { font-size: 16px; line-height: 22px; white-space: pre-wrap; }
 .motion { font-weight: 700; white-space: pre; }
 .where { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; color: var(--haze); font-size: 14px; }
 .position { white-space: pre; }
-.position:empty { display: none; }
+.position:empty, .position:empty + .state { display: none; }
 .state.warn { color: var(--lamp); }
 .offers { display: flex; gap: 8px; margin-top: 8px; }
 .offers:empty { display: none; }
-.offers button { flex: 1; min-height: 48px; padding: 0 8px; border-radius: 5px; background: var(--foam); color: var(--deep); font-weight: 700; }
+.offers button { flex: 1; min-height: 48px; padding: 0 8px; border-radius: 5px; background: var(--filled); color: var(--on-filled); font-weight: 700; }
 .offers button + button { background: none; box-shadow: inset 0 0 0 1px var(--haze); color: var(--foam); }
-.card[data-kind='place'] :is(.where, .offers) { display: none; }
+.card[data-kind='place'] .offers { display: none; }
 /* No weather numbers while nobody knows for which place, nor on the planet under a question. */
 :is(.lost, .asks:not([data-view='weather'])) .card[data-kind='ship'] :is(.cells, .fold) { display: none; }
 /* Something to read or to answer. */
 .asks .state:not(.warn) { color: var(--foam); }
-.close { display: none; margin: -10px -12px -8px 0; width: 48px; height: 48px; place-items: center; align-self: center; }
+.close { display: none; position: relative; margin: -10px -12px -8px 0; width: 48px; height: 48px; place-items: center; align-self: center; }
 .card[data-kind='place'] .close { display: grid; }
 .card[data-kind='place'] .motion { display: none; }
 
@@ -118,8 +123,7 @@ button:active { filter: brightness(1.25); }
 /* ---- Buttons on the right ---- */
 .side { grid-area: 1 / 2 / 3 / 3; display: flex; flex-direction: column; align-items: flex-end; gap: var(--gap); padding-right: calc(var(--gap) + var(--edge-right)); min-height: 0; }
 .square { display: grid; place-items: center; width: 50px; height: 50px; background: var(--glass); border-radius: 5px; }
-.square + .square { margin-top: var(--gap); }
-.go { margin-top: auto; }
+.go { display: grid; gap: var(--gap); margin-top: auto; }
 /* Lit while the map sails along with the ship. */
 .ship-button[aria-pressed='true'] { color: var(--lamp); }
 
@@ -128,7 +132,7 @@ button:active { filter: brightness(1.25); }
 .layers button { display: grid; justify-items: center; align-content: center; width: 62px; height: 49px; font-size: 12px; line-height: 14px; }
 .layers button + button { border-top: 1px solid var(--line); }
 .layers svg { width: 23px; height: 23px; }
-.layers button[aria-pressed='true'] { background: var(--lamp); color: var(--deep); font-weight: 700; }
+.layers button[aria-pressed='true'] { background: var(--chosen); color: var(--on-chosen); font-weight: 700; }
 .layers button:focus-visible { outline-offset: -3px; }
 /* A phone keeps the rarer layers behind a button. They open beside it. */
 .weather-buttons { position: relative; }
@@ -159,15 +163,15 @@ button:active { filter: brightness(1.25); }
 .key .on-light { color: var(--deep); text-shadow: none; }
 
 .time { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 14px; align-items: center; }
-.play { grid-row: 1 / 3; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--foam); color: var(--deep); }
-.play.playing { background: var(--lamp); }
+.play { grid-row: 1 / 3; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--filled); color: var(--on-filled); }
+.play.playing { background: var(--chosen); }
 .play span { display: none; }
 .reading { display: flex; align-items: center; gap: 6px; height: 43px; padding-top: 11px; }
 .reading b { font-size: 17px; white-space: nowrap; }
 .reading span { color: var(--haze); font-size: 13px; }
 .now { position: relative; margin-left: auto; padding: 0 12px; height: 28px; line-height: 26px; border: 1px solid var(--haze); border-radius: 14px; font-size: 14px; }
 .now::after { content: ''; position: absolute; inset: -19px -10px -3px; }
-.now[aria-pressed='true'] { border-color: var(--lamp); background: var(--lamp); color: var(--deep); font-weight: 700; }
+.now[aria-pressed='true'] { border-color: var(--lamp); background: var(--chosen); color: var(--on-chosen); font-weight: 700; }
 
 .scale { position: relative; height: 48px; touch-action: none; cursor: ew-resize; }
 .hours { position: absolute; inset: 3px 0 auto; height: 5px; background: repeating-linear-gradient(to right, var(--haze) 0 1px, transparent 1px var(--step)); }
@@ -194,13 +198,14 @@ button:active { filter: brightness(1.25); }
 .sheet p + p { margin-top: 8px; }
 .sheet p, .sheet li { color: #cfdde4; }
 .sheet ul { margin: 0; padding-left: 18px; }
-.sheet .wide { display: block; width: 100%; min-height: 50px; margin-top: 16px; border-radius: 5px; background: var(--foam); color: var(--deep); font-weight: 700; }
+.sheet .wide { display: block; width: 100%; min-height: 50px; margin-top: 16px; border-radius: 5px; background: var(--filled); color: var(--on-filled); font-weight: 700; }
 .sheet .quiet { background: none; border: 1px solid var(--haze); color: var(--foam); }
 .sheet .list { display: grid; margin: -6px 0 20px; }
 .sheet .list button { display: flex; justify-content: space-between; align-items: center; min-height: 50px; text-align: left; border-bottom: 1px solid var(--line); }
 .sheet .list span { color: var(--haze); }
 .sheet .warn { color: var(--lamp); }
 .checks { display: grid; grid-template-columns: 104px 1fr; gap: 9px 14px; margin: 10px 0 4px; font-size: 15px; line-height: 1.4; user-select: text; }
+.checks.dates { grid-template-columns: 1fr auto; }
 .checks dt { color: var(--haze); }
 .checks dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .sheet .wide + p { margin-top: 6px; font-size: 14px; }
@@ -226,13 +231,27 @@ button:active { filter: brightness(1.25); }
 .pick { display: flex; margin-left: auto; border: 1px solid var(--haze); border-radius: 5px; overflow: hidden; }
 .pick input { position: absolute; opacity: 0; pointer-events: none; }
 .pick b { display: grid; place-items: center; width: 49px; height: 48px; font-size: 18px; color: var(--foam); }
-.pick input:checked + b { background: var(--lamp); color: var(--deep); }
+.pick input:checked + b { background: var(--chosen); color: var(--on-chosen); }
 .pick input:focus-visible + b { outline: 3px solid var(--foam); outline-offset: -5px; }
 .field { display: grid; gap: 5px; margin: 12px 0; color: var(--haze); font-size: 14px; }
 .sheet .field input { width: 100%; margin: 0; }
 .sheet .wrong { min-height: 24px; margin-top: 10px; color: var(--lamp); }
 .pair { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; }
 .sheet .pair .wide { margin-top: 6px; }
+
+/* ---- Find ---- */
+#find { height: min(640px, 100dvh - var(--edge-top) - 24px); }
+/* The field stays while the list moves under it. */
+.find-head { position: sticky; top: -18px; z-index: 1; display: flex; margin: -18px -18px 0; padding: 12px 6px 8px 18px; background: var(--deep); }
+.sheet .find-head input { flex: 1; min-width: 0; margin: 0; }
+.find-head input::placeholder { color: var(--haze); font-weight: 400; }
+.find-head button { flex: none; display: grid; place-items: center; width: 54px; height: 50px; }
+.sheet .find-note { min-height: 21px; color: var(--haze); font-size: 14px; }
+.hits button { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; width: 100%; min-height: 58px; padding: 7px 0; border-bottom: 1px solid var(--line); text-align: left; line-height: 1.3; }
+.hits svg { grid-row: 1 / 3; color: var(--haze); }
+.hits b { font-size: 16px; }
+.hits small { grid-area: 2 / 2; color: var(--haze); font-size: 14px; }
+.hits i { grid-area: 1 / 3 / 3 / 4; font-style: normal; white-space: nowrap; }
 
 /* While the test flies around, hands off. */
 .testing #map, .testing #ui, .testing .tabs { pointer-events: none; }
@@ -262,7 +281,9 @@ button:active { filter: brightness(1.25); }
 .me span { position: absolute; top: 21px; left: 50%; transform: translateX(-50%); text-shadow: 0 0 4px #02060a, 0 0 2px #02060a, 0 1px 2px #02060a; }
 .me.unsure .me-dot { background: rgb(31 122 224 / 0.35); border-style: dashed; }
 .pin { display: grid; justify-items: center; pointer-events: none; }
-.pin-flag { padding: 4px 9px; background: var(--foam); color: var(--deep); border-radius: 4px; font-size: 15px; white-space: nowrap; }
+.pin-flag i { font-style: normal; font-weight: 400; }
+.pin-flag i:not(:empty) + b:not(:empty) { margin-left: 8px; }
+.pin-flag { padding: 4px 9px; background: var(--filled); color: var(--on-filled); border-radius: 4px; font-size: 15px; white-space: nowrap; }
 .pin-stem { width: 2px; height: 18px; background: var(--foam); box-shadow: 0 0 0 1px rgb(6 18 27 / 0.5); }
 
 /* ---- A tablet: panels spread out, with more in them ---- */
@@ -304,10 +325,11 @@ button:active { filter: brightness(1.25); }
 
 /* ---- Less height than the buttons on the right need: a browser's bars, or half a screen ---- */
 /* Narrow: the layers lie on top of the time slider, as one panel. */
-@container (max-width: 699px) and (min-height: 521px) and (max-height: 759px) {
+@container (max-width: 699px) and (min-height: 521px) and (max-height: 799px) {
   #ui { grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) auto; }
   .side { display: contents; }
   .menu-button { grid-area: 1 / 2; margin-right: calc(var(--gap) + var(--edge-right)); }
+  .find-button { grid-area: 2 / 2; margin-right: calc(var(--gap) + var(--edge-right)); }
   .go { grid-area: 2 / 2; align-self: end; margin-right: calc(var(--gap) + var(--edge-right)); }
   .weather-buttons { grid-area: 3 / 1 / 4 / 3; grid-template-columns: 6fr 1fr; gap: 0; margin-bottom: calc(-1 * var(--gap)); }
   #ui:not([data-view='weather']) .weather-buttons { transform: translateY(48px); }
@@ -320,14 +342,14 @@ button:active { filter: brightness(1.25); }
   .console { grid-area: 4 / 1 / 5 / 3; }
   .hint { grid-area: 3 / 1 / 5 / 3; }
 }
-/* Wide: the globe and ship buttons go beside the menu. */
+/* Wide: the other buttons go beside the menu. */
 @container (min-width: 700px) and (min-height: 521px) and (max-height: 949px) {
-  .side { display: grid; grid-template: auto 1fr / 1fr auto; justify-items: end; }
-  .go { grid-area: 1 / 1; display: flex; gap: var(--gap); margin-top: 0; }
-  .square + .square { margin-top: 0; }
-  .menu-button { grid-area: 1 / 2; }
+  .side { display: grid; grid-template: auto 1fr / 1fr auto auto; justify-items: end; }
+  .go { grid-area: 1 / 1; display: flex; margin-top: 0; }
+  .find-button { grid-area: 1 / 2; }
+  .menu-button { grid-area: 1 / 3; }
   /* The layers stand two by two. */
-  .weather-buttons { grid-area: 2 / 1 / 3 / 3; align-self: start; grid-template-columns: 1fr 1fr; }
+  .weather-buttons { grid-area: 2 / 1 / 3 / 4; align-self: start; grid-template-columns: 1fr 1fr; }
   .first button:nth-child(2) { border-top: 0; }
   .first button:nth-child(even), .others button:nth-child(odd), .switch button { border-left: 1px solid var(--line); }
 }
@@ -341,13 +363,13 @@ button:active { filter: brightness(1.25); }
   .switch button { width: auto; grid-template-columns: auto auto; column-gap: 8px; align-items: center; justify-content: center; }
   .tabs { inset: 0 auto 0 0; width: var(--tabs-left); height: auto; padding: var(--edge-top) 0 var(--edge-bottom) var(--edge-left); grid-auto-flow: row; grid-auto-rows: 1fr; border-top: 0; border-right: 1px solid var(--line); }
   .tabs button[aria-current] { box-shadow: inset 3px 0 0 var(--lamp); }
-  /* Two columns: weather on the left, menu and the two views on the right. */
-  .side { display: grid; grid-template: auto 1fr / auto auto; gap: 6px var(--gap); }
-  .weather-buttons { grid-area: 1 / 1 / 3 / 2; align-self: start; }
+  /* Two columns: weather on the left, the other buttons on the right. */
+  .side { display: grid; grid-template: auto auto 1fr / auto auto; gap: 6px var(--gap); }
+  .weather-buttons { grid-area: 1 / 1 / 4 / 2; align-self: start; }
   .menu-button { grid-area: 1 / 2; }
-  .go { grid-area: 2 / 2; margin-top: 0; }
+  .find-button { grid-area: 2 / 2; }
+  .go { grid-area: 3 / 2; gap: 6px; margin-top: 0; align-content: start; }
   .square { width: 48px; height: 48px; }
-  .square + .square { margin-top: 6px; }
   .layers button { width: auto; min-width: 62px; height: 48px; }
   .console { padding-top: 5px; }
   .key-head { position: absolute; right: calc(90px + var(--edge-right)); margin-top: 30px; }
@@ -357,14 +379,34 @@ button:active { filter: brightness(1.25); }
   .key span { line-height: 16px; }
 }
 
-/* Sideways, with a browser's bars as well: all layers in three columns. */
+/* Sideways, with a browser's bars as well: all layers in three columns, the other buttons in two. */
 @container (max-height: 339px) {
+  .side { grid-template: auto 1fr / auto auto auto; }
+  .weather-buttons { grid-area: 1 / 1 / 3 / 2; }
+  .find-button { grid-area: 1 / 2; }
+  .menu-button { grid-area: 1 / 3; }
+  .go { grid-area: 2 / 2 / 3 / 4; grid-auto-flow: column; }
   .weather-buttons { grid-template-columns: 2fr 1fr; gap: 0; }
   .layers { border-radius: 5px 0 5px 5px; }
   .switch { align-self: start; border-radius: 0 5px 5px 0; border-left: 1px solid var(--line); }
   .switch button { grid-template-columns: auto; }
   .card .cell:nth-child(n + 4) { display: none; }
 }
+
+/* ---- Credits ---- */
+.credits { margin: 0; }
+.credits dt { margin-top: 12px; color: var(--haze); font-size: 14px; }
+.credits dd { margin: 0; line-height: 1.45; }
+.sheet a { color: inherit; text-underline-offset: 3px; }
+
+/* ---- Night and red: one filter over everything, so that nothing can be forgotten ---- */
+body[data-light='night']::before, body[data-light='red']::before { content: ''; position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+body[data-light='night']::before { background: rgb(0 0 0 / 0.4); }
+body[data-light='red']::before { background: rgb(255 0 0); mix-blend-mode: multiply; }
+/* Only the red part of a colour is left. Small text gets more of it, and what is filled gets a rim instead, so that nothing glares. */
+body[data-light='red'] { --haze: #d4d4d4; --filled: #500; --on-filled: var(--foam); --chosen: #500; --on-chosen: var(--foam); }
+body[data-light='red'] :is(.play, .wide:not(.quiet), .offers button:first-child, .layers:not(.switch) [aria-pressed='true'], .pick :checked + b) { box-shadow: inset 0 0 0 1px var(--lamp); }
+body[data-light='red'] .warn { font-weight: 700; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01s !important; animation-duration: 0.01s !important; }

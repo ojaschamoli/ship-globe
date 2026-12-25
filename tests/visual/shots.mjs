@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join, normalize } from 'node:path';
 import { pretendDevice } from './device.mjs';
-import { at, isWeather, playMadeUp, playWeather, recorded } from './weather.mjs';
+import { at, isWeather, playMadeUp, playWeather, recorded, SERVER } from './weather.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = new URL('../../dist/', import.meta.url).pathname;
@@ -34,8 +34,11 @@ export function serve() {
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, url: `http://127.0.0.1:${server.address().port}/` })));
 }
 
-/** A new page that writes down every error and every request to another site. */
-async function blank(browser, url, screen, problems) {
+/**
+ * A new page that writes down every error and every request to another site.
+ * The recorded weather is from an evening: with the light of the sun every picture would be a red one.
+ */
+async function blank(browser, url, screen, problems, light = 'day') {
   const context = await browser.newContext({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: screen.deviceScaleFactor, hasTouch: true, reducedMotion: screen.reducedMotion });
   // Longer than anything takes here, and short enough to learn of a failure soon.
   context.setDefaultTimeout(10_000);
@@ -44,6 +47,7 @@ async function blank(browser, url, screen, problems) {
   page.on('pageerror', (e) => problems.push(`crash: ${e.message}`));
   page.on('request', (r) => !r.url().startsWith(url) && !isWeather(r.url()) && !/^(blob|data):/.test(r.url()) && problems.push(`asked another site: ${r.url()}`));
   await playWeather(page);
+  await page.addInitScript((light) => localStorage.getItem('ship-globe') ?? localStorage.setItem('ship-globe', JSON.stringify({ light })), light);
   return page;
 }
 
@@ -109,7 +113,7 @@ const checkLayout = (page) =>
   page.evaluate(() => {
     const found = [];
     const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.weather-buttons', '.planet-button', '.ship-button', '.console', '.tabs', '.hint', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
+    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.console', '.tabs', '.hint', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
     const boxes = panels.map(([name, e]) => [name, e.getBoundingClientRect()]);
     const sheet = document.querySelector('.sheet:not([hidden])');
     const place = sheet?.scrollTop;
@@ -158,6 +162,33 @@ const brightness = async () => {
   const { data } = c.getImageData(0, 0, 64, 64);
   return data.reduce((sum, v, i) => (i % 4 < 3 ? sum + v : sum), 0) / (64 * 64 * 3);
 };
+
+/** The brightest red on the whole page, and the brightest green or blue, from 0 to 255. */
+const brightest = async (page) => {
+  const picture = await page.screenshot();
+  return page.evaluate(async (data) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const c = canvas.getContext('2d');
+    c.drawImage(image, 0, 0);
+    const p = c.getImageData(0, 0, image.width, image.height).data;
+    let [red, other] = [0, 0];
+    for (let i = 0; i < p.length; i += 4) {
+      if (p[i] > red) red = p[i];
+      if (p[i + 1] > other) other = p[i + 1];
+      if (p[i + 2] > other) other = p[i + 2];
+    }
+    return { red, other };
+  }, picture.toString('base64'));
+};
+
+/** Text that is hard to read on the red screen: less red than this, from 0 to 255, on a dark ground. */
+const dimText = (page) =>
+  page.evaluate(() => {
+    const red = (color) => Number(color.match(/[\d.]+/)[0]);
+    const words = (el) => [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent.trim()).join('');
+    return [...document.querySelectorAll('#screen *:not(#map *)')].filter((el) => words(el) && el.checkVisibility() && red(getComputedStyle(el).color) < 200).map((el) => `"${words(el).slice(0, 30)}" is too dim (${red(getComputedStyle(el).color)})`);
+  });
 
 const shipOnScreen = (page) =>
   page.evaluate(() => {
@@ -395,6 +426,114 @@ const STEPS = {
     await page.tap('.moment');
     expect((await clock(page)).live, '"Back to now" does not go back');
   },
+  /** Looks for ports: the near ones, one by its name, and none. The map flies to it and says what it is. */
+  async find(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const rows = () => page.locator('#find .hits button').evaluateAll((all) => all.map((b) => ['b', 'small', 'i'].map((s) => b.querySelector(s).textContent)));
+    const [ship] = [await shipOnScreen(page)];
+    await page.tap('.find-button');
+    await page.waitForSelector('#find .hits button', { timeout: 5000 });
+    const near = await rows();
+    const miles = near.map(([, , far]) => parseFloat(far.replace(',', '')));
+    expect(near.length === 12 && miles.every((m, i) => m > 0 && (!i || m >= miles[i - 1])), `before anything is typed the list has ${near.map((r) => r.join(' ')).join(' | ')}`);
+    expect(await page.evaluate(() => document.activeElement.matches('#find input')), 'the field is not ready for typing');
+    problems.push(...(await checkLayout(page)).map((p) => `find: ${p}`));
+    await shot('find');
+    // A list that is pushed up keeps the field in sight.
+    await page.evaluate(() => (document.querySelector('#find').scrollTop = 200));
+    const head = await page.evaluate(() => document.querySelector('#find input').getBoundingClientRect().top - document.querySelector('#find').getBoundingClientRect().top);
+    expect(head > 0 && head < 30, `after scrolling the field is ${head} below the top of the sheet`);
+    await page.keyboard.type('qqqq');
+    expect((await rows()).length === 0 && /^No port or city/.test(await page.textContent('.find-note')), 'a name that does not exist gets no answer');
+    await page.fill('#find input', 'bomb');
+    expect((await rows())[0].slice(0, 2).join() === 'Mumbai,Bombay, India', `"bomb" finds ${(await rows())[0]?.join(' ')}`);
+    problems.push(...(await checkLayout(page)).map((p) => `find a name: ${p}`));
+    await shot('find-name');
+    await page.fill('#find input', 'santos');
+    await page.keyboard.press('Enter');
+    expect(!(await page.isVisible('#find')), 'the sheet stays open after Enter');
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1, null, { timeout: 20_000 });
+    await settled(page);
+    const card = () => page.evaluate(() => ['h1', '.position', '.state'].map((s) => document.querySelector(`.card ${s}`)).filter((e) => e.checkVisibility()).map((e) => e.textContent).join(' | '));
+    expect(/^Santos \| 23°\d\d\.\d'S {2}046°\d\d\.\d'W \| Brazil$/.test(await card()), `the card says "${await card()}"`);
+    const at = await page.evaluate(() => ({ ...window.shipGlobe.map.getCenter(), following: window.shipGlobe.globe.following, pin: document.querySelector('.pin-flag')?.textContent }));
+    expect(Math.abs(at.lng + 46.3) < 0.5 && Math.abs(at.lat + 24) < 1 && !at.following, `the map goes to ${at.lng.toFixed(1)}, ${at.lat.toFixed(1)}`);
+    expect(/^Santos/.test(at.pin) && /\d/.test(at.pin), `the pin says "${at.pin}"`);
+    problems.push(...(await checkLayout(page)).map((p) => `found: ${p}`));
+    await shot('found');
+    // A tapped place has no name.
+    const { width, height } = page.viewportSize();
+    await page.touchscreen.tap(width * 0.35, height * 0.6);
+    await page.waitForFunction(() => /^\d\d°/.test(document.querySelector('.card h1').textContent), null, { timeout: 5000 });
+    expect((await card()).split(' | ').length === 1, `the card of a tapped place says "${await card()}"`);
+    // From the weather map to the other side of the world, by hand.
+    await page.tap('.find-button');
+    expect((await page.inputValue('#find input')) === '', 'the field still has the last name');
+    await page.fill('#find input', 'yosu');
+    await page.tap('#find .hits button');
+    await page.waitForFunction(() => document.querySelector('.card h1').textContent === 'Yeosu' && Math.abs(window.shipGlobe.map.getCenter().lng - 127.7) < 0.5, null, { timeout: 10_000 });
+    await settled(page);
+    expect((await page.locator('.pin').count()) === 1 && (await card()).endsWith('South Korea'), `on the way around the world the place is lost: "${await card()}"`);
+    await page.evaluate(() => window.shipGlobe.back());
+    await page.waitForTimeout(300);
+    expect((await page.locator('.pin').count()) === 0 && !/Yeosu/.test(await card()), 'Back does not close the found place');
+    await page.tap('.planet-button');
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 0 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    expect(Math.abs((await shipOnScreen(page)).lon - ship.lon) < 0.2, 'looking for a port moves the ship');
+  },
+  /** The day, night and red screens. In red there is nothing green or blue anywhere on the page. */
+  async light(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const onlyRed = async (what) => {
+      const { red, other } = await brightest(page);
+      expect(other <= 2 && red > 100, `${what}: the brightest red is ${red}, and the brightest green or blue ${other}`);
+    };
+    const pick = async (value) => {
+      await page.tap(`#light .choices label:has([value=${value}])`);
+      await page.waitForFunction((value) => document.body.dataset.light === value, value, { timeout: 3000 });
+      await page.waitForTimeout(300);
+    };
+    const open = async (now) => {
+      await page.tap('.menu-button');
+      expect((await page.textContent('.light-now')) === now, `the menu says "${await page.textContent('.light-now')}" instead of "${now}" about the light`);
+      await page.tap('[data-do=light]');
+      await page.waitForSelector('#light:visible');
+    };
+    await look(page, { lon: -40, lat: 45, closer: 2.4, pressure: true });
+    const day = await page.evaluate(brightness);
+    await open('Day');
+    problems.push(...(await checkLayout(page)).map((p) => `the light: ${p}`));
+    expect(!(await page.isVisible('#light .told')), 'explains the red screen although the owner has asked for the choices');
+    await shot('light');
+    await pick('night');
+    expect((await brightest(page)).other < 170, 'the night screen is as bright as the day');
+    await shot('light-night');
+    await pick('red');
+    await onlyRed('the choices');
+    problems.push(...(await dimText(page)));
+    await shot('light-red');
+    await page.keyboard.press('Escape');
+    for (const layer of ['wind', 'waves', 'rain', 'clouds', 'air']) {
+      await look(page, { lon: -40, lat: 45, closer: 2.4, layer, pressure: layer === 'wind' });
+      await onlyRed(layer);
+      if (layer === 'wind') problems.push(...(await dimText(page)));
+      await shot(`red-${layer}`);
+    }
+    await page.tap('.menu-button');
+    await onlyRed('the menu');
+    problems.push(...(await dimText(page)));
+    await shot('red-menu');
+    await page.keyboard.press('Escape');
+    await look(page, { lon: -40, lat: 25 });
+    await onlyRed('the planet');
+    await shot('red-planet');
+    await open('Red');
+    await pick('day');
+    await page.keyboard.press('Escape');
+    await look(page, { lon: -40, lat: 45, closer: 2.4, pressure: true });
+    const again = await page.evaluate(brightness);
+    expect(Math.abs(again - day) < day * 0.05 && (await brightest(page)).other > 240, `after the red screen the day looks different (${day.toFixed(1)} before, ${again.toFixed(1)} after)`);
+  },
   /** Turns the device without loading the page again. */
   async turn(page, shot, problems) {
     const { width, height } = page.viewportSize();
@@ -593,6 +732,83 @@ const APP = {
       await page.waitForTimeout(400);
       await shot(`offline-${days}-days`);
     }
+  },
+  /** A dark night at sea: the screen turns red by itself, says why once, and turns back in the morning. */
+  async light(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const becomes = (screen) => page.waitForFunction((screen) => document.body.dataset.light === screen, screen, { timeout: 6000 }).catch(async () => problems.push(`the screen is ${await page.evaluate(() => document.body.dataset.light)} instead of ${screen}`));
+    const bars = () => page.evaluate(() => device.calls.findLast(([name]) => name.startsWith('SystemBars'))?.[0]);
+    // At 20 h UTC it is after midnight here.
+    await page.evaluate(() => device.tell({ gps: 'ok', heading: 284, ship: device.fix() }));
+    await becomes('red');
+    expect((await bars()) === 'SystemBars.hide', "Android's white bars stay on the red screen");
+    expect(await page.isVisible('#welcome'), 'the first question gives way to the explanation');
+    await page.tap('#welcome .wide');
+    await page.waitForSelector('#light .told:visible', { timeout: 6000 });
+    problems.push(...(await checkLayout(page)));
+    const { red, other } = await brightest(page);
+    expect(other <= 2 && red > 100, `the brightest red is ${red}, and the brightest green or blue ${other}`);
+    await shot('told');
+    await page.tap('#light .choices label:has([value=night])');
+    await becomes('night');
+    expect((await bars()) === 'SystemBars.show', "Android's bars do not come back");
+    await page.tap('#light .choices label:has([value=auto])');
+    await becomes('red');
+    await page.tap('#light [data-do=closeSheets]');
+    await page.waitForTimeout(2600);
+    expect(!(await page.isVisible('#light')), 'explains the red screen again');
+    // The other side of the world, where it is ten in the morning.
+    await page.evaluate(() => device.tell({ ship: device.fix({ lon: -150 }) }));
+    await becomes('day');
+    expect((await bars()) === 'SystemBars.show', "Android's bars do not come back in the morning");
+    await page.addInitScript(() => Object.assign(window.device.status, { gps: 'ok', ship: window.device.fix() }));
+    await page.reload();
+    await opened(page);
+    await becomes('red');
+    await page.waitForTimeout(2600);
+    expect(!(await page.isVisible('#light')), 'explains the red screen again after a restart');
+  },
+  /** What the ship's WiFi lets through, the report that goes with a fault, and the credits. */
+  async sources(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = () => page.innerText('#sources');
+    const says = (what) => page.waitForFunction((what) => document.querySelector('#sources').innerText.includes(what), what, { timeout: 15_000 }).catch(async () => problems.push(`Data sources do not say "${what}" but "${(await text()).slice(0, 700)}"`));
+    const check = async (name) => {
+      problems.push(...(await checkLayout(page)).map((p) => `${name}: ${p}`));
+      await shot(name);
+    };
+    await page.evaluate(() => device.tell({ gps: 'ok', heading: 284, ship: device.fix() }));
+    await page.tap('#welcome .wide');
+    await page.tap('.menu-button');
+    await page.tap('[data-do=sources]');
+    await says('Open-Meteo answers');
+    await says('Works, over WiFi');
+    expect((await text()).match(/\d\d Dec, \d\d:00 UTC/g)?.length === 7, 'not every forecast has a time');
+    await check('sources');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
+    // Not from a timer: the clock of these tests keeps such errors to itself.
+    await page.evaluate(() => queueMicrotask(() => { throw new Error('made up at 18.70171, 65.17331'); }));
+    await page.tap('#sources [data-do=copy]');
+    await page.waitForFunction(() => document.querySelector('#sources [data-do=copy]').textContent === 'Copied', null, { timeout: 5000 });
+    const report = await page.evaluate(() => navigator.clipboard.readText());
+    // This one was made up.
+    problems.splice(0, problems.length, ...problems.filter((p) => !p.includes('made up')));
+    for (const part of ['Ship Globe 0.1.0 (17)', 'Device: samsung SM-X510', 'Weather: Open-Meteo answers', 'Error: made up at #, #']) expect(report.includes(part), `the problem report lacks "${part}": ${report}`);
+    expect(!/18\D?[47]|65\D?1|65\D?2|284|12\.6|Example/.test(report), `the problem report gives the ship away: ${report}`);
+    await page.route(SERVER, (route) => route.abort('blockedbyclient'));
+    await page.tap('#sources [data-do=again]');
+    await says('to allow openmeteo.s3.amazonaws.com');
+    await check('sources-blocked');
+    await page.evaluate(() => (device.net = { by: 'wifi', internet: false }));
+    await page.waitForFunction(() => !document.querySelector('#sources [data-do=again]').disabled, null, { timeout: 90_000 });
+    await page.tap('#sources [data-do=again]');
+    await says('log in first');
+    await says('Open-Meteo cannot be reached');
+    await page.tap('#sources [data-do=closeSheets]');
+    await page.tap('.menu-button');
+    await page.tap('[data-do=credits]');
+    await page.waitForSelector('#credits:visible');
+    await check('credits');
   },
   /** The owner chooses how much to save, and watches it. */
   async saved(page, url, shot, problems) {
@@ -856,7 +1072,7 @@ const APP = {
 
     await page.tap('.menu-button');
     expect((await text('.recording')) === 'Paused', `the menu says that the recorder is "${await text('.recording')}"`);
-    expect((await entries()) === "Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name of the ship,Device check", `ashore the menu has ${await entries()}`);
+    expect((await entries()) === "Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
     await layout('the menu ashore');
     await shot('menu-ashore');
     await page.tap('[data-do=recorder]');
@@ -907,7 +1123,7 @@ const APP = {
     await layout('without a ship');
     await shot('left');
     await page.tap('.menu-button');
-    expect((await entries()) === "Saved forecast,I've joined a ship,Device check", `without a ship the menu has ${await entries()}`);
+    expect((await entries()) === "Saved forecast,I've joined a ship,Light,Device check,Data sources,Credits", `without a ship the menu has ${await entries()}`);
     await layout('the menu without a ship');
     await page.keyboard.press('Escape');
     // The device remembers it.
@@ -990,10 +1206,10 @@ const APP = {
 /** Which steps run on which screen, the longest first. Together they cover every step and every screen. */
 const PLAN = {
   phone: ['planet', 'rest', 'controls', 'smoothness'],
-  wide: ['planet', 'weather', 'turn', 'offline', 'layers'],
+  wide: ['planet', 'weather', 'find', 'light', 'turn', 'offline', 'layers'],
   short: ['layout'],
   tablet: ['planet', 'controls'],
-  tall: ['planet', 'back', 'edges', 'dateline', 'turn', 'lost'],
+  tall: ['planet', 'find', 'light', 'back', 'edges', 'dateline', 'turn', 'lost'],
   start: Object.keys(STARTS),
   app: Object.keys(APP),
 };
@@ -1023,7 +1239,7 @@ async function run(only) {
           await STARTS[steps[0]](page, url, picture(page), problems);
           lap(steps[0]);
         } else if (name === 'app') {
-          page = await blank(browser, url, SCREENS.phone, problems);
+          page = await blank(browser, url, SCREENS.phone, problems, steps[0] === 'light' ? 'auto' : 'day');
           await page.addInitScript(pretendDevice);
           await page.goto(url);
           await opened(page);

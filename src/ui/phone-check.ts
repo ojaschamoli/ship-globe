@@ -3,6 +3,7 @@ import type { Cabin, PositionSource, Status } from '../native/position';
 import type { ClosedRun, SaverSource } from '../native/saver';
 import type { ShipWatch } from '../ship/watch';
 import type { Keeper } from '../weather/keeper';
+import { copyText } from './copy';
 import { closedText } from './saved-sheet';
 import type { Sheets } from './sheets';
 import { duration } from './ship-text';
@@ -67,6 +68,18 @@ export function checkDevice({ facts, status, cabin, savedUntil, closed, turning,
 /** The text to copy. It never holds the position, the course or the ship's name. */
 export const report = (all: Findings): string => [`Ship Globe ${all.version}`, ...checkDevice(all).map(({ label, text }) => `${label}: ${text}`)].join('\n');
 
+export function fillChecks(list: HTMLElement, checks: Check[]): void {
+  list.replaceChildren(
+    ...checks.flatMap(({ label, text, bad }) => {
+      const [term, value] = [document.createElement('dt'), document.createElement('dd')];
+      term.textContent = label;
+      value.textContent = text;
+      value.classList.toggle('warn', !!bad);
+      return [term, value];
+    }),
+  );
+}
+
 /** The sheet that shows what this device can do, and lets the owner copy it. */
 export class PhoneCheck {
   private readonly sheet: HTMLElement;
@@ -102,9 +115,16 @@ export class PhoneCheck {
     });
   }
 
-  async open(): Promise<void> {
+  private async findings(): Promise<Findings> {
     const [facts, cabin, closed, version] = await Promise.all([this.device.facts(), this.position.cabin(), this.saver.last(), this.version]);
-    this.all = { facts, cabin, closed, version, savedUntil: this.keeper.saved?.until ?? 0, status: this.watch.status, turning: 0, smoothness: this.all?.smoothness ?? '', screen: `${innerWidth} by ${innerHeight}, ${devicePixelRatio.toFixed(2)} pixels to a point` };
+    return { facts, cabin, closed, version, savedUntil: this.keeper.saved?.until ?? 0, status: this.watch.status, turning: 0, smoothness: this.all?.smoothness ?? '', screen: `${innerWidth} by ${innerHeight}, ${devicePixelRatio.toFixed(2)} pixels to a point` };
+  }
+
+  /** The same as a text, without opening the sheet. */
+  report = async (): Promise<string> => report(await this.findings());
+
+  async open(): Promise<void> {
+    this.all = await this.findings();
     this.sheets.show('check');
     this.write();
     this.stop();
@@ -132,15 +152,7 @@ export class PhoneCheck {
     const text = JSON.stringify(checks);
     if (text === this.written) return;
     this.written = text;
-    this.list.replaceChildren(
-      ...checks.flatMap(({ label, text, bad }) => {
-        const [term, value] = [document.createElement('dt'), document.createElement('dd')];
-        term.textContent = label;
-        value.textContent = text;
-        value.classList.toggle('warn', !!bad);
-        return [term, value];
-      }),
-    );
+    fillChecks(this.list, checks);
     this.sheet.querySelector<HTMLElement>('[data-do=unrestrict]')!.hidden = this.all!.facts.unrestricted;
   }
 
@@ -153,10 +165,6 @@ export class PhoneCheck {
   }
 
   private async copy(button: HTMLElement): Promise<void> {
-    const text = report(this.all!);
-    // Inside some frames only the older way of copying is allowed. It copies what is selected.
-    const copied = await navigator.clipboard?.writeText(text).then(() => true, () => false);
-    if (!copied) getSelection()?.selectAllChildren(this.list);
-    button.textContent = copied || document.execCommand('copy') ? 'Copied' : 'Hold the text above to copy it';
+    button.textContent = (await copyText(report(this.all!))) ? 'Copied' : 'Hold the text above to copy it';
   }
 }

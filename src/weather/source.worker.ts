@@ -6,11 +6,12 @@ import { WeatherSource, type Ask, type Frame } from './source';
 import { DiskVault } from './vault';
 
 /** From the page. refresh and now are the right time: the clock of the device may be wrong. */
-export type Job = { id: number; ask: Ask } | { id: number; save: Order; now: number } | { stop: number } | { refresh: number };
+export type Job = { id: number; ask: Ask } | { id: number; save: Order; now: number } | { id: number; refresh: number } | { stop: number };
 export type News =
   | { id: number; frame: Frame; last: boolean }
   | { id: number; share: number }
   | { id: number; saved: Outcome | null }
+  | { id: number; answered: boolean }
   | { id: number; error: string }
   | { runs: Runs }
   | { reached: boolean };
@@ -30,16 +31,15 @@ const hand = (id: number, frame: Frame, last: boolean): void =>
   tell({ id, frame, last }, [...new Set([frame.value, frame.u, frame.v, frame.period, frame.own].flatMap((f) => (f ? [f.buffer as ArrayBuffer] : [])))]);
 
 self.addEventListener('message', async ({ data }: MessageEvent<Job>) => {
-  if ('refresh' in data) {
-    off = data.refresh - Date.now();
-    return source.refresh();
-  }
   if ('stop' in data) return working.get(data.stop)?.abort();
   const { id } = data;
   const stop = new AbortController();
   working.set(id, stop);
   try {
-    if ('save' in data) {
+    if ('refresh' in data) {
+      off = data.refresh - Date.now();
+      tell({ id, answered: await source.refresh() });
+    } else if ('save' in data) {
       off = data.now - Date.now();
       tell({ id, saved: await runSave({ source, vault, now }, data.save, { signal: stop.signal, tell: (share) => tell({ id, share }) }) });
     } else {

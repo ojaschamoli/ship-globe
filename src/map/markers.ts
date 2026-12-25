@@ -111,22 +111,27 @@ export class OwnerMarker {
   }
 }
 
-/** The place the owner tapped, with the value of the chosen layer on a flag. */
+/** The place the owner tapped or looked for, with the value of the chosen layer on a flag. */
 export class PinMarker {
   private readonly marker: Marker;
-  private readonly flag: HTMLElement;
+  private readonly name: HTMLElement;
+  private readonly value: HTMLElement;
   private shown = false;
 
   constructor(private readonly map: GlobeMap) {
     const element = document.createElement('div');
     element.className = 'pin';
-    element.innerHTML = '<b class="pin-flag"></b><span class="pin-stem"></span>';
-    this.flag = element.querySelector<HTMLElement>('.pin-flag')!;
+    element.innerHTML = '<span class="pin-flag"><i></i><b></b></span><span class="pin-stem"></span>';
+    [this.name, this.value] = element.querySelectorAll<HTMLElement>('.pin-flag > *');
     this.marker = new Marker({ element, anchor: 'bottom', opacityWhenCovered: '0' }).setLngLat([0, 0]);
   }
 
-  put(place: [number, number] | null): void {
-    if (place) this.marker.setLngLat(place);
+  put(place: { lon: number; lat: number; name?: string } | null): void {
+    if (place) {
+      this.marker.setLngLat([place.lon, place.lat]);
+      this.name.textContent = place.name ?? '';
+      this.text = '';
+    }
     if (!!place === this.shown) return;
     this.shown = !!place;
     if (place) this.marker.addTo(this.map);
@@ -134,6 +139,6 @@ export class PinMarker {
   }
 
   set text(text: string) {
-    if (this.flag.textContent !== text) this.flag.textContent = text;
+    if (this.value.textContent !== text) this.value.textContent = text;
   }
 }

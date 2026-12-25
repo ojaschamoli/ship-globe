@@ -5,9 +5,9 @@ import sharp from 'sharp';
 describe.skipIf(!existsSync('public/data/planet') && !process.env.REQUIRE_DATA)('all data files', () => {
   const files = () => readdirSync('public/data', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`);
 
-  // The weather comes live. Only the planet travels with the app, which has to stay small enough to load over a slow link.
+  // The weather comes live. The planet and the places for Find travel with the app, which has to stay small enough to load over a slow link.
   test('are small enough for the app', () => {
-    expect([...new Set(files().map((f) => f.split('/')[2]))]).toEqual(['planet']);
+    expect([...new Set(files().map((f) => f.split('/')[2]))].sort()).toEqual(['places.json', 'planet']);
     expect(files().reduce((sum, f) => sum + statSync(f).size, 0)).toBeLessThan(16 * 1024 * 1024);
   });
 

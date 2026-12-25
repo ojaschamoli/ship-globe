@@ -12,7 +12,7 @@ export interface Wait {
 interface Waiting {
   /** Gets what comes before the answer. */
   part?: (part: Frame | number) => void;
-  done: (answer: Frame | Outcome | null) => void;
+  done: (answer: Frame | Outcome | boolean | null) => void;
   failed: (error: unknown) => void;
 }
 
@@ -39,7 +39,7 @@ export class LiveWeather {
       if ('frame' in data && !data.last) return job.part?.(data.frame);
       this.waiting.delete(data.id);
       if ('error' in data) job.failed(new Error(data.error));
-      else job.done('frame' in data ? data.frame : data.saved);
+      else job.done('frame' in data ? data.frame : 'saved' in data ? data.saved : data.answered);
     });
     worker.addEventListener('error', (event) => {
       for (const job of this.waiting.values()) job.failed(new Error(event.message));
@@ -47,9 +47,9 @@ export class LiveWeather {
     });
   }
 
-  /** Looks for new forecasts. */
-  refresh(): void {
-    this.send({ refresh: this.now() });
+  /** Looks for new forecasts. False when the server did not answer. */
+  refresh(): Promise<boolean> {
+    return this.ask({ refresh: this.now() });
   }
 
   frame(ask: Ask, { early, signal }: Wait = {}): Promise<Frame> {
@@ -65,7 +65,7 @@ export class LiveWeather {
     return this.ask({ save, now: this.now() }, tell, signal);
   }
 
-  private ask<Part extends Frame | number, Answer extends Frame | Outcome | null>(job: { ask: Ask } | { save: Order; now: number }, part?: (part: Part) => void, signal?: AbortSignal): Promise<Answer> {
+  private ask<Part extends Frame | number, Answer extends Frame | Outcome | boolean | null>(job: { ask: Ask } | { save: Order; now: number } | { refresh: number }, part?: (part: Part) => void, signal?: AbortSignal): Promise<Answer> {
     return new Promise((done, failed) => {
       signal?.throwIfAborted();
       const id = ++this.jobs;

@@ -1,3 +1,7 @@
+/** One of several things to choose from, with a line about it. */
+export const choice = (name: string, value: string, label: string, about: string): string =>
+  `<label><input type="radio" name="${name}" value="${value}" /><b>${label}</b><span>${about}</span></label>`;
+
 /** Panels that open over the map, one at a time. A tap beside them, Escape and Android's Back button close them. */
 export class Sheets {
   private readonly veil: HTMLElement;
@@ -20,6 +24,11 @@ export class Sheets {
       if (target === this.veil || target.closest('[data-do=closeSheets]')) this.close();
     });
     addEventListener('resize', () => this.resized());
+  }
+
+  /** Which one is open. */
+  get shown(): string | null {
+    return this.open;
   }
 
   /** @param typing the sheet has fields: it opens at the top, clear of the keyboard */

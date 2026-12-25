@@ -16,7 +16,7 @@ export type ModelId =
 export interface Model {
   /** For the button on the map. */
   name: string;
-  /** For the settings and the credits. */
+  /** For the settings. */
   full: string;
   /** The table of contents is at the end of a file, within this many bytes, and where it costs little the index of its variables. */
   tail: number;
@@ -27,14 +27,14 @@ export interface Model {
 }
 
 export const MODELS: Record<ModelId, Model> = {
-  ecmwf_ifs025: { name: 'ECMWF', full: 'ECMWF, European model', tail: 20_000, long: true, cells: 'poles' },
-  ecmwf_wam025: { name: 'ECMWF', full: 'ECMWF, European wave model', tail: 8_000, long: true, cells: 'poles' },
-  ncep_gfs013: { name: 'GFS', full: 'NOAA GFS, American model', tail: 5_000, cells: 'short' },
-  ncep_gfs025: { name: 'GFS', full: 'NOAA GFS, American model', tail: 6_000, cells: 'poles' },
-  ncep_gfswave025: { name: 'GFS Wave', full: 'NOAA GFS Wave, American wave model', tail: 26_000, cells: 'poles' },
-  meteofrance_currents: { name: 'Météo-France', full: 'Météo-France, ocean currents with tides', tail: 1_000, cells: 'centred' },
-  meteofrance_sea_surface_temperature: { name: 'Météo-France', full: 'Météo-France, sea temperature', tail: 12_000, cells: 'centred' },
-  jma_gsm: { name: 'JMA', full: 'JMA, Japanese model', tail: 43_000, long: true, cells: 'poles' },
+  ecmwf_ifs025: { name: 'ECMWF', full: 'ECMWF weather', tail: 20_000, long: true, cells: 'poles' },
+  ecmwf_wam025: { name: 'ECMWF', full: 'ECMWF waves', tail: 8_000, long: true, cells: 'poles' },
+  ncep_gfs013: { name: 'GFS', full: 'GFS weather', tail: 5_000, cells: 'short' },
+  ncep_gfs025: { name: 'GFS', full: 'GFS weather', tail: 6_000, cells: 'poles' },
+  ncep_gfswave025: { name: 'GFS Wave', full: 'GFS waves', tail: 26_000, cells: 'poles' },
+  meteofrance_currents: { name: 'Météo-France', full: 'Météo-France currents', tail: 1_000, cells: 'centred' },
+  meteofrance_sea_surface_temperature: { name: 'Météo-France', full: 'Météo-France sea temperature', tail: 12_000, cells: 'centred' },
+  jma_gsm: { name: 'JMA', full: 'JMA clouds', tail: 43_000, long: true, cells: 'poles' },
 };
 
 export interface Recipe {

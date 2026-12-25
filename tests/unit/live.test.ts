@@ -49,6 +49,16 @@ describe('weather from the background', () => {
     expect(heard).toHaveLength(2);
   });
 
+  test('whoever looks for new forecasts hears whether the server answered', async () => {
+    const { weather, heard, say } = open();
+    const [one, two] = [weather.refresh(), weather.refresh()];
+    expect(heard[0]).toMatchObject({ refresh: 77 });
+    const [a, b] = heard as { id: number }[];
+    say({ id: b.id, answered: false });
+    say({ id: a.id, answered: true });
+    expect([await one, await two]).toEqual([true, false]);
+  });
+
   test('a failure and a crash are heard by those who wait', async () => {
     const { weather, heard, say, crash } = open();
     const one = weather.frame(ASK);
@@ -86,7 +96,7 @@ describe('weather from the background', () => {
   test('tells which forecasts there are, and asks for them with the right time', () => {
     const { weather, heard, told, say } = open();
     weather.refresh();
-    expect(heard).toEqual([{ refresh: 77 }]);
+    expect(heard).toEqual([{ id: 1, refresh: 77 }]);
     say({ runs: { jma_gsm: [] } });
     say({ reached: false });
     expect(told).toEqual([{ jma_gsm: [] }, false]);

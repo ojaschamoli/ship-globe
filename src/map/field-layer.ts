@@ -90,6 +90,7 @@ export class FieldLayer implements CustomLayerInterface {
   /** True while these are not yet the colours of the shown time: they fade, so nobody reads them as such. */
   stale = false;
 
+  private isRed = false;
   private look: ColorLayerId = 'wind';
   private lookChanged = true;
   private appear = 0;
@@ -105,6 +106,12 @@ export class FieldLayer implements CustomLayerInterface {
   private corners = 0;
   private ramp: WebGLTexture | null = null;
   private readonly textures = new Map<Frame, WebGLTexture>();
+
+  /** One red scale for every layer, for the red screen. */
+  set red(on: boolean) {
+    this.lookChanged ||= on !== this.isRed;
+    this.isRed = on;
+  }
 
   setFrames(id: ColorLayerId, pair: Pair | null): void {
     if (id !== this.look) {
@@ -212,7 +219,7 @@ export class FieldLayer implements CustomLayerInterface {
     }
     if (this.lookChanged) {
       this.lookChanged = false;
-      this.ramp = setTexture(gl, this.ramp, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, width: 256, height: 1, data: rampColors(this.look) });
+      this.ramp = setTexture(gl, this.ramp, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, width: 256, height: 1, data: rampColors(this.look, this.isRed) });
     }
   }
 
