@@ -17,6 +17,8 @@ export const OFFERS = {
   leave: "I've left it",
   join: "I've joined a ship",
   sail: 'Sail here',
+  backup: 'Save a backup',
+  later: 'Later',
 };
 export type Offer = keyof typeof OFFERS;
 
@@ -72,6 +74,9 @@ function ahead({ sure, speedKn, since, toGo }: ShipNow, rests: boolean, now: num
   if (toGo === undefined) return 'If it keeps this course and speed';
   return rests ? 'If it leaves now' : 'If it keeps to the route';
 }
+
+/** Reminds the owner of a backup, unless there is something to ask. */
+export const reminded = (words: ShipText, due: string | null): ShipText => (due && !words.offer ? { ...words, text: `${words.text}. ${due}.`, offer: ['backup', 'later'] } : words);
 
 const stopped = (away: number): string => `Estimate stopped, no GPS for ${duration(away)}`;
 

@@ -52,6 +52,12 @@ export function daylight([first, last]: Range, up: (ms: number) => boolean, step
 /** Day and time in UTC, to the nearest ten minutes, like Thu 24 Dec, 14:00. */
 export const formatMoment = (ms: number): string => formatMinute(Math.round(ms / (10 * MINUTE)) * 10 * MINUTE);
 
+/** Like 24 Dec 2026. */
+export function formatDay(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
 /** Day and time in UTC of something that has happened, like Thu 24 Dec, 14:07. */
 export function formatMinute(ms: number): string {
   const d = new Date(ms);

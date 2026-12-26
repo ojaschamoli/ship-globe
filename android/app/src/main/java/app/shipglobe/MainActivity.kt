@@ -6,6 +6,7 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import app.shipglobe.backup.BackupPlugin
 import app.shipglobe.device.DevicePlugin
 import app.shipglobe.position.PositionPlugin
 import app.shipglobe.saver.SaverPlugin
@@ -19,6 +20,7 @@ class MainActivity : BridgeActivity() {
         registerPlugin(PositionPlugin::class.java)
         registerPlugin(DevicePlugin::class.java)
         registerPlugin(SaverPlugin::class.java)
+        registerPlugin(BackupPlugin::class.java)
         bridgeBuilder.addWebViewListener(RestartPage())
         super.onCreate(savedInstanceState)
     }

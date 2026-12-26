@@ -13,6 +13,13 @@ export function pretendDevice() {
     /** The present ship's own ones begin then. */
     joined: 0,
     cabin: { tries: 288, found: 281, longestGapMin: 95 },
+    /** The backup file that was written last, or that the owner chooses next: when it was made, what the page had put into it, and the track. */
+    file: null,
+    /** What the last restore has replaced. */
+    replaced: null,
+    /** The owner goes back in Android's window for files, or a file has this fault. */
+    goesBack: false,
+    fault: null,
     /** On a WiFi. Off at first, so that nothing is saved unasked. */
     wifi: false,
     /** The last time the app saved while it was closed. */
@@ -28,6 +35,19 @@ export function pretendDevice() {
     fix: (change = {}, minutesAgo = 0) => ({ time: Date.now() - minutesAgo * 60_000, lat: 18.7, lon: 65.2, accuracy: 5, speedKn: 12.6, course: 284, source: 'gps', ...change }),
     back: () => heard['App.backButton']?.({ canGoBack: false }),
   });
+  // After a restore the page starts again, but the device goes on.
+  try {
+    Object.assign(device, JSON.parse(sessionStorage.getItem('device') ?? '{}'));
+  } catch {
+    // The empty page before the first one has no storage.
+  }
+  const extent = (track) => ({ rows: track.length, first: track[0]?.[0] ?? null, last: track.at(-1)?.[0] ?? null });
+  let found = null;
+  const show = (file) => {
+    if (device.fault) throw Object.assign(new Error(device.fault), { code: device.fault });
+    found = file;
+    return { made: file.made, page: file.page, ...extent(file.track) };
+  };
   const mode = (mode, change) => device.tell({ mode, since: Date.now(), open: null, ...change });
   const answers = {
     'Position.status': () => structuredClone(device.status),
@@ -49,6 +69,22 @@ export function pretendDevice() {
     'Position.record': ({ on }) => device.tell({ recording: on }),
     'Position.track': ({ since, until }) => ({ rows: device.track.filter(([time]) => time >= (until ? since : Math.max(since, device.joined)) && time <= (until ?? Infinity)) }),
     'Position.cabin': () => device.cabin,
+    'Backup.held': () => ({ ...extent(device.track), replaced: !!device.replaced }),
+    'Backup.choose': () => (device.goesBack ? undefined : { chosen: true }),
+    'Backup.write'({ page }) {
+      if (device.fault) throw Object.assign(new Error(device.fault), { code: device.fault });
+      device.file = { made: Date.now(), page, track: device.track };
+      return { rows: device.track.length };
+    },
+    'Backup.open': () => (device.goesBack ? undefined : show(device.file)),
+    'Backup.reopen': () => show(device.replaced),
+    'Backup.restore'({ page }) {
+      const { file, track, status } = device;
+      device.replaced = { made: Date.now(), page, track };
+      const [time, lat, lon, speedKn, course] = found.track.at(-1) ?? [];
+      const ship = time ? device.fix({ time, lat, lon, speedKn, course }) : null;
+      sessionStorage.setItem('device', JSON.stringify({ file, replaced: device.replaced, track: found.track, status: { ...status, ship, heading: course ?? null, saved: time ?? null } }));
+    },
     'Device.facts': () => device.facts,
     'Device.net': () => device.net,
     'Device.unrestrict': () => void (device.facts.unrestricted = true),
@@ -62,7 +98,7 @@ export function pretendDevice() {
   });
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
   window.Capacitor = {
-    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'net', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test'), plugin('SystemBars', 'show', 'hide')],
+    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'net', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test'), plugin('Backup', 'held', 'choose', 'write', 'open', 'reopen', 'restore'), plugin('SystemBars', 'show', 'hide')],
     nativePromise: async (name, method, options) => {
       device.calls.push([`${name}.${method}`, options]);
       return answers[`${name}.${method}`]?.(options);

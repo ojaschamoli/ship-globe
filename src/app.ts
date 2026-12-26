@@ -3,7 +3,7 @@ import { Clock } from './clock';
 import { loadPictures, loadPlaces, loadVoyage, serveTiles } from './data/assets';
 import { lastErrors } from './errors';
 import { Globe } from './globe';
-import { Book, type Port } from './log/book';
+import { Book, BOOK, type Port } from './log/book';
 import { catchUp, onBoard } from './log/catch-up';
 import { portFinder } from './log/ports';
 import { Replay } from './log/replay';
@@ -11,6 +11,7 @@ import { diving, zoomFor } from './map/journey';
 import { OwnerMarker, PinMarker, SHIP_PIXELS, ShipMarker } from './map/markers';
 import { seaFrom } from './map/sea';
 import { appVersion, inApp, onBack, showBars } from './native/app';
+import { browserBackup, openBackup } from './native/backup';
 import { browserDevice, openDevice } from './native/device';
 import { openPosition } from './native/position';
 import { browserSaver, openSaver, type Saving } from './native/saver';
@@ -29,6 +30,7 @@ import { ShipView, type Icon } from './ship3d/view';
 import { testSmoothness } from './smoothness';
 import { aboutText, CREDITS } from './ui/about';
 import { AheadSheet } from './ui/ahead-sheet';
+import { BackupSheet, type Restarted } from './ui/backup-sheet';
 import { deckText } from './ui/deck-text';
 import { Finder } from './ui/find';
 import { FindSheet } from './ui/find-sheet';
@@ -42,7 +44,7 @@ import { ON_CARD, readings, WHEN_OPEN } from './ui/readings';
 import { RecorderSheet } from './ui/recorder-sheet';
 import { SavedSheet, savedText } from './ui/saved-sheet';
 import { ShipSheet } from './ui/ship-sheet';
-import { shipText } from './ui/ship-text';
+import { reminded, shipText } from './ui/ship-text';
 import { SourcesSheet } from './ui/sources-sheet';
 import { statusLine } from './ui/status';
 import { daylight } from './ui/timeline';
@@ -65,6 +67,10 @@ const LOOK_AGAIN = MINUTE;
 /** Between looking whether a save is due, and before the first time: the map comes first. */
 const KEEP = 5 * MINUTE;
 const KEEP_FIRST = 20_000;
+/** Between looking whether a backup is due. */
+const BACKUP = 60 * MINUTE;
+/** Tells the page, when it starts again, that everything in it has come from a file. */
+const RESTARTED = 'ship-globe-restarted';
 /** Between looking where the sun stands. */
 const SUN = 2000;
 /** Ship view gets ready after the map has settled, and the words over it stay for a while. */
@@ -188,6 +194,8 @@ export async function start(): Promise<void> {
     route: () => desk.open(),
     ahead: () => ahead.open(),
     log: () => void logSheet.open(),
+    backup: () => void backup.open(),
+    later: () => backup.later(),
     sail: () => place && void desk.sailTo(place),
     undoMove: () => desk.undo(),
     moveDone: () => desk.done(),
@@ -229,7 +237,7 @@ export async function start(): Promise<void> {
     }
     dress();
     if (watch.status.gps !== 'ok') void position.allow();
-  }, left);
+  }, left, () => void backup.pick('welcome'));
   const shipSheet = new ShipSheet(ui.sheets, (look) => {
     choose(look);
     dress();
@@ -277,12 +285,13 @@ export async function start(): Promise<void> {
 
   const book = new Book({ getItem: (name) => localStorage.getItem(name), setItem: (name, text) => localStorage.setItem(name, text) });
   let ports: Promise<Port> | undefined;
+  const writeUp = async (): Promise<void> => catchUp(book, position.track, await (ports ??= loadPlaces().then(portFinder)), settings);
   const logSheet = new LogSheet(ui.sheets, book, {
     ships() {
       const before = settings.former.map(({ from, ship }) => ({ id: from, name: ship || 'Ship without a name', present: false })).reverse();
       return onBoard(settings) ? [{ id: settings.joined, name: shipName(), present: true }, ...before] : before;
     },
-    catchUp: async () => catchUp(book, position.track, await (ports ??= loadPlaces().then(portFinder)), settings),
+    catchUp: writeUp,
     goal: () => settings.route?.to.name ?? null,
     film: async (voyage) => Replay.of(await position.track(...voyage.span), voyage),
     run(film, title, voyage) {
@@ -290,6 +299,27 @@ export async function start(): Promise<void> {
       replay.open(film, title, voyage);
     },
     recording: () => watch.status.recording,
+    now: () => watch.now(),
+  });
+
+  /** The page is about to start again. Nothing may be written over what it will find. */
+  let leaving = false;
+  const backup = new BackupSheet(ui.sheets, inApp ? openBackup() : browserBackup(), {
+    settings,
+    choose,
+    async log() {
+      // Without the newest voyage it is still a logbook.
+      await writeUp().catch(() => {});
+      return localStorage.getItem(BOOK);
+    },
+    restart(next, log, why) {
+      leaving = true;
+      choose(next);
+      if (log === null) localStorage.removeItem(BOOK);
+      else localStorage.setItem(BOOK, log);
+      sessionStorage.setItem(RESTARTED, why);
+      location.reload();
+    },
     now: () => watch.now(),
   });
 
@@ -430,6 +460,7 @@ export async function start(): Promise<void> {
   let fadedAt = 0;
 
   function frame(now: number): void {
+    if (leaving) return;
     requestAnimationFrame(frame);
     const seconds = (now - last) / 1000;
     last = now;
@@ -545,7 +576,7 @@ export async function start(): Promise<void> {
       const { value, unit } = readings(conditions!)[layer];
       pin.text = `${value} ${unit}`;
     } else {
-      ui.setShip(name(), ship, shipText(ship, watch.status, watch.now(), time), clock.live && !!watch.status.open, conditions);
+      ui.setShip(name(), ship, reminded(shipText(ship, watch.status, watch.now(), time), clock.live ? backup.due : null), clock.live && !!watch.status.open, conditions);
     }
   }
 
@@ -557,7 +588,12 @@ export async function start(): Promise<void> {
     closeLoading();
     const { lon, lat } = home();
     if (!calm) map.easeTo({ center: [lon, lat], zoom: zoomFor(globe.journey.fit, lat), duration: 2200, easing: (t) => 1 - (1 - t) ** 4 });
+    void backup.look();
+    setInterval(() => void backup.look(), BACKUP);
+    const restarted = sessionStorage.getItem(RESTARTED) as Restarted | null;
+    sessionStorage.removeItem(RESTARTED);
     if (inApp && settings.ship === null && watch.status.mode !== 'left') welcome.open('', true);
+    else if (restarted) void backup.open(restarted);
   }
 
   map.once('style.load', () => {

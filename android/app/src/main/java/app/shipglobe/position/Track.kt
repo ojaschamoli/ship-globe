@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 import kotlin.math.max
 import kotlin.math.min
 
@@ -18,10 +19,16 @@ enum class Who { SHIP, ME }
  */
 data class Cabin(val tries: Int, val found: Int, val longestGapMin: Int)
 
+/**
+ * How much there is of the ship's track.
+ * @property first the time of the oldest position
+ */
+data class Extent(val rows: Int, val first: Long?, val last: Long?)
+
 /** Every saved position. The file stays on this device. */
 class Track(context: Context) : SQLiteOpenHelper(context, "track.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE fix (time INTEGER PRIMARY KEY, lat REAL, lon REAL, accuracy REAL, speed REAL, course REAL, source INTEGER, who INTEGER)")
+        db.execSQL("CREATE TABLE fix $COLUMNS")
         // The times during which the recorder ran without a break.
         db.execSQL("CREATE TABLE run (id INTEGER PRIMARY KEY, first INTEGER, last INTEGER)")
     }
@@ -58,6 +65,40 @@ class Track(context: Context) : SQLiteOpenHelper(context, "track.db", null, 1) {
 
     /** Where the owner was without the ship is only kept while the log may still change its mind. */
     fun forgetOwner(before: Long) = writableDatabase.execSQL("DELETE FROM fix WHERE who = ${Who.ME.ordinal} AND time < $before")
+
+    fun extent(): Extent = readableDatabase.rawQuery("SELECT COUNT(*), MIN(time), MAX(time) FROM fix WHERE who = ${Who.SHIP.ordinal}", null).use { c ->
+        c.moveToNext()
+        Extent(c.getInt(0), if (c.isNull(1)) null else c.getLong(1), if (c.isNull(2)) null else c.getLong(2))
+    }
+
+    /** Puts a ship's positions beside the others. They change nothing until exchange(). */
+    fun bring(fixes: List<Fix>) {
+        val db = writableDatabase
+        db.execSQL("DROP TABLE IF EXISTS incoming")
+        db.execSQL("CREATE TABLE incoming $COLUMNS")
+        db.compileStatement("INSERT OR REPLACE INTO incoming VALUES (?, ?, ?, ?, ?, ?, ?, ${Who.SHIP.ordinal})").use { row ->
+            // In parts, so that a new position never waits long.
+            for (part in fixes.chunked(5_000)) db.transaction {
+                for (fix in part) {
+                    row.clearBindings()
+                    row.bindLong(1, fix.time)
+                    row.bindDouble(2, fix.lat)
+                    row.bindDouble(3, fix.lon)
+                    row.bindDouble(4, fix.accuracy.toDouble())
+                    fix.speed?.let { row.bindDouble(5, it.toDouble()) }
+                    fix.course?.let { row.bindDouble(6, it.toDouble()) }
+                    row.bindLong(7, fix.source.ordinal.toLong())
+                    row.executeInsert()
+                }
+            }
+        }
+    }
+
+    /** What bring() has put aside takes the place of every saved position, all at once. */
+    fun exchange() = writableDatabase.transaction {
+        execSQL("DROP TABLE fix")
+        execSQL("ALTER TABLE incoming RENAME TO fix")
+    }
 
     /** The recorder starts. Gives the number under which it says that it is still there. */
     fun startRun(now: Long): Long = writableDatabase.insertOrThrow("run", null, ContentValues().apply { put("first", now); put("last", now) })
@@ -99,5 +140,7 @@ class Track(context: Context) : SQLiteOpenHelper(context, "track.db", null, 1) {
 
         /** The chip may answer a little early. */
         private const val SLACK_MS = 60_000L
+
+        private const val COLUMNS = "(time INTEGER PRIMARY KEY, lat REAL, lon REAL, accuracy REAL, speed REAL, course REAL, source INTEGER, who INTEGER)"
     }
 }

@@ -51,7 +51,8 @@ export type Port = (place: Place) => string | null;
 export type Route = Pick<SavedRoute, 'to' | 'since'>;
 
 const HOUR = 3_600_000;
-const PLACE = 'ship-globe-log';
+/** Where the page keeps it. */
+export const BOOK = 'ship-globe-log';
 /** Worked out anew, the same voyage can begin this much earlier or later. */
 const SAME = 2 * HOUR;
 
@@ -80,7 +81,7 @@ export class Book {
 
   constructor(private readonly store: Pick<Storage, 'getItem' | 'setItem'>) {
     try {
-      this.logs = (JSON.parse(store.getItem(PLACE) ?? '{}') ?? {}) as Record<string, Log>;
+      this.logs = (JSON.parse(store.getItem(BOOK) ?? '{}') ?? {}) as Record<string, Log>;
     } catch {
       this.logs = {};
     }
@@ -227,7 +228,7 @@ export class Book {
 
   private save(): void {
     try {
-      this.store.setItem(PLACE, JSON.stringify(this.logs));
+      this.store.setItem(BOOK, JSON.stringify(this.logs));
     } catch {
       // Without storage the book lasts until the page closes.
     }

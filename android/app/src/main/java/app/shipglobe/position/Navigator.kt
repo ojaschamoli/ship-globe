@@ -14,12 +14,12 @@ import java.time.DateTimeException
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Keeps where the ship and its owner are. There is one for the whole app: the open page and the recorder both feed it. */
-class Navigator(private val context: Context, water: Water = Water.open(context)) {
+class Navigator(private val context: Context, private val water: Water = Water.open(context)) {
     val time = TrueTime(SystemClock::elapsedRealtime, System::currentTimeMillis, ::internetTime)
     val track = Track(context)
 
     private val memory = context.getSharedPreferences("ship", Context.MODE_PRIVATE)
-    private val log = ShipLog(water, memory.getString(LOG, null)?.let(::JSONObject), track.last(), ::give)
+    private var log = ShipLog(water, memory.getString(LOG, null)?.let(::JSONObject), track.last(), ::give)
 
     val state get() = log.state
 
@@ -141,6 +141,25 @@ class Navigator(private val context: Context, water: Water = Water.open(context)
 
     /** The positions of this ship from a time on, oldest first. With an end, those of the ships before it as well. */
     fun rows(since: Long, until: Long? = null): List<Fix> = if (until == null) track.since(maxOf(since, state.joined)) else track.since(since, until)
+
+    /** What another device needs, beside the track, to go on from here. */
+    fun forBackup(): JSONObject = log.forBackup()
+
+    /** Whether it can go on from there. */
+    fun knows(from: JSONObject): Boolean = runCatching { ShipLog(water, from, null) { _, _ -> } }.isSuccess
+
+    /** Another device's knowledge takes the place of this one's. Its track waits beside the other one. */
+    fun restore(from: JSONObject) {
+        track.exchange()
+        log = ShipLog(water, from, null, ::give)
+        moved = false
+        savedTime = track.last(state.joined)?.time
+        heading = track.heading(state.joined)
+        savedAt = Long.MIN_VALUE
+        remember()
+        LogNotice.show(context, state.open)
+        changed()
+    }
 
     /** The app leaves the screen: from here the estimate goes on the next time. */
     fun rest() {

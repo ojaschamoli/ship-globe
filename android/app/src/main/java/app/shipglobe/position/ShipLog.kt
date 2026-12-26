@@ -110,6 +110,15 @@ class ShipLog(private val water: Water, saved: JSONObject? = null, ship: Fix? = 
         .put("awaySince", awaySince).put("farSince", farSince)
         .put("gone", gone).put("backSince", backSince).put("offered", offered)
 
+    /** What another device needs to go on from here: all about the ship. Where its owner went stays on this one. */
+    fun forBackup(): JSONObject = ShipLog(water, save()) { _, _ -> }.run {
+        state = state.copy(me = null, open = null)
+        last = null
+        parted = null
+        if (state.mode == ASHORE) leave() else settle()
+        save()
+    }
+
     private fun restore(from: JSONObject) = from.run {
         fun fix(name: String) = optJSONObject(name)?.let(::fixFrom)
         fun time(name: String) = if (has(name)) getLong(name) else null

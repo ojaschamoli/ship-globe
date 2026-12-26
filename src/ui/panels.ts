@@ -51,6 +51,10 @@ export interface Actions {
   ahead(): void;
   /** Opens the logbook. */
   log(): void;
+  /** Opens the sheet that saves everything to a file and brings it back. */
+  backup(): void;
+  /** The reminder of a backup rests for a week. */
+  later(): void;
   /** The ship is bound for the place on the card. */
   sail(): void;
   /** Takes back the last move of the route. */
@@ -152,6 +156,7 @@ const MENU = `
   <button data-do="route" data-for="aboard ashore sample">Route<span class="bound-for"></span></button>
   <button data-do="ahead" data-for="aboard ashore sample">Weather ahead</button>
   <button data-do="log">Logbook</button>
+  <button data-do="backup">Backup</button>
   <button data-do="recorder" data-for="aboard ashore sample">Record voyage<span class="recording"></span></button>
   <button data-do="saved">Saved forecast<span class="reach"></span></button>
   <button data-do="type" data-for="aboard ashore sample">Type position</button>
@@ -509,6 +514,8 @@ export class Ui {
       case 'undoMove':
       case 'moveDone':
       case 'recorder':
+      case 'backup':
+      case 'later':
       case 'saved':
       case 'find':
       case 'light':

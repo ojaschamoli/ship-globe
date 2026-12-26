@@ -44,6 +44,10 @@ export interface Settings {
   avoid: { suez: boolean; panama: boolean };
   /** Minutes that the clocks on board are ahead of UTC. Null until the owner has set them. */
   shipTime: number | null;
+  /** What is on this device was last saved to a file then. */
+  backedUp: number | null;
+  /** The reminder of a backup rests until then. */
+  backupLater: number;
 }
 
 const PLACE = 'ship-globe';
@@ -58,7 +62,10 @@ function read(): Partial<Settings> {
 
 const USUAL = { size: USUAL_SIZE, paint: USUAL_PAINT, laden: true };
 
-export const settings: Settings = { ship: null, joined: 0, ...USUAL, former: [], record: false, saving: null, light: 'auto', redTold: false, walked: false, route: null, avoid: { suez: false, panama: false }, shipTime: null, ...read() };
+/** Before the owner has chosen anything. */
+export const FIRST: Settings = { ship: null, joined: 0, ...USUAL, former: [], record: false, saving: null, light: 'auto', redTold: false, walked: false, route: null, avoid: { suez: false, panama: false }, shipTime: null, backedUp: null, backupLater: 0 };
+
+export const settings: Settings = { ...FIRST, ...read() };
 
 export function choose(change: Partial<Settings>): void {
   Object.assign(settings, change);

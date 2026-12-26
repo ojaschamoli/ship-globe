@@ -161,6 +161,9 @@ const checkLayout = (page) =>
       const [b, c] = [range.getBoundingClientRect(), home.getBoundingClientRect()];
       if (b.left < c.left - 1 || b.right > c.right + 1 || b.top < c.top - 1 || b.bottom > c.bottom + 1) found.push(`"${node.textContent.trim()}" sticks out of its panel`);
     }
+    // The line about the layer stands beside the time where a screen is low.
+    const [time, line] = ['.reading b + span', '.key-head > :is(b, button, .status)'].map((s) => [...document.querySelectorAll(s)].filter((e) => seen(e) && e.textContent).map((e) => e.getBoundingClientRect()));
+    if (time[0] && line.some((b) => b.left < time[0].right + 6 && b.top < time[0].bottom && b.bottom > time[0].top)) found.push('the line about the layer runs into the time');
     // The next picture shows the sheet as it opened.
     if (sheet) sheet.scrollTop = place;
     return found;
@@ -338,6 +341,17 @@ const pull = async (page, from, to, held) => {
 /** The voyages in the logbook, as they are written there. */
 const logged = (page) => page.$$eval('#log summary', (all) => all.map((e) => [...e.children].map((c) => c.textContent).join(' | ')));
 
+/** Checks and shows what is on the screen, at many sizes. */
+const atManySizes = (page, shot, problems) => async (what) => {
+  for (const [width, height] of [[360, 740], [360, 640], [360, 560], [412, 700], [600, 700], [800, 1130], [1000, 560], [1280, 700], [1280, 620], [800, 360], [800, 300], [915, 330], [640, 360]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(250);
+    await still(page);
+    problems.push(...(await checkLayout(page)).map((p) => `${what} at ${width} by ${height}: ${p}`));
+    if (what !== 'planet') await shot(`${what}-${width}x${height}`);
+  }
+};
+
 const STEPS = {
   async planet(page, shot, problems) {
     problems.push(...(await checkLayout(page)));
@@ -345,16 +359,7 @@ const STEPS = {
   },
   /** Every panel at many sizes: browsers and split screens take their share of a screen. */
   async layout(page, shot, problems) {
-    const sizes = [[360, 740], [360, 640], [360, 560], [412, 700], [600, 700], [800, 1130], [1000, 560], [1280, 700], [1280, 620], [800, 360], [800, 300], [915, 330]];
-    const check = async (what) => {
-      for (const [width, height] of sizes) {
-        await page.setViewportSize({ width, height });
-        await page.waitForTimeout(250);
-        await still(page);
-        problems.push(...(await checkLayout(page)).map((p) => `${what} at ${width} by ${height}: ${p}`));
-        if (what !== 'planet') await shot(`${what}-${width}x${height}`);
-      }
-    };
+    const check = atManySizes(page, shot, problems);
     await check('planet');
     await page.setViewportSize({ width: 360, height: 640 });
     await page.evaluate(() => window.shipGlobe.globe.toPlace(-52, 42));
@@ -365,8 +370,12 @@ const STEPS = {
     await page.touchscreen.tap(60, 340);
     await page.waitForFunction(() => document.querySelector('.card').dataset.kind === 'place', null, { timeout: 5000 });
     await check('place');
-    // To a place without a name, and to one with a long name.
     await page.tap('.card .close');
+  },
+  /** The same for a ship that is bound for a port. Its port has no name, or a long one. */
+  async 'layout-bound'(page, shot, problems) {
+    const check = atManySizes(page, shot, problems);
+    await page.setViewportSize({ width: 360, height: 640 });
     await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: -4.2, lat: 36.1 }));
     await page.waitForFunction(() => window.shipGlobe.settings.route && window.shipGlobe.ready(), null, { timeout: 20_000 });
     await look(page, { lon: -52, lat: 42, closer: 2.4 });
@@ -1390,6 +1399,38 @@ const STEPS = {
     await page.keyboard.press('Escape');
     await dropRoute(page);
   },
+  /** In a browser a backup is an ordinary file, that goes out and comes back. */
+  async backup(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const open = async () => {
+      await page.tap('.menu-button');
+      await page.tap('#menu [data-do=backup]');
+      await page.waitForSelector('#backup:visible');
+    };
+    const goal = () => page.evaluate(() => window.shipGlobe.settings.route?.to.name);
+    await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: 4.05, lat: 51.96, name: 'Rotterdam', country: 'Netherlands' }));
+    await page.waitForFunction(() => window.shipGlobe.settings.route, null, { timeout: 20_000 });
+    await open();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.tap('[data-do=saveBackup]')]);
+    expect(download.suggestedFilename() === 'ship-globe-2026-12-24.backup', `the file is called ${download.suggestedFilename()}`);
+    const file = await download.path();
+    await page.keyboard.press('Escape');
+    await dropRoute(page);
+    expect(!(await goal()), 'the route is still there');
+    await open();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.tap('[data-do=openBackup]')]);
+    await chooser.setFiles(file);
+    await page.waitForSelector('#restore:visible');
+    problems.push(...(await checkLayout(page)));
+    await shot('backup');
+    await page.tap('[data-do=restoreBackup]');
+    await page.waitForFunction(() => window.seen?.('#backup .restarted').startsWith('Restored.'), null, { timeout: 40_000 }).catch(async () => problems.push(`after the restart the sheet says "${await text('#backup .restarted')}"`));
+    await opened(page);
+    expect((await goal()) === 'Rotterdam', `after the restore the ship is bound for ${await goal()}`);
+    await page.keyboard.press('Escape');
+    await dropRoute(page);
+  },
   /** A voyage of the past runs over the planet. After it, the present is as it was. */
   async replay(page, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
@@ -2175,6 +2216,166 @@ const APP = {
     expect((await text('.me')) === 'You', 'after the replay the owner is gone from the map');
   },
   /** Two months on board: the logbook has the voyages, the owner corrects them, and takes the book along to the next ship. */
+  /** A reminder on the card, a file, the owner's new phone, and a restore that is taken back. */
+  async backup(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    const says = (selector, words) => page.waitForFunction(([selector, words]) => window.seen(selector)?.startsWith(words), [selector, words], { timeout: 8000 }).catch(async () => problems.push(`${selector} says "${await text(selector)}" instead of "${words}"`));
+    const table = () => page.evaluate(() => [...document.querySelectorAll('.compare tr')].map((tr) => [...tr.children].map((cell) => cell.textContent)));
+    const open = async () => {
+      await page.tap('.menu-button');
+      await page.tap('#menu [data-do=backup]');
+      await page.waitForSelector('#backup:visible');
+    };
+    const toShip = async () => {
+      await page.evaluate(() => window.shipGlobe.globe.toPlace(window.shipGlobe.watch.status.ship.lon, window.shipGlobe.watch.status.ship.lat));
+      await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+      await settled(page);
+    };
+    const small = async (what, ...sizes) => {
+      const size = page.viewportSize();
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction((height) => document.querySelector('#screen').clientHeight === height, height);
+        await settled(page);
+        await layout(`${what} on ${width}×${height}`);
+        await shot(`${what.replaceAll(' ', '-')}-${width}`);
+      }
+      await page.setViewportSize(size);
+      await page.waitForFunction((height) => document.querySelector('#screen').clientHeight === height, size.height);
+    };
+
+    // Five weeks on this ship, and never a backup.
+    const now = await page.evaluate(() => Date.now());
+    const rows = trackOf(now, [-46.33, -23.93], { lie: 260 }, ...[[-40, -24.5], [-34, -9], [-29, 0], [-18, 20], [-11, 44], [-6, 48.7], [1.4, 50.9], [3.6, 52], [4.1, 51.95]].map((to) => ({ to, kn: 12 })), { lie: 55 }, ...[[3.5, 52.5], [4, 58], [4.6, 60.7], [5.03, 60.81]].map((to) => ({ to, kn: 11 })), { lie: 40 }, ...[[4.6, 60.7], [0, 61], [-6, 59.6]].map((to) => ({ to, kn: 12.6 })));
+    await page.evaluate((rows) => {
+      const [, lat, lon] = rows.at(-1);
+      sessionStorage.setItem('device', JSON.stringify({ track: rows, status: { ...device.status, gps: 'ok', heading: 250, saved: rows.at(-1)[0], ship: device.fix({ lat, lon, course: 250 }) } }));
+    }, rows);
+    await page.reload();
+    await page.waitForSelector('#welcome:visible', { timeout: 30_000 });
+    await page.fill('[name=ship]', 'Example Star');
+    await page.tap('#welcome .wide');
+    await opened(page);
+    await toShip();
+    await says('.card .state', 'GPS ok. There is no backup of your voyages yet.');
+    await layout('the reminder');
+    await shot('backup-reminder');
+    await small('the reminder', [360, 640], [640, 360]);
+    await page.tap('.offers [data-do=later]');
+    await page.waitForFunction(() => window.seen('.card .state') === 'GPS ok' && !document.querySelector('.offers button'), null, { timeout: 5000 }).catch(() => problems.push('Later does not put the reminder off'));
+    await page.evaluate(() => void (window.shipGlobe.settings.backupLater = 0));
+
+    // The owner goes back, there is no room, and then it works.
+    await page.tap('.offers [data-do=backup]');
+    await page.waitForSelector('#backup:visible');
+    await says('#backup .latest', 'There is no backup of this device yet.');
+    expect(!(await page.isVisible('[data-do=undoRestore]')), 'Undo is there before the first restore');
+    await layout('the sheet');
+    await shot('backup');
+    await page.evaluate(() => void (device.goesBack = true));
+    await page.tap('[data-do=saveBackup]');
+    await page.waitForFunction(() => device.calls.at(-1)[0] === 'Backup.choose' && !document.querySelector('[data-do=saveBackup]').disabled);
+    await says('#backup .latest', 'There is no backup of this device yet.');
+    await page.evaluate(() => Object.assign(device, { goesBack: false, fault: 'lost' }));
+    await page.tap('[data-do=saveBackup]');
+    await says('#backup .trouble', 'The backup could not be saved there.');
+    await page.evaluate(() => void (device.fault = null));
+    await page.tap('[data-do=saveBackup]');
+    await says('#backup .latest', 'Last backup: Thu 24 Dec, 20:02 UTC.');
+    expect(!(await text('#backup .trouble')), 'the sheet still speaks of the trouble');
+    const { page: words, track } = await page.evaluate(() => device.file);
+    const { settings, log } = JSON.parse(words);
+    expect(settings.ship === 'Example Star' && track.length === rows.length, `the file is about ${settings.ship} with ${track.length} positions`);
+    expect(Object.values(JSON.parse(log)).flatMap(({ entries }) => entries).length === 3, `the file has the logbook ${log}`);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.seen('.card .state') === 'GPS ok', null, { timeout: 5000 }).catch(() => problems.push('after a backup the card still reminds'));
+
+    // A new phone knows nothing. Its owner has the file.
+    const file = await page.evaluate(() => device.file);
+    const newPhone = async (more) => {
+      await page.evaluate(([file, more]) => {
+        localStorage.clear();
+        sessionStorage.setItem('device', JSON.stringify({ file, ...more }));
+      }, [file, more]);
+      await page.reload();
+      await page.waitForSelector('#welcome:visible', { timeout: 30_000 });
+      await opened(page);
+    };
+    await newPhone({ goesBack: true });
+    await layout('the first sheet');
+    await shot('backup-first-start');
+    await page.tap('[data-do=fromBackup]');
+    await page.waitForFunction(() => device.calls.at(-1)[0] === 'Backup.open');
+    expect(await page.isVisible('#welcome'), 'going back in the window for files leaves the first sheet');
+    for (const [fault, words] of [['foreign', 'This is not a backup of Ship Globe.'], ['broken', 'This backup is damaged or not complete.'], ['newer', 'This backup comes from a newer version'], ['lost', 'This file could not be read.']]) {
+      await page.evaluate((fault) => Object.assign(device, { goesBack: false, fault }), fault);
+      await page.tap(await page.isVisible('#welcome') ? '[data-do=fromBackup]' : '[data-do=restoreBackup]');
+      await says('#restore .then', words);
+    }
+    await layout('a file with a fault');
+    await shot('backup-fault');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#welcome:visible', { timeout: 3000 }).catch(() => problems.push('Cancel does not lead back to the first sheet'));
+    await page.evaluate(() => void (device.fault = null));
+    await page.tap('[data-do=fromBackup]');
+    await page.waitForSelector('#restore:visible');
+    const [heads, saved, ship, , voyages] = await table();
+    expect(heads.join() === ',In the file' && saved[1] === '24 Dec 2026' && ship.join() === 'Ship,Example Star' && voyages.join() === 'Voyages,3', `the new phone shows ${JSON.stringify(await table())}`);
+    await says('#restore .then', 'There is nothing on this device yet.');
+    await layout('the file on a new phone');
+    await shot('backup-new-phone');
+    const restore = async (words) => {
+      await page.tap('[data-do=restoreBackup]');
+      await page.waitForFunction((words) => window.seen?.('#backup .restarted') === words, words, { timeout: 40_000 }).catch(async () => problems.push(`after the restart the sheet says "${await text('#backup .restarted')}" instead of "${words}"`));
+      await opened(page);
+    };
+    await restore('Restored. Everything in the file is on this device now.');
+    await says('#backup .latest', 'Last backup: Thu 24 Dec, 20:02 UTC.');
+    await layout('after the restore');
+    await shot('backup-restored');
+    await page.keyboard.press('Escape');
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=log]');
+    await page.waitForFunction(() => document.querySelectorAll('#log summary').length === 3 && seen('#log .looking') === '', null, { timeout: 10_000 }).catch(async () => problems.push(`the logbook has ${await logged(page)}`));
+    expect((await text('#log .whose'))?.includes('Example Star'), `the logbook is of ${await text('#log .whose')}`);
+
+    // Another ship is on this device now, with newer positions. Its owner looks first, restores, and takes it back.
+    await page.evaluate(() => {
+      const { settings } = window.shipGlobe;
+      localStorage.setItem('ship-globe', JSON.stringify({ ...settings, ship: 'Other Star', joined: device.track.at(-20)[0], backedUp: null, light: 'day' }));
+      localStorage.removeItem('ship-globe-log');
+      sessionStorage.setItem('device', JSON.stringify({ file: device.file, track: device.track.slice(-20).map(([time, ...rest]) => [time + 600_000, ...rest]), status: device.status }));
+    });
+    await page.reload();
+    await opened(page);
+    await open();
+    await page.tap('[data-do=openBackup]');
+    await page.waitForSelector('#restore:visible');
+    const both = await table();
+    expect(both[0].join() === ',In the file,On this device' && both[2].join() === 'Ship,Example Star,Other Star' && both[4].join() === 'Voyages,3,1', `beside each other stand ${JSON.stringify(both)}`);
+    await says('#restore .newer', 'The track on this device is newer than the file. It goes on until');
+    await layout('the file and the device');
+    await shot('backup-compare');
+    await small('the file and the device', [360, 640], [640, 360]);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#backup:visible', { timeout: 3000 }).catch(() => problems.push('Cancel does not lead back to the sheet'));
+    expect((await text('[data-do=openBackup]')) === 'Open a backup file', `the button says "${await text('[data-do=openBackup]')}"`);
+    await page.tap('[data-do=openBackup]');
+    await page.waitForSelector('#restore:visible');
+    await restore('Restored. Everything in the file is on this device now.');
+    const names = () => page.evaluate(() => ((s) => `${s.ship}, ${s.light}, ${s.backedUp}`)(JSON.parse(localStorage.getItem('ship-globe'))));
+    expect((await names()) === `Example Star, day, ${now}`, `restored are ${await names()}`);
+    await page.tap('[data-do=undoRestore]');
+    await page.waitForSelector('#restore:visible');
+    expect((await table())[0].join() === ',Before it,Now' && (await table())[1].join() === 'Ship,Other Star,Example Star', `before the undo stand ${JSON.stringify(await table())}`);
+    await layout('the undo');
+    await shot('backup-undo');
+    await restore('Undone. Everything is as it was before.');
+    expect((await names()) === 'Other Star, day, null', `after the undo there are ${await names()}`);
+    await page.keyboard.press('Escape');
+  },
   async log(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
     const text = reader(page);
@@ -2366,7 +2567,7 @@ const APP = {
 
     await page.tap('.menu-button');
     expect((await text('.recording')) === 'Paused', `the menu says that the recorder is "${await text('.recording')}"`);
-    expect((await entries()) === "Route,Weather ahead,Logbook,Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name and look of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
+    expect((await entries()) === "Route,Weather ahead,Logbook,Backup,Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name and look of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
     await layout('the menu ashore');
     await shot('menu-ashore');
     await page.tap('[data-do=recorder]');
@@ -2417,7 +2618,7 @@ const APP = {
     await layout('without a ship');
     await shot('left');
     await page.tap('.menu-button');
-    expect((await entries()) === "Logbook,Saved forecast,I've joined a ship,Light,Device check,Data sources,Credits", `without a ship the menu has ${await entries()}`);
+    expect((await entries()) === "Logbook,Backup,Saved forecast,I've joined a ship,Light,Device check,Data sources,Credits", `without a ship the menu has ${await entries()}`);
     await layout('the menu without a ship');
     await page.keyboard.press('Escape');
     // The device remembers it.
@@ -2599,15 +2800,17 @@ const PLAN = {
   phone: ['planet', 'rest', 'controls', 'smoothness', 'deck', 'leave', 'paint'],
   fresh: ['lines'],
   wide: ['planet', 'weather', 'find', 'route', 'ahead', 'log', 'replay', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
-  short: ['layout'],
+  short: ['layout', 'layout-bound'],
   small: ['decks', 'resets', 'nothing'],
   tablet: ['planet', 'controls', 'deck', 'leave'],
-  tall: ['planet', 'find', 'route', 'ahead', 'log', 'replay', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
+  tall: ['planet', 'find', 'route', 'ahead', 'log', 'backup', 'replay', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
   start: Object.keys(STARTS),
   app: Object.keys(APP),
 };
 
 async function run(only) {
+  const unknown = only.filter((asked) => !(asked in PLAN) && !PLAN[asked.split(':')[0]]?.includes(asked.split(':')[1]));
+  if (unknown.length) throw new Error(`There is no ${unknown.join(', ')}`);
   const { server, url } = await serve();
   const failed = [];
   // The steps of a screen share one page, in this order. Those of 'start' and 'app' each open their own.
