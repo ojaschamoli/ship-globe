@@ -16,6 +16,7 @@ import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
 import app.shipglobe.navigator
 import app.shipglobe.position.Fix
+import app.shipglobe.position.NoInternetTime
 import app.shipglobe.position.Source
 import app.shipglobe.position.Who
 import com.getcapacitor.Bridge
@@ -30,6 +31,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -76,6 +78,9 @@ class Shelf : ContentProvider() {
 /** The whole way of a call: from the page through Android's picker, whose answer is made up, and back. */
 @RunWith(RobolectricTestRunner::class)
 class BackupPluginTest {
+    @get:Rule
+    val noInternetTime = NoInternetTime()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val controller by lazy {
         shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, Shell::class.java))

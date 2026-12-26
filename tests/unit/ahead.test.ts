@@ -13,7 +13,7 @@ const NOW = Date.parse('2026-12-24T20:00:00Z');
 const RANGE: [number, number] = [NOW - 2 * HOUR, Date.parse('2027-01-03T18:00:00Z')];
 
 const fix = (change: Partial<Fix> = {}): Fix => ({ time: NOW, lat: 0, lon: 0, accuracy: 10, speedKn: 12.5, course: 90, source: 'gps', ...change });
-const status = (ship: Fix | null): Status => ({ mode: 'aboard', since: 0, ship, me: null, open: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 14, used: 9, firstFixMs: null } });
+const status = (ship: Fix | null): Status => ({ mode: 'aboard', since: 0, ship, me: null, open: null, doubt: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 14, used: 9, firstFixMs: null } });
 const watch = (ship: Fix | null, ahead?: Ahead) => ({
   now: () => NOW,
   at: (ms: number) => shipAt(status(ship), NOW, ms, ahead),

@@ -89,6 +89,13 @@ class PositionPlugin : Plugin() {
         call.resolve()
     }
 
+    /** The owner says that GPS is right, although it looks fake. */
+    @PluginMethod
+    fun trust(call: PluginCall) = bridge.executeOnMainThread {
+        navigator.trust()
+        call.resolve()
+    }
+
     /** The owner has read what the log has decided. */
     @PluginMethod
     fun dismiss(call: PluginCall) = bridge.executeOnMainThread {
@@ -179,7 +186,15 @@ fun Navigator.status(): JSObject = JSObject()
     .put("recording", recordingSince != null)
     .put("clockOffset", time.now() - System.currentTimeMillis())
     .put("gps", gps)
+    .put("doubt", alarm?.json() ?: JSONObject.NULL)
     .put("satellites", JSObject().put("seen", satellites.first).put("used", satellites.second).put("firstFixMs", firstFixMs ?: JSONObject.NULL))
+
+private fun Alarm.json() = JSObject()
+    .put("why", why.name.lowercase())
+    .put("since", since)
+    .put("miles", miles ?: JSONObject.NULL)
+    .put("lat", here.lat)
+    .put("lon", here.lon)
 
 fun Fix.json(): JSObject = JSObject()
     .put("time", time)

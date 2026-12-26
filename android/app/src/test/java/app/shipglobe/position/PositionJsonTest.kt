@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -11,6 +12,9 @@ import org.robolectric.RobolectricTestRunner
 /** The page reads these as Status and Fix, in src/native/position.ts. */
 @RunWith(RobolectricTestRunner::class)
 class PositionJsonTest {
+    @get:Rule
+    val noInternetTime = NoInternetTime()
+
     @Test
     fun `a position goes to the page and back`() {
         val fix = Fix(1_800_000_000_123, -18.701667, 65.173333, 8f, 6.5f, 284.5f, Source.GPS)
@@ -26,7 +30,7 @@ class PositionJsonTest {
         assertTrue(json.has("speedKn") && json.isNull("speedKn"))
         assertTrue(json.has("course") && json.isNull("course"))
         val status = Navigator(ApplicationProvider.getApplicationContext()).status()
-        for (name in listOf("ship", "me", "heading", "open", "saved")) assertTrue(name, status.has(name) && status.isNull(name))
+        for (name in listOf("ship", "me", "heading", "open", "saved", "doubt")) assertTrue(name, status.has(name) && status.isNull(name))
         assertEquals("aboard", status.getString("mode"))
     }
 
@@ -46,6 +50,33 @@ class PositionJsonTest {
         assertEquals("since they were last on board for sure", 1_800_000_000_000, answered.getLong("since"))
         navigator.choose(Mode.LEFT)
         assertEquals("left", navigator.status().getString("mode"))
+    }
+
+    @Test
+    fun `the page hears why GPS looks fake, and what it says`() {
+        val navigator = Navigator(ApplicationProvider.getApplicationContext(), COAST)
+        navigator.located(place(12.0, 65.0, minute = 0))
+        navigator.located(place(14.0, 65.0, minute = 5))
+        assertTrue("not sure yet", navigator.status().isNull("doubt"))
+        navigator.located(place(14.0, 65.0, minute = 10))
+        val doubt = JSONObject(navigator.status().toString()).getJSONObject("doubt")
+        assertEquals("jump", doubt.getString("why"))
+        assertEquals(1_800_000_300_000, doubt.getLong("since"))
+        assertEquals(120, doubt.getInt("miles"))
+        assertEquals(14.0, doubt.getDouble("lat"), 0.0)
+        assertEquals(65.0, doubt.getDouble("lon"), 0.0)
+        assertEquals(12.0, navigator.status().getJSONObject("ship").getDouble("lat"), 0.0)
+        navigator.trust()
+        assertTrue(navigator.status().isNull("doubt"))
+    }
+
+    @Test
+    fun `only a jump has miles`() {
+        val navigator = Navigator(ApplicationProvider.getApplicationContext(), COAST)
+        repeat(2) { navigator.located(place(12.0, 65.0, minute = it * 5).apply { speed = 20f }) }
+        val doubt = navigator.status().getJSONObject("doubt")
+        assertEquals("speed", doubt.getString("why"))
+        assertTrue(doubt.has("miles") && doubt.isNull("miles"))
     }
 
     @Test

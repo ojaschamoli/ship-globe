@@ -23,6 +23,7 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.shipglobe.navigator
 import app.shipglobe.position.Fix
+import app.shipglobe.position.NoInternetTime
 import app.shipglobe.position.Source
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -36,6 +37,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -52,6 +54,9 @@ import java.util.concurrent.TimeUnit.SECONDS
 /** The simulated Android has no web view behind this class. */
 @Implements(ServiceWorkerController::class)
 class WorkerFiles {
+    @get:Rule
+    val noInternetTime = NoInternetTime()
+
     companion object {
         var client: ServiceWorkerClient? = null
 

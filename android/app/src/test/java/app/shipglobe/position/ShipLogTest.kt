@@ -52,6 +52,9 @@ private class Trip(private val water: Water = COAST, var lat: Double = BERTH_LAT
     var apart = 0
     private var due = 0L
     private val random = Random(7)
+    /** On none of these trips is GPS fake. */
+    private val doubt = Doubt()
+    private var judged = ABOARD
 
     val state get() = ship.state
     val shown get() = state.ship!!
@@ -66,7 +69,12 @@ private class Trip(private val water: Water = COAST, var lat: Double = BERTH_LAT
             course = null,
             source = Source.GPS,
         )
+        if (state.mode != judged) doubt.forget()
+        if (state.mode != ABOARD) doubt.take(here, time)
+        else assertEquals("GPS looks fake at $lat $lon with $speed knots", Verdict.GOOD, doubt.judge(here, time, time, time, ship.apart, ship.onLand(here)))
         ship.add(here, recorder)?.let { news += it }
+        if (state.mode != judged) doubt.forget()
+        judged = state.mode
         if (state.me != null) apart++
         rows[time] = if (state.me == null) SHIP else ME
         if (forgetful) ship = ShipLog(water, JSONObject(ship.save().toString()), give = give)
@@ -114,6 +122,60 @@ private class Trip(private val water: Water = COAST, var lat: Double = BERTH_LAT
 }
 
 class ShipLogTest {
+    @Test
+    fun `on the motorway right after coming alongside`() {
+        val trip = Trip(lon = 10.4)
+        trip.stay(5)
+        trip.go(BERTH_LAT, BERTH_LON, 12.0)
+        trip.stay(12)
+        trip.go(BERTH_LAT, 10.0470, 2.5)
+        trip.go(BERTH_LAT, 9.9050, 60.0)
+        assertEquals(ASHORE, trip.state.mode)
+        trip.shipIsAt(BERTH_LAT, BERTH_LON, within = 400)
+    }
+
+    @Test
+    fun `the first position for hours is on the gangway`() {
+        val trip = Trip(lon = 10.4)
+        trip.stay(5)
+        trip.gps = false
+        trip.go(BERTH_LAT, BERTH_LON, 12.0)
+        trip.stay(30)
+        trip.gps = true
+        trip.go(BERTH_LAT, 10.0470, 2.5)
+        trip.go(BERTH_LAT, 9.9050, 60.0)
+        assertEquals(ASHORE, trip.state.mode)
+        trip.shipIsAt(BERTH_LAT, BERTH_LON, within = 400)
+    }
+
+    @Test
+    fun `the app is opened again on the motorway`() {
+        for (watched in listOf(true, false)) {
+            val trip = Trip(lon = 10.4)
+            if (!watched) trip.recorder = null
+            trip.stay(5)
+            // The cabin has no GPS, or the app is closed: nobody sees the ship come in.
+            trip.gps = false
+            trip.go(BERTH_LAT, BERTH_LON, 12.0)
+            trip.stay(120)
+            trip.go(BERTH_LAT, 10.0300, 20.0)
+            trip.gps = true
+            trip.go(BERTH_LAT, 9.9050, 60.0)
+            assertEquals(ASHORE, trip.state.mode)
+        }
+    }
+
+    @Test
+    fun `with a fast launch from the anchorage`() {
+        val trip = Trip(lon = ANCHORAGE_LON)
+        trip.stay(180)
+        trip.go(BERTH_LAT, 10.0520, 34.0)
+        trip.stay(3)
+        trip.go(BERTH_LAT, 10.0050, 22.0)
+        assertEquals(ASHORE, trip.state.mode)
+        trip.shipIsAt(BERTH_LAT, ANCHORAGE_LON, within = 100)
+    }
+
     @Test
     fun `a taxi from the berth leaves the ship there`() {
         val trip = Trip()

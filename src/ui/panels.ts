@@ -35,6 +35,8 @@ export interface Actions {
   notSailed(): void;
   /** They have read what the app has decided. */
   dismiss(): void;
+  /** GPS is right, although it looks fake. */
+  trust(): void;
   /** They no longer work on this ship. */
   left(): void;
   /** Opens the sheet for the name of the next one. */
@@ -177,6 +179,15 @@ const LEAVE = `
 <button class="wide" data-do="left">I've left this ship</button>
 <button class="wide quiet" data-do="closeSheets">Cancel</button>`;
 
+const DOUBT = `
+<h2>GPS looks fake</h2>
+<p class="doubt-more"></p>
+<p>Until GPS makes sense again, the app estimates where the ship is and records nothing. The bridge can tell you the real position.</p>
+<button class="wide" data-do="type">Type position</button>
+<button class="wide quiet" data-do="trust">Trust GPS</button>
+<button class="wide quiet" data-do="ashore">I'm ashore</button>
+<p>A careful fake that moves the ship slowly can go unnoticed.</p>`;
+
 const COMING: Record<string, [string, string]> = {
   starlink: ['Starlink comes in step 4', 'You will see every Starlink satellite moving around the planet, and the next times you can spot one from the deck.'],
   sky: ['Sky comes in step 5', 'You will point your phone or tablet at the sky and see the names and shapes of the constellations.'],
@@ -191,6 +202,8 @@ export class Ui {
   red = false;
   private readonly root: HTMLElement;
   private readonly menu: HTMLElement;
+  private readonly doubt: HTMLElement;
+  private readonly alarm: HTMLElement;
   private readonly scale: HTMLElement;
   private readonly thumb: HTMLElement;
   private view: View = 'planet';
@@ -206,6 +219,9 @@ export class Ui {
     this.sheets = new Sheets(host, (open) => this.sheetChanged(open));
     this.menu = this.sheets.add('menu', 'Menu', `${MENU}${about}<button class="wide" data-do="closeSheets">Close</button>`);
     this.sheets.add('leave', 'Leave this ship', LEAVE);
+    this.doubt = this.sheets.add('doubt', 'GPS looks fake', DOUBT);
+    host.insertAdjacentHTML('beforeend', '<button class="alarm" data-do="doubt" hidden><b role="alert"></b><span>Options</span></button>');
+    this.alarm = host.querySelector<HTMLElement>('.alarm')!;
     for (const [name, [title, text]] of Object.entries(COMING)) this.sheets.add(name, title, `<h2>${title}</h2><p>${text}</p><button class="wide" data-do="closeSheets">Back to the ship</button>`);
     // The picture of Ship view ends where the panel with the time begins.
     new ResizeObserver(([{ target }]) => host.style.setProperty('--console', `${(target as HTMLElement).offsetHeight}px`)).observe(this.find('.console'));
@@ -367,6 +383,17 @@ export class Ui {
     put(this.menu.querySelector('.recording')!, !on ? 'Off' : this.menu.dataset.mode === 'ashore' ? 'Paused' : 'On');
   }
 
+  /** The red strip over every page, and the sheet behind it. Null while GPS makes sense. */
+  setDoubt(text: { strip: string; more: string } | null): void {
+    if (!text && this.sheets.shown === 'doubt') this.sheets.close();
+    this.alarm.hidden = !text;
+    // Everything else moves down by the height of the strip.
+    this.alarm.parentElement!.classList.toggle('alarmed', !!text);
+    if (!text) return;
+    put(this.alarm.firstElementChild!, text.strip);
+    put(this.doubt.querySelector('.doubt-more')!, text.more);
+  }
+
   /** The menu has other entries on board than ashore or without a ship. */
   setMode(mode: Mode | 'sample'): void {
     if (this.menu.dataset.mode === mode) return;
@@ -484,10 +511,12 @@ export class Ui {
         this.openCard(!this.opened);
         return this.opened ? actions.opened() : undefined;
       case 'leave':
-        return this.sheets.show('leave');
+      case 'doubt':
+        return this.sheets.show(b.dataset.do);
       case 'aboard':
       case 'ashore':
       case 'left':
+      case 'trust':
         this.sheets.close();
         return actions[b.dataset.do]();
       case 'switchOn':

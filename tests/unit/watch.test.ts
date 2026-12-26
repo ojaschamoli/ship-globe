@@ -22,7 +22,7 @@ function device(track: Point[] = []) {
     type: async () => {},
     choose: async () => {},
     notSailed: async () => {},
-    dismiss: async () => {},
+    dismiss: async () => {}, trust: async () => {},
     record: async () => {},
     cabin: async () => ({ tries: 0, found: 0, longestGapMin: 0 }),
     async track(since) {
@@ -31,7 +31,7 @@ function device(track: Point[] = []) {
     },
   };
   const tell = async (change: Partial<Status>): Promise<void> => {
-    say({ mode: 'aboard', since: 0, ship: null, me: null, open: null, heading: null, saved: track.at(-1)?.time ?? null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 20, used: 12, firstFixMs: null }, ...change });
+    say({ mode: 'aboard', since: 0, ship: null, me: null, open: null, doubt: null, heading: null, saved: track.at(-1)?.time ?? null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 20, used: 12, firstFixMs: null }, ...change });
     await vi.advanceTimersByTimeAsync(0);
   };
   return { source, tell, track, asked };

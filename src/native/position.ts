@@ -19,6 +19,17 @@ export interface Fix {
 /** Where the owner is. Left means that they no longer work on this ship. */
 export type Mode = 'aboard' | 'ashore' | 'left';
 
+/** GPS looks fake: the ship would have jumped, or be too fast, or the time from GPS is wrong. */
+export interface Doubt {
+  why: 'jump' | 'speed' | 'time';
+  since: number;
+  /** How far the ship would have jumped, in sea miles. Null when that is not why. */
+  miles: number | null;
+  /** What GPS says now. */
+  lat: number;
+  lon: number;
+}
+
 export interface Status {
   mode: Mode;
   /** The mode began then. */
@@ -29,6 +40,8 @@ export interface Status {
   me: Fix | null;
   /** What the device has decided by itself, or cannot decide. The owner can still answer it or take it back. */
   open: 'wentAshore' | 'sailed' | 'notSure' | 'stillAway' | null;
+  /** Until GPS makes sense again, the ship stays at its last good position. Null when GPS makes sense. */
+  doubt: Doubt | null;
   /** Where the bow pointed when the ship last moved. */
   heading: number | null;
   /** The time of the newest position in the track. */
@@ -59,6 +72,8 @@ export interface PositionSource {
   notSailed(): Promise<void>;
   /** The owner has read what the device has decided, and it is right. */
   dismiss(): Promise<void>;
+  /** The owner says that GPS is right, although it looks fake. */
+  trust(): Promise<void>;
   /** Turns the recorder on or off. The first time, Android asks for what it needs. */
   record(on: boolean): Promise<void>;
   /** The ship's saved positions from a time on, oldest first. With an end, those of the ships before it as well. */
@@ -73,6 +88,7 @@ interface PositionPlugin {
   choose(options: { mode: Mode }): Promise<void>;
   notSailed(): Promise<void>;
   dismiss(): Promise<void>;
+  trust(): Promise<void>;
   record(options: { on: boolean }): Promise<void>;
   /** Every row is time, latitude, longitude, speed and course. */
   track(options: { since: number; until?: number }): Promise<{ rows: [number, number, number, number | null, number | null][] }>;
@@ -93,6 +109,7 @@ export function openPosition(): PositionSource {
     choose: (mode) => plugin.choose({ mode }),
     notSailed: () => plugin.notSailed(),
     dismiss: () => plugin.dismiss(),
+    trust: () => plugin.trust(),
     record: (on) => plugin.record({ on }),
     track: async (since, until) => (await plugin.track({ since, until })).rows.map(([time, lat, lon, speedKn, course]) => ({ time, lat, lon, speedKn, course })),
     cabin: () => plugin.cabin(),

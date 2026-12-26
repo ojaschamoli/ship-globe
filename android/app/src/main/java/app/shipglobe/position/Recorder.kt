@@ -34,6 +34,8 @@ class Recorder : Service() {
     private var startedAt = 0L
     private var saidAt = 0L
     private var hurrying = false
+    /** The title and the text of the notice. */
+    private var said = "" to ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -83,8 +85,8 @@ class Recorder : Service() {
         if (aboard != (run != null)) {
             stillHere(always = true)
             if (aboard) count() else run = null
-            getSystemService(NotificationManager::class.java).notify(RUNNING, runningNotice())
         }
+        if (words != said) getSystemService(NotificationManager::class.java).notify(RUNNING, runningNotice())
         if (!hurrying) chip.start(pace)
         stillHere()
     }
@@ -120,7 +122,13 @@ class Recorder : Service() {
         navigator.track.alive(run, first = now - (elapsed - startedAt), last = now)
     }
 
-    private fun runningNotice() = (if (aboard) notice(this, "Recording the voyage", "One position every 5 minutes") else notice(this, "Recording is paused", "It goes on when you're back on board"))
+    private val words get() = when {
+        !aboard -> "Recording is paused" to "It goes on when you're back on board"
+        navigator.alarm != null -> "GPS looks fake" to "Recording goes on when it makes sense again"
+        else -> "Recording the voyage" to "One position every 5 minutes"
+    }
+
+    private fun runningNotice() = words.also { said = it }.let { (title, text) -> notice(this, title, text) }
         .setOngoing(true)
         .addAction(0, "Stop", PendingIntent.getService(this, 1, Intent(this, Recorder::class.java).setAction(STOP), FLAG_IMMUTABLE))
         .build()

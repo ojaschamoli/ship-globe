@@ -2506,6 +2506,84 @@ const APP = {
     expect(/Alemoa/.test(kept), 'the changes are gone after a restart');
   },
   /** A taxi, a launch and a doubt: the card says what the app has decided, and one tap corrects it. At last the owner leaves the ship. */
+  /** A red strip over every page while GPS looks fake. The ship goes on by estimate. */
+  async doubt(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const called = (name, options) => page.evaluate(([name, options]) => device.calls.some(([n, o]) => n === name && JSON.stringify(o) === options), [name, JSON.stringify(options)]);
+    const strip = 'GPS looks fake: the ship would have jumped 140 nm';
+    /** GPS was right for the last time twenty minutes ago. */
+    const fake = () =>
+      page.evaluate(() => {
+        const { lat, lon } = device.status.ship;
+        const time = Date.now() - 20 * 60_000;
+        device.tell({ mode: 'aboard', me: null, ship: { ...device.status.ship, time }, doubt: { why: 'jump', since: time, miles: 140, lat: lat - 1, lon: lon - 2 } });
+      });
+    const look = async (what) => {
+      await page.waitForTimeout(300);
+      await still(page);
+      expect((await text('.alarm b')) === strip && (await page.isVisible('.alarm')), `${what}: the strip says "${await text('.alarm b')}"`);
+      problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+      await shot(`doubt-${what}`);
+    };
+
+    await page.fill('[name=ship]', 'Example Star');
+    await page.tap('#welcome .wide');
+    await page.evaluate(() => device.tell({ gps: 'ok', heading: 284, recording: true, ship: device.fix() }));
+    await opened(page);
+    expect(!(await page.isVisible('.alarm')), 'there is a strip although GPS is fine');
+    await fake();
+    await look('planet');
+    await page.tap('.ship-button');
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await settled(page);
+    expect((await text('.state')) === 'Estimated, last good GPS 20 min ago', `the card says "${await text('.state')}"`);
+    await look('map');
+    for (const [width, height] of [[360, 640], [640, 360], [800, 360], [915, 412], [800, 1280], [1280, 800], [360, 800]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction((height) => document.querySelector('#screen').clientHeight === height, height, { timeout: 5000 });
+      await look(`${width}x${height}`);
+    }
+    for (const tab of ['starlink', 'sky']) {
+      await page.tap(`[data-tab=${tab}]`);
+      await look(tab);
+    }
+    await page.tap('[data-tab=ship]');
+    const light = async (value) => {
+      await page.tap('.menu-button');
+      await page.tap('#menu [data-do=light]');
+      await page.tap(`#light .choices label:has([value=${value}])`);
+      await page.tap('#light [data-do=closeSheets]');
+    };
+    await light('red');
+    await look('red');
+    problems.push(...(await dimText(page)));
+    await page.tap('.alarm');
+    await look('sheet-red');
+    await page.tap('.veil', { position: { x: 20, y: 120 } });
+    await light('day');
+    await page.tap('.alarm');
+    await look('sheet');
+    expect((await text('.doubt-more')).startsWith("Since Thu 24 Dec, 19:42 UTC. GPS now gives 17°42.0'N 063°12.0'E."), `the sheet says "${await text('.doubt-more')}"`);
+
+    await page.tap('#doubt [data-do=trust]');
+    await page.waitForTimeout(300);
+    expect((await called('Position.trust')) && !(await page.isVisible('.alarm')) && !(await page.isVisible('#doubt')), 'after Trust GPS the strip or the sheet is still there');
+    await fake();
+    await page.tap('.alarm');
+    await page.tap('#doubt [data-do=ashore]');
+    await page.waitForTimeout(300);
+    expect((await called('Position.choose', { mode: 'ashore' })) && !(await page.isVisible('.alarm')), "after I'm ashore the strip is still there");
+    await page.evaluate(() => device.tell({ mode: 'aboard', me: null, ship: device.fix() }));
+    await fake();
+    await page.tap('.alarm');
+    await page.evaluate(() => device.tell({ doubt: null, ship: device.fix() }));
+    await page.waitForTimeout(300);
+    expect(!(await page.isVisible('#doubt')) && !(await page.isVisible('.veil')), 'the sheet stays although GPS makes sense again');
+    await fake();
+    await enterDeck(page);
+    await look('deck');
+  },
   async ashore(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
     const text = reader(page);

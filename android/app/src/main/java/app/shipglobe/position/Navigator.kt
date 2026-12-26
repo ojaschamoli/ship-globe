@@ -20,8 +20,12 @@ class Navigator(private val context: Context, private val water: Water = Water.o
 
     private val memory = context.getSharedPreferences("ship", Context.MODE_PRIVATE)
     private var log = ShipLog(water, memory.getString(LOG, null)?.let(::JSONObject), track.last(), ::give)
+    private val doubt = Doubt(memory.getString(DOUBT, null)?.let(::JSONObject))
 
     val state get() = log.state
+
+    /** GPS looks fake. Until it makes sense again, the ship is where it was last for sure. */
+    val alarm get() = doubt.alarm
 
     /** The last position of the ship. */
     val ship get() = state.ship
@@ -86,7 +90,7 @@ class Navigator(private val context: Context, private val water: Water = Water.o
     /** Time passes also without GPS. */
     fun look() = decide { log.look(time.now()) }
 
-    /** Takes a position from the chip. False when it cannot be trusted. */
+    /** Takes a position from the chip. False when the chip should answer again at once, because this one proves nothing. */
     fun located(location: Location): Boolean {
         val elapsed = location.elapsedRealtimeNanos / 1_000_000
         val fix = Fix(
@@ -99,15 +103,35 @@ class Navigator(private val context: Context, private val water: Water = Water.o
             source = Source.GPS,
         )
         if (!filter.accepts(fix, elapsed)) return false
+        val before = alarm
+        if (state.mode != Mode.ABOARD) doubt.take(fix, elapsed)
+        else when (doubt.judge(fix, elapsed, time.now(), internetTime(), log.apart, log.onLand(fix))) {
+            Verdict.GOOD -> {}
+            Verdict.WAIT -> return false
+            Verdict.FAKE -> {
+                foundAt = elapsed
+                if (before == null) remember()
+                changed()
+                return true
+            }
+        }
         time.gps(location.time, elapsed)
         foundAt = elapsed
         val here = motion.smooth(fix, elapsed).steady()
         decide(here) { log.add(here, recordingSince?.let { time.now() - (SystemClock.elapsedRealtime() - it) }) }
         ship?.course?.let { heading = it }
         if (savedAt == Long.MIN_VALUE || elapsed - savedAt >= Track.EVERY_MS - EARLY_MS) save(here, elapsed)
-        if (rememberedAt == Long.MIN_VALUE || elapsed - rememberedAt >= REMEMBER_MS) remember()
+        if (before != null || rememberedAt == Long.MIN_VALUE || elapsed - rememberedAt >= REMEMBER_MS) remember()
         changed()
         return true
+    }
+
+    /** The owner says that GPS is right. */
+    fun trust() {
+        doubt.trust()
+        log.trust()
+        remember()
+        changed()
     }
 
     fun typed(fix: Fix) {
@@ -152,6 +176,7 @@ class Navigator(private val context: Context, private val water: Water = Water.o
     fun restore(from: JSONObject) {
         track.exchange()
         log = ShipLog(water, from, null, ::give)
+        doubt.forget()
         moved = false
         savedTime = track.last(state.joined)?.time
         heading = track.heading(state.joined)
@@ -172,6 +197,8 @@ class Navigator(private val context: Context, private val water: Water = Water.o
     private fun decide(here: Fix? = null, action: () -> Unit) {
         val before = state
         action()
+        // Ashore there is no doubt, and back on board the ship can be anywhere.
+        if (state.mode != before.mode) doubt.forget()
         if (moved || state.joined != before.joined) {
             moved = false
             savedTime = track.last(state.joined)?.time
@@ -200,7 +227,10 @@ class Navigator(private val context: Context, private val water: Water = Water.o
 
     private fun remember() {
         rememberedAt = SystemClock.elapsedRealtime()
-        memory.edit { putString(LOG, log.save().toString()) }
+        memory.edit {
+            putString(LOG, log.save().toString())
+            putString(DOUBT, doubt.save().toString())
+        }
     }
 
     /** Android asks a time server now and then, also when the owner sets the clock by hand. */
@@ -219,5 +249,6 @@ class Navigator(private val context: Context, private val water: Water = Water.o
         const val REMEMBER_MS = 15_000L
         const val DAY = 24 * 3_600_000L
         const val LOG = "log"
+        const val DOUBT = "doubt"
     }
 }

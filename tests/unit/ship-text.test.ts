@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { shipAt, type ShipNow } from '../../src/ship/estimate';
 import type { Status } from '../../src/native/position';
-import { OFFERS, shipText } from '../../src/ui/ship-text';
+import { doubtText, OFFERS, shipText } from '../../src/ui/ship-text';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const NOW = Date.parse('2026-12-24T16:15:00Z');
 const status = (gps: Status['gps'], source?: 'gps' | 'typed'): Status => ({
-  mode: 'aboard', since: 0, me: null, open: null, heading: null, saved: null, recording: false, clockOffset: 0, gps, satellites: { seen: 14, used: 3, firstFixMs: null },
+  mode: 'aboard', since: 0, me: null, open: null, doubt: null, heading: null, saved: null, recording: false, clockOffset: 0, gps, satellites: { seen: 14, used: 3, firstFixMs: null },
   ship: source ? { time: NOW, lat: 0, lon: 0, accuracy: 5, speedKn: 12, course: 90, source } : null,
 });
 const ship = (sure: ShipNow['sure'], since: number): ShipNow => ({ lon: 0, lat: 0, course: 90, speedKn: 12, sure, since, radiusNm: 1, miles: 0 });
@@ -31,6 +31,21 @@ describe('what the card says about the position', () => {
   test('names the time of a typed position', () => {
     expect(text(ship('typed', NOW - MINUTE), 'searching', 'typed')).toEqual({ text: 'Typed 16:14 UTC', warn: false });
     expect(text(ship('estimated', NOW - 130 * MINUTE), 'searching', 'typed').text).toBe('Estimated, typed 2 h 10 min ago');
+  });
+
+  test('never calls GPS ok, or away, while it looks fake', () => {
+    const doubt = { why: 'jump', since: NOW, miles: 140, lat: 1, lon: 2 } as const;
+    const says = (s: ShipNow | null): ReturnType<typeof shipText> => shipText(s, { ...status('ok', s ? 'gps' : undefined), doubt }, NOW, NOW);
+    expect(says(ship('estimated', NOW - 20 * MINUTE))).toEqual({ text: 'Estimated, last good GPS 20 min ago', warn: true });
+    expect(says(ship('last-known', NOW - 26 * HOUR))).toEqual({ text: 'Estimate stopped, last good GPS 26 h ago', warn: true, offer: ['type'] });
+    expect(says(null)).toEqual({ text: 'GPS looks fake', warn: true, offer: ['type'] });
+  });
+
+  test('says why GPS looks fake, and what it gives', () => {
+    const doubt = { why: 'jump', since: NOW, miles: 1140, lat: 32.5, lon: 35.25 } as const;
+    expect(doubtText(doubt)).toEqual({ strip: 'GPS looks fake: the ship would have jumped 1,140 nm', more: "Since Thu 24 Dec, 16:15 UTC. GPS now gives 32°30.0'N 035°15.0'E." });
+    expect(doubtText({ ...doubt, why: 'speed', miles: null }).strip).toBe('GPS looks fake: the ship would make more than 30 knots');
+    expect(doubtText({ ...doubt, why: 'time', miles: null }).strip).toBe('GPS looks fake: its clock is more than a minute off');
   });
 
   test('offers what helps when GPS cannot work', () => {

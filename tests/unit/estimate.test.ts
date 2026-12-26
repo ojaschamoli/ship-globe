@@ -8,7 +8,7 @@ const HOUR = 60 * MINUTE;
 const NOON = Date.parse('2026-12-24T12:00:00Z');
 
 const fix = (more: Partial<Fix> = {}): Fix => ({ time: NOON, lat: 0, lon: 0, accuracy: 10, speedKn: 12, course: 90, source: 'gps', ...more });
-const status = (ship: Fix | null, heading: number | null = null): Status => ({ mode: 'aboard', since: 0, ship, me: null, open: null, heading, saved: null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 14, used: 9, firstFixMs: null } });
+const status = (ship: Fix | null, heading: number | null = null): Status => ({ mode: 'aboard', since: 0, ship, me: null, open: null, doubt: null, heading, saved: null, recording: false, clockOffset: 0, gps: 'ok', satellites: { seen: 14, used: 9, firstFixMs: null } });
 /** The ship as shown at a moment, some time after its last position. */
 const after = (ms: number, more: Partial<Fix> = {}, heading: number | null = null): ShipNow => shipAt(status(fix(more), heading), NOON + ms, NOON + ms)!;
 
@@ -89,6 +89,19 @@ describe('where the ship is now', () => {
 
   test('stays on the planet at the poles', () => {
     expect(after(24 * HOUR, { lat: 89, course: 0, speedKn: 20 }).lat).toBeLessThanOrEqual(90);
+  });
+});
+
+describe('while GPS looks fake', () => {
+  const now = (source: Fix['source']): ShipNow => shipAt({ ...status(fix({ source })), doubt: { why: 'jump', since: NOON, miles: 140, lat: 5, lon: 5 } }, NOON + MINUTE, NOON + MINUTE)!;
+
+  test('the ship moves on by estimate at once', () => {
+    expect(now('gps').sure).toBe('estimated');
+    expect(now('gps').miles).toBeCloseTo(0.2);
+  });
+
+  test('a position from the bridge still counts', () => {
+    expect(now('typed').sure).toBe('typed');
   });
 });
 

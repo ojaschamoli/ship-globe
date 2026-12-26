@@ -4,7 +4,7 @@ import type { Way } from '../route/way';
 import { lastFix, onRoute, seaAhead, shipAt, steady, wayAhead, type Ahead, type ShipNow } from './estimate';
 import { TrackLine, type Piece, type Point } from './track';
 
-const NOTHING: Status = { mode: 'aboard', since: 0, ship: null, me: null, open: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } };
+const NOTHING: Status = { mode: 'aboard', since: 0, ship: null, me: null, open: null, doubt: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } };
 /** The line behind the ship goes back this far. */
 const SHOWN = 30 * 24 * 3_600_000;
 

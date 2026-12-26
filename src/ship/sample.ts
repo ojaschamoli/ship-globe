@@ -19,7 +19,7 @@ export function samplePosition(voyage: Voyage): PositionSource {
   };
   return {
     watch(tell) {
-      say = () => tell({ mode: 'aboard', since: 0, ship: typed ?? byGps(), me: null, open: null, heading: voyage.at(Date.now()).course, saved: typed ? typed.time : Math.floor(Date.now() / EVERY) * EVERY, recording, clockOffset: 0, gps: typed ? 'searching' : 'ok', satellites: { seen: 24, used: typed ? 0 : 15, firstFixMs: 1000 } });
+      say = () => tell({ mode: 'aboard', since: 0, ship: typed ?? byGps(), me: null, open: null, doubt: null, heading: voyage.at(Date.now()).course, saved: typed ? typed.time : Math.floor(Date.now() / EVERY) * EVERY, recording, clockOffset: 0, gps: typed ? 'searching' : 'ok', satellites: { seen: 24, used: typed ? 0 : 15, firstFixMs: 1000 } });
       say();
       setInterval(say, 1000);
     },
@@ -35,6 +35,7 @@ export function samplePosition(voyage: Voyage): PositionSource {
     choose: async () => {},
     notSailed: async () => {},
     dismiss: async () => {},
+    trust: async () => {},
     record: async (on) => {
       recording = on;
       say();

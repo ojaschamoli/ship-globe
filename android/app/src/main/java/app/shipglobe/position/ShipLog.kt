@@ -141,6 +141,11 @@ class ShipLog(private val water: Water, saved: JSONObject? = null, ship: Fix? = 
         offered = getBoolean("offered")
     }
 
+    /** The ship lies, if only for some minutes, so its owner can leave it. Or they may already be away. */
+    val apart get() = berthed || state.me != null || awaySince != null || stay?.let { it.to - it.from >= 4 * MINUTE } == true
+
+    fun onLand(fix: Fix) = ground(fix) == LAND
+
     /** It is about to become clear, so the recorder should look more often. */
     fun eager(now: Long) = state.mode == ABOARD && state.open != NotSure && awaySince?.let { now - it < 10 * MINUTE } == true
 
@@ -203,6 +208,12 @@ class ShipLog(private val water: Water, saved: JSONObject? = null, ship: Fix? = 
                 leave()
             }
         }
+    }
+
+    /** The owner is on board and trusts GPS: the next position is the ship's. */
+    fun trust() {
+        expected = true
+        trusted = true
     }
 
     /** The owner has read the ship's position from a display. */

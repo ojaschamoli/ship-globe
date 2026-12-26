@@ -85,7 +85,7 @@ export function shipAt(status: Status, now: number, at: number, ahead?: Ahead): 
   /** Of guessing. A route is not doubted more for the days to come than it is now. */
   const blind = isRoute ? Math.max(0, Math.min(at, now) - ship.time) / HOUR : hours;
   const miles = Math.min(room, (blind > longest ? longest : hours) * speedKn);
-  const fresh = now - ship.time < FRESH && at - now < FRESH;
+  const fresh = now - ship.time < FRESH && at - now < FRESH && !(status.doubt && ship.source === 'gps');
   const { lon, lat, course } = way.at(miles);
   const place = {
     lon,

@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,6 +25,9 @@ private const val UTC = 1_800_000_000_000L
 
 @RunWith(RobolectricTestRunner::class)
 class NavigatorTest {
+    @get:Rule
+    val noInternetTime = NoInternetTime()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val manager = app.getSystemService(LocationManager::class.java)
     private val navigator = Navigator(app, COAST)
@@ -102,10 +106,10 @@ class NavigatorTest {
     fun `knows the last place and bow again after the app was closed`() {
         chip.start(1_000)
         seen(12.0, 65.0, course = 284f)
-        seen(12.1, 65.0, speed = 0.3f, course = 17f, utc = UTC + 200_000, after = 200)
+        seen(12.01, 65.0, speed = 0.3f, course = 17f, utc = UTC + 200_000, after = 200)
         navigator.rest()
         val next = Navigator(app, COAST)
-        assertEquals(12.1, next.ship!!.lat, 0.0)
+        assertEquals(12.01, next.ship!!.lat, 0.0)
         assertEquals(284f, next.heading)
         assertEquals("the page asks for the saved positions when this is new", next.ship!!.time, next.savedTime)
     }
@@ -248,6 +252,156 @@ class NavigatorTest {
             assertEquals(if (watched) null else News.NotSure, navigator.state.open)
             chip.stop()
         }
+    }
+
+    /** Out at sea, with a good position. */
+    private fun atSea() {
+        chip.start(1_000)
+        clock = UTC
+        seen(12.0, 65.0)
+    }
+
+    /** GPS says something for some seconds. @param off how many ms its time is off */
+    private fun hears(lat: Double, lon: Double, seconds: Int = 11, speed: Float = 6f, off: Long = 0) = repeat(seconds) {
+        clock += 1_000
+        seen(lat, lon, speed, utc = clock + off)
+    }
+
+    private val doubt get() = navigator.alarm
+
+    @Test
+    fun `while GPS looks fake the ship keeps its last good place, and nothing is saved`() {
+        atSea()
+        val saved = navigator.savedTime
+        hears(14.0, 65.0, seconds = 900)
+        assertEquals(Reason.JUMP, doubt!!.why)
+        assertEquals(120, doubt!!.miles)
+        assertEquals(12.0, navigator.ship!!.lat, 0.0)
+        assertEquals(UTC, navigator.ship!!.time)
+        assertEquals(saved, navigator.savedTime)
+        assertEquals(listOf(12.0), navigator.track.since(0).map { it.lat })
+        assertEquals("the chip itself works", "ok", navigator.gps)
+        // The ship has sailed on meanwhile.
+        hears(12.05, 65.0, seconds = 60)
+        assertEquals(12.0, navigator.ship!!.lat, 0.0)
+        hears(12.05, 65.0, seconds = 1)
+        assertNull(doubt)
+        assertEquals(12.05, navigator.ship!!.lat, 0.0)
+        assertEquals(listOf(12.0, 12.05), navigator.track.since(0).map { it.lat })
+    }
+
+    @Test
+    fun `a position that looks fake does not set the clock`() {
+        atSea()
+        hears(14.0, 65.0, off = 3_600_000)
+        assertEquals(Reason.JUMP, doubt!!.why)
+        assertEquals(clock, navigator.time.now())
+    }
+
+    @Test
+    fun `GPS with a wrong time looks fake, and the clock goes by the internet`() {
+        ShadowSystemClock.setNetworkTimeAvailable(true)
+        SystemClock.setCurrentTimeMillis(UTC)
+        chip.start(1_000)
+        clock = UTC
+        hears(12.0, 65.0, off = -3_600_000)
+        assertEquals(Reason.TIME, doubt!!.why)
+        assertNull(navigator.ship)
+        assertEquals(clock, navigator.time.now())
+        navigator.trust()
+        hears(12.0, 65.0, seconds = 1, off = -3_600_000)
+        assertEquals(12.0, navigator.ship!!.lat, 0.0)
+        assertEquals("the owner knows better", clock - 3_600_000, navigator.time.now())
+    }
+
+    @Test
+    fun `asks the chip again at once while it is not sure`() {
+        atSea()
+        assertEquals("wrong for the first time", false, navigator.located(place(16.0, 65.0, minute = 5)))
+        assertNull(doubt)
+        assertEquals("now it is sure", true, navigator.located(place(16.0, 65.0, minute = 10)))
+        assertEquals(Reason.JUMP, doubt!!.why)
+    }
+
+    @Test
+    fun `a typed position counts while GPS looks fake, but is never what GPS is compared with`() {
+        atSea()
+        hears(14.0, 65.0)
+        val typed = Fix(clock, 12.0, -65.0, 200f, null, null, Source.TYPED)
+        navigator.typed(typed)
+        assertEquals(typed, navigator.ship)
+        hears(14.0, 65.0)
+        assertEquals("GPS is still wrong", typed, navigator.ship)
+        // West was a slip. GPS comes back where the ship can well be.
+        hears(12.01, 65.0, seconds = 61)
+        assertNull(doubt)
+        assertEquals(65.0, navigator.ship!!.lon, 0.0)
+    }
+
+    @Test
+    fun `a wrong typed position does not make GPS look fake`() {
+        atSea()
+        navigator.typed(Fix(UTC, 12.0, -65.0, 200f, null, null, Source.TYPED))
+        hears(12.0, 65.0)
+        assertNull(doubt)
+        assertEquals(65.0, navigator.ship!!.lon, 0.0)
+    }
+
+    @Test
+    fun `the owner trusts GPS`() {
+        atSea()
+        // In a town, by the map. On board, the map must be wrong.
+        hears(BERTH_LAT, 10.03)
+        val before = told
+        navigator.trust()
+        assertNull(doubt)
+        assertTrue("the banner goes at once", told > before)
+        hears(BERTH_LAT, 10.03, seconds = 1)
+        assertEquals(10.03, navigator.ship!!.lon, 0.0)
+        assertNull(navigator.state.me)
+        hears(BERTH_LAT, 10.03, seconds = 120, speed = 0f)
+        assertEquals(Mode.ABOARD, navigator.state.mode)
+        assertNull(navigator.state.open)
+        assertNull(doubt)
+    }
+
+    @Test
+    fun `ashore and without a ship there is no doubt`() {
+        for (mode in listOf(Mode.ASHORE, Mode.LEFT)) {
+            navigator.choose(Mode.LEFT)
+            navigator.choose(Mode.ABOARD)
+            atSea()
+            hears(14.0, 65.0)
+            assertEquals(Reason.JUMP, doubt!!.why)
+            navigator.choose(mode)
+            assertNull("$mode", doubt)
+            hears(14.0, 65.0, speed = 100f)
+            hears(-14.0, -65.0)
+            assertNull("$mode", doubt)
+            assertEquals(-14.0, navigator.state.me!!.lat, 0.0)
+            chip.stop()
+        }
+    }
+
+    @Test
+    fun `back on board, the first position can be anywhere`() {
+        atSea()
+        navigator.choose(Mode.LEFT)
+        navigator.choose(Mode.ABOARD)
+        hears(-33.0, 151.0)
+        assertNull(doubt)
+        assertEquals(-33.0, navigator.ship!!.lat, 0.0)
+    }
+
+    @Test
+    fun `knows after the app was closed that GPS looks fake`() {
+        atSea()
+        hears(14.0, 65.0)
+        val next = Navigator(app, COAST)
+        assertEquals(doubt, next.alarm)
+        assertEquals(12.0, next.ship!!.lat, 0.0)
+        hears(12.0, 65.0, seconds = 61)
+        assertNull("nor does it come back", Navigator(app, COAST).alarm)
     }
 
     @Test

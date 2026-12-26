@@ -11,6 +11,7 @@ import app.shipglobe.position.Extent
 import app.shipglobe.position.Fix
 import app.shipglobe.position.Mode
 import app.shipglobe.position.Navigator
+import app.shipglobe.position.NoInternetTime
 import app.shipglobe.position.Source
 import app.shipglobe.position.Track
 import app.shipglobe.position.Who
@@ -22,6 +23,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,6 +36,9 @@ private const val START = 1_800_000_000_000L
 
 @RunWith(RobolectricTestRunner::class)
 class BackupTest {
+    @get:Rule
+    val noInternetTime = NoInternetTime()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val track = Track(app)
     private val log = JSONObject().put("mode", "ABOARD").put("joined", START)

@@ -44,7 +44,7 @@ import { ON_CARD, readings, WHEN_OPEN } from './ui/readings';
 import { RecorderSheet } from './ui/recorder-sheet';
 import { SavedSheet, savedText } from './ui/saved-sheet';
 import { ShipSheet } from './ui/ship-sheet';
-import { reminded, shipText } from './ui/ship-text';
+import { doubtText, reminded, shipText } from './ui/ship-text';
 import { SourcesSheet } from './ui/sources-sheet';
 import { statusLine } from './ui/status';
 import { daylight } from './ui/timeline';
@@ -183,6 +183,7 @@ export async function start(): Promise<void> {
     ashore: () => void position.choose('ashore'),
     notSailed: () => void position.notSailed(),
     dismiss: () => void position.dismiss(),
+    trust: () => void position.trust(),
     left,
     join: () => welcome.open(''),
     look: () => shipSheet.open(settings),
@@ -490,7 +491,7 @@ export async function start(): Promise<void> {
     const { time } = clock;
     if (Math.abs(time - before) > seconds * MINUTE) ranAt = now;
     const ship = watch.at(time);
-    const { mode, me, recording } = watch.status;
+    const { mode, me, recording, doubt } = watch.status;
     const here = ship ?? me;
     if (here && !known) shipFound(here);
     if (!!here !== known || now - daysAt > MINUTE) {
@@ -525,6 +526,7 @@ export async function start(): Promise<void> {
     ui.setTime(time, clock.live, clock.playing, watch.now());
     ui.setFollowing(globe.following);
     ui.setMode(inApp ? mode : 'sample');
+    ui.setDoubt(doubt && doubtText(doubt));
     ui.setRecording(recording);
     ui.setSaved(savedText(keeper, saving()).short);
     ui.setLight(LIGHTS[settings.light]);

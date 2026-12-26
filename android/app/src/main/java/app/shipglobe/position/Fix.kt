@@ -1,7 +1,10 @@
 package app.shipglobe.position
 
+import kotlin.math.asin
 import kotlin.math.cos
-import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 enum class Source { GPS, TYPED }
 
@@ -23,15 +26,23 @@ data class Fix(
 ) {
     /** GPS always finds a little speed and some course, also for a ship at its berth. */
     fun steady(): Fix = if (speed != null && speed < KNOT) copy(speed = 0f, course = null) else this
+
+    /** The ship some seconds later, if it goes on as it was. After a day nobody can tell any more. */
+    fun after(seconds: Double): Fix {
+        val way = Math.toDegrees((speed ?: 0f) * min(seconds, 86_400.0) / RADIUS)
+        val to = Math.toRadians((course ?: return this).toDouble())
+        return copy(lat = lat + way * cos(to), lon = lon + way * sin(to) / cos(Math.toRadians(lat)))
+    }
 }
 
-/** The distance between two positions. Good enough up to some hundred kilometres. */
+/** The distance between two positions over the planet. */
 fun metres(a: Fix, b: Fix): Double {
-    val east = (b.lon - a.lon + 540) % 360 - 180
-    return DEGREE * hypot(b.lat - a.lat, east * cos(Math.toRadians((a.lat + b.lat) / 2)))
+    val north = sin(Math.toRadians(b.lat - a.lat) / 2)
+    val east = sin(Math.toRadians(b.lon - a.lon) / 2)
+    return 2 * RADIUS * asin(sqrt(north * north + cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) * east * east).coerceAtMost(1.0))
 }
 
-private const val DEGREE = 111_195.0
+private const val RADIUS = 6_371_000.0
 
 /** Decides what counts as a position from the satellites. Times are ms since the device started. */
 class FixFilter {

@@ -22,6 +22,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -35,6 +36,9 @@ private const val UTC = 1_800_000_000_000L
 
 @RunWith(RobolectricTestRunner::class)
 class RecorderTest {
+    @get:Rule
+    val noInternetTime = NoInternetTime()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val gps = app.getSystemService(LocationManager::class.java)
     private val notices = app.getSystemService(NotificationManager::class.java)
@@ -98,9 +102,9 @@ class RecorderTest {
         assertEquals(5 * 60_000L, asked.intervalMillis)
         assertEquals(LocationRequest.QUALITY_HIGH_ACCURACY, asked.quality)
         seen(20, lat = 12.0)
-        seen(1, lat = 12.1)
-        seen(300, lat = 12.2)
-        assertEquals(listOf(12.0, 12.2), navigator.track.since(0).map { it.lat })
+        seen(1, lat = 12.0001)
+        seen(300, lat = 12.02)
+        assertEquals(listOf(12.0, 12.02), navigator.track.since(0).map { it.lat })
     }
 
     @Test
@@ -157,20 +161,55 @@ class RecorderTest {
         seen(20)
         repeat(6) { seen(300) }
         navigator.choose(Mode.ASHORE)
-        assertEquals("Recording is paused", notice.extras.getString(Notification.EXTRA_TITLE))
-        assertEquals("It goes on when you're back on board", notice.extras.getString(Notification.EXTRA_TEXT))
+        assertSays("Recording is paused", "It goes on when you're back on board")
         assertEquals("only to notice the way back", 10 * 60_000L, asked.intervalMillis)
         val saved = navigator.track.since(0).size
         repeat(12) { seen(600) }
         assertEquals(saved, navigator.track.since(0).size)
         navigator.choose(Mode.ABOARD)
-        assertEquals("Recording the voyage", notice.extras.getString(Notification.EXTRA_TITLE))
+        assertSays("Recording the voyage", "One position every 5 minutes")
         assertEquals(5 * 60_000L, asked.intervalMillis)
         repeat(6) { seen(300) }
         val now = navigator.time.now()
         val (tries, found) = navigator.track.cabin(now - 24 * 3_600_000, now)
         assertEquals("the hours ashore are no hours without GPS", 12, tries)
         assertEquals(12, found)
+    }
+
+    private fun assertSays(title: String, text: String) =
+        assertEquals(title to text, notice.extras.run { getString(Notification.EXTRA_TITLE) to getString(Notification.EXTRA_TEXT) })
+
+    @Test
+    fun `waits while GPS looks fake`() {
+        start()
+        seen(20)
+        seen(300, lat = 14.0)
+        assertEquals("looks again at once", 1_000L, asked.intervalMillis)
+        repeat(9) { seen(1, lat = 14.0) }
+        assertSays("Recording the voyage", "One position every 5 minutes")
+        seen(1, lat = 14.0)
+        assertSays("GPS looks fake", "Recording goes on when it makes sense again")
+        assertEquals(5 * 60_000L, asked.intervalMillis)
+        repeat(3) { seen(300, lat = 14.0) }
+        assertEquals(1, navigator.track.since(0).size)
+        seen(300)
+        seen(300)
+        assertSays("Recording the voyage", "One position every 5 minutes")
+        assertEquals(2, navigator.track.since(0).size)
+    }
+
+    @Test
+    fun `starts again while GPS looks fake`() {
+        start()
+        seen(20)
+        seen(300, lat = 14.0)
+        repeat(10) { seen(1, lat = 14.0) }
+        service!!.destroy()
+        start()
+        val first = shadowOf(service!!.get()).lastForegroundNotification
+        assertEquals("GPS looks fake", first.extras.getString(Notification.EXTRA_TITLE))
+        navigator.choose(Mode.ASHORE)
+        assertSays("Recording is paused", "It goes on when you're back on board")
     }
 
     @Test

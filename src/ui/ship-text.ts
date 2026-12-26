@@ -1,7 +1,8 @@
-import type { Status } from '../native/position';
+import type { Doubt, Status } from '../native/position';
 import { STILL } from '../route/arrival';
 import { lastFix, type ShipNow } from '../ship/estimate';
 import { between } from '../ship/rhumb';
+import { formatPosition } from '../ship/voyage';
 import { formatMinute } from './timeline';
 
 /** What one tap on the card can do, and what its button says. */
@@ -78,15 +79,22 @@ function ahead({ sure, speedKn, since, toGo }: ShipNow, rests: boolean, now: num
 /** Reminds the owner of a backup, unless there is something to ask. */
 export const reminded = (words: ShipText, due: string | null): ShipText => (due && !words.offer ? { ...words, text: `${words.text}. ${due}.`, offer: ['backup', 'later'] } : words);
 
-const stopped = (away: number): string => `Estimate stopped, no GPS for ${duration(away)}`;
+const stopped = (away: number, doubt?: Doubt | null): string => `Estimate stopped, ${doubt ? `last good GPS ${duration(away)} ago` : `no GPS for ${duration(away)}`}`;
+
+/** What the red strip says while GPS looks fake, and the sheet behind it. */
+export function doubtText({ why, since, miles, lat, lon }: Doubt): { strip: string; more: string } {
+  const reason = { jump: `the ship would have jumped ${miles?.toLocaleString('en')} nm`, speed: 'the ship would make more than 30 knots', time: 'its clock is more than a minute off' }[why];
+  return { strip: `GPS looks fake: ${reason}`, more: `Since ${formatMinute(since)} UTC. GPS now gives ${formatPosition(lat, lon).join(' ')}.` };
+}
 
 /** Says how far the ship's place can be trusted, where its owner is, and what one tap can do. */
 export function shipText(ship: ShipNow | null, status: Status, now: number, at: number): ShipText {
-  const { mode, ship: last, gps, satellites: { seen, used } } = status;
+  const { mode, ship: last, doubt, gps, satellites: { seen, used } } = status;
   if (mode === 'left') return { text: "You're not on a ship now", warn: false, offer: ['join'] };
   const apart = Math.abs(at - now) <= 2 * MINUTE ? whereabouts(status, now) : null;
   if (apart) return apart;
   if (!ship || !last) {
+    if (doubt) return { text: 'GPS looks fake', warn: true, offer: ['type'] };
     const waiting = WAITING[gps];
     return gps === 'searching' && seen ? { ...waiting, text: `${waiting.text}, ${used} of ${seen} satellites` } : waiting;
   }
@@ -98,7 +106,7 @@ export function shipText(ship: ShipNow | null, status: Status, now: number, at: 
   if (ship.sure === 'typed') return { text: `Typed ${clock(ship.since)}`, warn: false };
   const away = duration(now - ship.since);
   const helpless = gps === 'denied' || gps === 'off';
-  if (ship.sure === 'last-known') return { text: stopped(now - ship.since), warn: true, offer: helpless ? WAITING[gps].offer : ['type'] };
-  const text = last.source === 'typed' ? `Estimated, typed ${away} ago` : `Estimated, no GPS for ${away}`;
+  if (ship.sure === 'last-known') return { text: stopped(now - ship.since, last.source === 'gps' ? doubt : null), warn: true, offer: helpless ? WAITING[gps].offer : ['type'] };
+  const text = last.source === 'typed' ? `Estimated, typed ${away} ago` : doubt ? `Estimated, last good GPS ${away} ago` : `Estimated, no GPS for ${away}`;
   return helpless ? { text, warn: true, offer: WAITING[gps].offer } : { text, warn: true };
 }

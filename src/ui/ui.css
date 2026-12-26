@@ -259,6 +259,18 @@ button:active { filter: brightness(1.25); }
 .tabs button[aria-current] { color: var(--lamp); font-weight: 700; box-shadow: inset 0 3px 0 var(--lamp); }
 .tabs button:focus-visible { outline-offset: -4px; }
 
+/* ---- GPS looks fake: over every page, and everything else moves down ---- */
+#screen { --strip: 48px; }
+#screen.alarmed { --edge-top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--strip)); }
+.alarm { position: absolute; z-index: 4; inset: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 14px; height: var(--edge-top); padding: calc(var(--edge-top) - var(--strip)) calc(14px + var(--edge-right)) 0 calc(14px + var(--edge-left)); background: #b3261e; color: #fff; font-size: 14px; line-height: 18px; text-align: left; }
+/* Sideways on a phone it is one line. Larger to the finger than to the eye. */
+@media (max-height: 568px) and (min-width: 560px) {
+  #screen { --strip: 30px; }
+  .alarm::after { content: ''; position: absolute; inset: 0 0 -8px; }
+}
+.alarm span { text-decoration: underline; text-underline-offset: 3px; }
+.alarm:focus-visible { outline-offset: -4px; }
+
 /* ---- Menu and coming pages ---- */
 .veil { position: absolute; inset: 0; background: rgb(2 6 10 / 0.45); z-index: 2; }
 .sheet { position: absolute; z-index: 3; inset: auto auto calc(var(--tabs-bottom) + var(--clear-bottom) + 12px) 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - var(--tabs-bottom) - var(--clear-bottom) - var(--edge-top) - 24px); overflow: auto; padding: 18px; background: var(--deep); border: 1px solid var(--line); border-radius: 6px; line-height: 1.5; }
@@ -618,6 +630,7 @@ body[data-light='red'] #ship-view canvas { filter: grayscale(1); }
 body[data-light='red'] { --haze: #d4d4d4; --filled: #500; --on-filled: var(--foam); --chosen: #500; --on-chosen: var(--foam); }
 body[data-light='red'] :is(.play, .wide:not(.quiet), .offers button:first-child, .layers:not(.switch) [aria-pressed='true'], .pick :checked + b) { box-shadow: inset 0 0 0 1px var(--lamp); }
 body[data-light='red'] .warn { font-weight: 700; }
+body[data-light='red'] .alarm { background: var(--deep); box-shadow: inset 0 0 0 2px #fff; }
 body[data-light='red'] #ahead td[style] { background: var(--red); color: var(--foam); }
 
 @media (prefers-reduced-motion: reduce) {

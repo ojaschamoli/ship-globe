@@ -7,7 +7,7 @@ export function pretendDevice() {
   const device = (window.device = {
     /** Every call from the page, newest last. */
     calls: [],
-    status: { mode: 'aboard', since: 0, ship: null, me: null, open: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } },
+    status: { mode: 'aboard', since: 0, ship: null, me: null, open: null, doubt: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } },
     /** Saved positions, oldest first: time, latitude, longitude, speed, course. */
     track: [],
     /** The present ship's own ones begin then. */
@@ -48,7 +48,7 @@ export function pretendDevice() {
     found = file;
     return { made: file.made, page: file.page, ...extent(file.track) };
   };
-  const mode = (mode, change) => device.tell({ mode, since: Date.now(), open: null, ...change });
+  const mode = (mode, change) => device.tell({ mode, since: Date.now(), open: null, doubt: null, ...change });
   const answers = {
     'Position.status': () => structuredClone(device.status),
     'Position.type': (fix) => device.tell({ ship: fix }),
@@ -66,6 +66,7 @@ export function pretendDevice() {
     /** Where the test has left the ship. */
     'Position.notSailed': () => mode('ashore', { ship: device.berth, me: device.status.ship }),
     'Position.dismiss': () => device.tell({ open: null }),
+    'Position.trust': () => device.tell({ doubt: null }),
     'Position.record': ({ on }) => device.tell({ recording: on }),
     'Position.track': ({ since, until }) => ({ rows: device.track.filter(([time]) => time >= (until ? since : Math.max(since, device.joined)) && time <= (until ?? Infinity)) }),
     'Position.cabin': () => device.cabin,
@@ -98,7 +99,7 @@ export function pretendDevice() {
   });
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
   window.Capacitor = {
-    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'net', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test'), plugin('Backup', 'held', 'choose', 'write', 'open', 'reopen', 'restore'), plugin('SystemBars', 'show', 'hide')],
+    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'trust', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'net', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test'), plugin('Backup', 'held', 'choose', 'write', 'open', 'reopen', 'restore'), plugin('SystemBars', 'show', 'hide')],
     nativePromise: async (name, method, options) => {
       device.calls.push([`${name}.${method}`, options]);
       return answers[`${name}.${method}`]?.(options);

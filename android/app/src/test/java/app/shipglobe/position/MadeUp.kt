@@ -3,6 +3,7 @@ package app.shipglobe.position
 import android.location.Location
 import android.location.LocationManager
 import android.os.SystemClock
+import org.junit.rules.ExternalResource
 import org.robolectric.shadows.ShadowSystemClock
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -60,6 +61,11 @@ private fun deflate(bits: BitSet, size: Int): ByteArray {
     val out = ByteArrayOutputStream()
     DeflaterOutputStream(out, Deflater(9, true)).use { it.write(bits.toByteArray().copyOf((size + 7) / 8)) }
     return out.toByteArray()
+}
+
+/** Nobody has told the time yet. Robolectric's own idea of it is 1970, and then every position would look fake. */
+class NoInternetTime : ExternalResource() {
+    override fun before() = ShadowSystemClock.setNetworkTimeAvailable(false)
 }
 
 /** What the chip says a number of minutes after the start, while the device lies still. Five minutes pass before it. */
