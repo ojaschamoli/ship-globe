@@ -19,6 +19,7 @@
     "@capacitor/app": "9.0.3",
     "@capacitor/core": "9.2.1",
     "@openmeteo/file-reader": "0.0.21",
+    "@photostructure/tz-lookup": "11.8.0",
     "astronomy-engine": "2.1.19",
     "maplibre-gl": "6.23.1",
     "three": "0.188.0"

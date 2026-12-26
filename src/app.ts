@@ -11,6 +11,7 @@ import { browserDevice, openDevice } from './native/device';
 import { openPosition } from './native/position';
 import { browserSaver, openSaver, type Saving } from './native/saver';
 import { LEVELS, Quality, startRatio } from './quality';
+import { RouteDesk } from './route-desk';
 import { choose, joinShip, leaveShip, settings } from './settings';
 import { typedFix, type ShipNow } from './ship/estimate';
 import { samplePosition } from './ship/sample';
@@ -172,6 +173,10 @@ export async function start(): Promise<void> {
     join: () => welcome.open(''),
     look: () => shipSheet.open(settings),
     chart: leaveShipView,
+    route: () => desk.open(),
+    sail: () => place && void desk.sailTo(place),
+    undoMove: () => desk.undo(),
+    moveDone: () => desk.done(),
     recorder: () => void recorder.open(),
     saved: () => void savedSheet.open(),
     find: () => void findSheet.open(),
@@ -228,7 +233,8 @@ export async function start(): Promise<void> {
     ui.sheets,
     async () => new Finder(await loadPlaces()),
     () => watch.at(watch.now()) ?? watch.status.me,
-    (hit) => {
+    (hit, bound) => {
+      if (bound) return void desk.sailTo(hit);
       setPlace(hit);
       globe.toFound(hit.lon, hit.lat);
     },
@@ -261,9 +267,17 @@ export async function start(): Promise<void> {
   dress();
   const owner = new OwnerMarker(map);
   const pin = new PinMarker(map);
+  const desk = new RouteDesk({
+    watch, globe, ui, say,
+    findPort: () => void findSheet.open(true),
+    closePlace: () => setPlace(null),
+    toMap: () => view.open && leaveShipView(),
+    mapInSight: () => opened && !view.active,
+  });
 
   /** One view closer to the ship. After the closest one on the map comes Ship view. */
   function goToShip(): void {
+    if (desk.moving) return;
     const ship = watch.at(clock.time);
     if (!ship) return watch.status.mode === 'left' ? welcome.open('') : positionSheet.open(null);
     setPlace(null);
@@ -307,7 +321,7 @@ export async function start(): Promise<void> {
 
   /** What lies on top goes first: a sheet, a tapped place, then one view further out. */
   back = () => {
-    if (ui.sheets.close() || ui.closeOthers()) return true;
+    if (ui.sheets.close() || desk.done() || ui.closeOthers()) return true;
     if (view.open) {
       leaveShipView();
       return true;
@@ -318,14 +332,14 @@ export async function start(): Promise<void> {
   };
 
   map.on('click', ({ lngLat }) => {
-    if (globe.weather < 0.5) return;
+    if (globe.weather < 0.5 || desk.moving) return;
     const { lng, lat } = lngLat.wrap();
     setPlace({ lon: lng, lat });
   });
 
   // Whoever pinches closer than any view of the map wants to see the ship itself.
   map.on('zoom', ({ originalEvent }) => {
-    const ship = originalEvent && !view.open && watch.at(clock.time);
+    const ship = originalEvent && !view.open && !desk.moving && watch.at(clock.time);
     if (!ship || !diving(globe.size, globe.sees(ship.lon, ship.lat), ship.speedKn >= UNDER_WAY)) return;
     // The fingers are still on the map, but it no longer listens to them.
     map.stop();
@@ -384,6 +398,7 @@ export async function start(): Promise<void> {
       light.look(sunAt(watch.now()));
       if (opened) light.explain();
     }
+    desk.update();
     if (watch.line !== line) globe.route.setPieces((line = watch.line));
     globe.route.sailed = ship?.miles ?? 0;
     if (view.active) {
@@ -419,7 +434,7 @@ export async function start(): Promise<void> {
       writeNumbers(time);
     }
     // The planet stands still: draw it once a second to save the battery. The weather moves.
-    const moving = globe.weather > 0 || clock.playing || !opened || now - fadedAt < 1500;
+    const moving = globe.weather > 0 || clock.playing || desk.moving || !opened || now - fadedAt < 1500;
     if (!covers && (moving || now - drawnAt > 1000)) {
       drawnAt = now;
       map.triggerRepaint();
@@ -449,9 +464,10 @@ export async function start(): Promise<void> {
     // The ship's numbers are asked for on the planet already, so that they are there when the card slides in.
     const wanted = [...ON_CARD, 'clouds', layer, ...(ui.opened ? WHEN_OPEN : [])] as const;
     const conditions = at && conditionsAt(near!, at.lon, at.lat, time, wanted);
+    desk.write();
     if (deck) ui.setSea(deckText(outlook, ship?.course ?? null));
     if (place) {
-      ui.setPlace(place, conditions!);
+      ui.setPlace(place, conditions!, watch.status.mode !== 'left' && !!watch.at(watch.now()));
       const { value, unit } = readings(conditions!)[layer];
       pin.text = `${value} ${unit}`;
     } else {
@@ -479,7 +495,7 @@ export async function start(): Promise<void> {
 
   Object.assign(window, {
     shipGlobe: {
-      map, globe, store, watch, clock, quality, keeper, back, view, outlook, settings,
+      map, globe, store, watch, clock, quality, keeper, back, view, outlook, settings, desk,
       get journey() {
         return globe.journey;
       },

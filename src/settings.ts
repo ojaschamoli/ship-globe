@@ -1,4 +1,5 @@
 import type { Saving } from './native/saver';
+import type { SavedRoute } from './route/passage';
 import { USUAL_PAINT, USUAL_SIZE, type HullPaint, type ShipSize } from './ship3d/look';
 import type { LightChoice } from './ui/light';
 
@@ -37,6 +38,12 @@ export interface Settings {
   redTold: boolean;
   /** They know how to walk around the ship. */
   walked: boolean;
+  /** Where the ship is bound for, and the likely way there. */
+  route: SavedRoute | null;
+  /** Passages to stay out of, on every route. */
+  avoid: { suez: boolean; panama: boolean };
+  /** Minutes that the clocks on board are ahead of UTC. Null until the owner has set them. */
+  shipTime: number | null;
 }
 
 const PLACE = 'ship-globe';
@@ -51,7 +58,7 @@ function read(): Partial<Settings> {
 
 const USUAL = { size: USUAL_SIZE, paint: USUAL_PAINT, laden: true };
 
-export const settings: Settings = { ship: null, joined: 0, ...USUAL, former: [], record: false, saving: null, light: 'auto', redTold: false, walked: false, ...read() };
+export const settings: Settings = { ship: null, joined: 0, ...USUAL, former: [], record: false, saving: null, light: 'auto', redTold: false, walked: false, route: null, avoid: { suez: false, panama: false }, shipTime: null, ...read() };
 
 export function choose(change: Partial<Settings>): void {
   Object.assign(settings, change);
@@ -67,5 +74,5 @@ export const joinShip = (ship: string, now: number): void => choose({ ...USUAL, 
 /** The owner no longer works on this ship. Its name and its look stay, so that its voyages can still be seen. */
 export function leaveShip(now: number, record: boolean): void {
   const { ship, joined, former, size, paint } = settings;
-  choose({ ship: null, record, former: ship === null ? former : [...former, { ship, from: joined, until: now, size, paint }] });
+  choose({ ship: null, record, route: null, former: ship === null ? former : [...former, { ship, from: joined, until: now, size, paint }] });
 }

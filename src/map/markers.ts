@@ -113,6 +113,37 @@ export class OwnerMarker {
   }
 }
 
+/** Where the route ends. */
+export class GoalMarker {
+  private readonly marker: Marker;
+  private readonly name: HTMLElement;
+  private shown = false;
+
+  constructor(private readonly map: GlobeMap) {
+    const element = document.createElement('div');
+    element.className = 'goal';
+    element.innerHTML = '<i></i><span></span>';
+    this.name = element.querySelector('span')!;
+    this.marker = new Marker({ element, opacityWhenCovered: '0' }).setLngLat([0, 0]);
+  }
+
+  put(goal: { lon: number; lat: number; name: string } | null): void {
+    if (goal) {
+      this.marker.setLngLat([goal.lon, goal.lat]);
+      this.name.textContent = goal.name;
+    }
+    if (!!goal === this.shown) return;
+    this.shown = !!goal;
+    if (goal) this.marker.addTo(this.map);
+    else this.marker.remove();
+  }
+
+  /** @param weather 0 on the planet, 1 on the weather map, which has the names of the ports itself */
+  update(weather: number): void {
+    this.marker.getElement().classList.toggle('named', weather < 0.5);
+  }
+}
+
 /** The place the owner tapped or looked for, with the value of the chosen layer on a flag. */
 export class PinMarker {
   private readonly marker: Marker;

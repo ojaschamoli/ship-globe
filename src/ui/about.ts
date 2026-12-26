@@ -25,7 +25,7 @@ export const CREDITS = `
   <dt>Stars</dt>
   <dd>${link('https://github.com/ofrohn/d3-celestial', 'd3-celestial')} by Olaf Frohn, BSD licence</dd>
   <dt>Software</dt>
-  <dd>MapLibre GL JS (BSD), three.js (MIT), Open-Meteo file reader (GPL 2), Astronomy Engine by Don Cross (MIT), Capacitor (MIT)</dd>
+  <dd>MapLibre GL JS (BSD), three.js (MIT), Open-Meteo file reader (GPL 2), Astronomy Engine by Don Cross (MIT), Capacitor (MIT), time zones from tz-lookup (CC0)</dd>
   <dt>Lettering</dt>
   <dd>B612 by Airbus (SIL Open Font License)</dd>
 </dl>

@@ -31,6 +31,11 @@ export class Way {
     this.miles = miles;
   }
 
+  /** Every point with the miles up to it, as the map draws it. */
+  get points(): [lon: number, lat: number, miles: number][] {
+    return this.line.map(([lon, lat], i) => [lon, lat, this.sum[i]]);
+  }
+
   /** Where the ship is after some miles, and how it heads. */
   at(miles: number): Place & { course: number } {
     let [low, high] = [0, this.courses.length - 1];

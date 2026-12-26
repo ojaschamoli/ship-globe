@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { journeyFor, VIEWS, zoomFor } from '../../src/map/journey';
-import { Outlook, viewBox } from '../../src/map/view';
+import { CLOSEST_ZOOM, journeyFor, planetZoom, VIEWS, zoomFor } from '../../src/map/journey';
+import { around, nearestView, Outlook, sizeFor, viewBox } from '../../src/map/view';
 
 const [WIDE, HIGH] = [1280, 700];
 const size = ({ west, south, east, north }: ReturnType<typeof viewBox>) => [east - west, north - south];
@@ -84,5 +84,56 @@ describe('which view to have weather for', () => {
     for (let size = 2.6; size < 5; size += 0.05) expect(outlook.next(at(size), null, ship, journey, (now += 16))).toBeNull();
     expect(outlook.next(at(5), null, ship, journey, now + 100)).toBeNull();
     expect(outlook.next(at(5), null, ship, journey, now + 360)).toEqual(at(5));
+  });
+});
+
+describe('showing a whole route', () => {
+  test('its middle has the ends equally far away', () => {
+    const { lon, lat, radius } = around([[0, 0], [5, 0], [20, 0]]);
+    expect(lon).toBeCloseTo(10, 0);
+    expect(lat).toBeCloseTo(0, 1);
+    expect(radius).toBeCloseTo(10, 0);
+  });
+
+  test('works across 180° and near the ice', () => {
+    expect(Math.abs(around([[170, 40], [190, 40]]).lon)).toBeCloseTo(180, 0);
+    expect(Math.abs(around([[-175, 40], [175, 40]]).lon)).toBeCloseTo(180, 0);
+    const north = around([[0, 80], [90, 80], [180, 80], [270, 80]]);
+    expect(north.lat).toBeGreaterThan(88);
+    expect(north.radius).toBeCloseTo(10, 0);
+  });
+
+  test('a long one shows on the planet, a short one on the weather map', () => {
+    expect(sizeFor(70)).toBe(0);
+    expect(sizeFor(16)).toBeGreaterThan(1);
+    // Nothing in between, where the one turns into the other.
+    for (let radius = 0.05; radius < 90; radius *= 1.1) expect(sizeFor(radius) <= 1.2 || sizeFor(radius) >= 2.3).toBe(true);
+    expect(sizeFor(3)).toBeCloseTo(3.6, 1);
+    expect(sizeFor(0)).toBe(6.2);
+  });
+});
+
+describe('the closest view to what is asked for', () => {
+  const [HEIGHT, journey] = [915, journeyFor(412, 915)];
+  const nearest = (lat: number, size: number) => nearestView({ lon: 10, lat, zoom: zoomFor(journey.fit + size, lat) }, HEIGHT, journey);
+
+  test('the planet and the weather map show any sea in the middle', () => {
+    for (const lat of [-78, -40, 0, 42, 78]) {
+      for (const size of [0, 1, 2.5, 4.3, 6.2]) expect(nearest(lat, size)).toEqual({ lon: 10, lat, zoom: zoomFor(journey.fit + size, lat) });
+    }
+  });
+
+  test('the flat map does not end on the screen', () => {
+    const { lat, zoom } = nearest(84.9, 9);
+    const world = 512 * 2 ** zoom;
+    const y = (0.5 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI)) * world;
+    expect(y).toBeCloseTo(HEIGHT / 2, 3);
+    expect(nearest(-84.9, 9).lat).toBeCloseTo(-lat, 6);
+  });
+
+  test('has a limit further out and closer', () => {
+    expect(planetZoom(nearest(60, -20).zoom, 60)).toBeCloseTo(-2, 6);
+    expect(nearest(0, 20).zoom).toBe(CLOSEST_ZOOM);
+    expect(Math.abs(nearest(90, 0).lat)).toBeLessThan(86);
   });
 });

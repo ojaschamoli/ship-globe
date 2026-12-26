@@ -25,16 +25,18 @@ export class FindSheet {
   private readonly sheet: HTMLElement;
   private finder?: Finder;
   private hits: Hit[] = [];
+  private bound = false;
 
   /**
    * @param load reads the list of all places, once
    * @param near where distances are counted from, if anybody knows
+   * @param found gets the place, and whether the ship is bound for it
    */
   constructor(
     private readonly sheets: Sheets,
     private readonly load: () => Promise<Finder>,
     private readonly near: () => Place | null,
-    found: (hit: Hit) => void,
+    found: (hit: Hit, bound: boolean) => void,
   ) {
     this.sheet = sheets.add('find', 'Find a port or a city', SHEET, true);
     this.input = this.sheet.querySelector('input')!;
@@ -43,7 +45,7 @@ export class FindSheet {
     const take = (hit?: Hit): void => {
       if (!hit) return;
       sheets.close();
-      found(hit);
+      found(hit, this.bound);
     };
     this.input.addEventListener('input', () => this.write());
     this.sheet.querySelector('form')!.addEventListener('submit', (event) => {
@@ -55,7 +57,9 @@ export class FindSheet {
     this.list.addEventListener('touchmove', () => this.input.blur(), { passive: true });
   }
 
-  async open(): Promise<void> {
+  /** @param bound the owner is looking for the port that the ship is bound for */
+  async open(bound = false): Promise<void> {
+    this.bound = bound;
     this.input.value = '';
     this.write();
     this.sheets.show('find');
@@ -72,6 +76,7 @@ export class FindSheet {
     this.sheet.scrollTop = 0;
     if (!finder) this.note.textContent = 'Loading the list of ports';
     else if (!this.hits.length) this.note.textContent = typed ? 'No port or city with this name. Type only the beginning, or try another spelling.' : 'Type the beginning of a name.';
+    else if (this.bound && !typed) this.note.textContent = 'Which port is your ship bound for?';
     else this.note.textContent = !near ? '' : typed ? 'Distances are in a straight line' : 'The nearest ports, in a straight line';
   }
 }

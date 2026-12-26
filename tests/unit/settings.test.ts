@@ -36,6 +36,15 @@ describe('the ships the owner has worked on', () => {
     expect(settings.former).toEqual([{ ship: 'Example Star', from: 0, until: 5000, size: { length: 120, beam: 20 }, paint: 'red' }]);
   });
 
+  test('the route goes with the ship, and what to avoid stays', async () => {
+    const { settings, choose, leaveShip } = await start();
+    expect(settings).toMatchObject({ route: null, avoid: { suez: false, panama: false }, shipTime: null });
+    choose({ ship: 'Example Star', route: { to: { lon: 0, lat: 5, name: 'Accra', country: 'Ghana' }, via: [], speedKn: null, line: [[0, 0], [0, 5]] }, avoid: { suez: true, panama: false }, shipTime: 60 });
+    expect((await start()).settings.route!.to.name).toBe('Accra');
+    leaveShip(5000, false);
+    expect((await start()).settings).toMatchObject({ route: null, avoid: { suez: true, panama: false } });
+  });
+
   test('who starts the app at home has left no ship', async () => {
     const { settings, leaveShip } = await start();
     leaveShip(5000, false);

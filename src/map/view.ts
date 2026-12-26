@@ -1,5 +1,5 @@
 import type { Box } from '../weather/grid';
-import { planetZoom, VIEWS, weatherAmount, zoomFor, type Journey } from './journey';
+import { CLOSEST, CLOSEST_ZOOM, FURTHEST_ZOOM, planetZoom, VIEWS, weatherAmount, zoomFor, type Journey } from './journey';
 
 export interface View {
   lon: number;
@@ -59,6 +59,46 @@ export function viewBox({ lon, lat, zoom }: View, width: number, height: number)
   if (lat + half >= 90) return { ...box, ...round, north: 90 };
   if (lat - half <= -90) return { ...box, ...round, south: -90 };
   return box;
+}
+
+/**
+ * The closest view to this one that the map can show.
+ * The map engine has a rule of its own, but on the flat map that one pulls every flight to the planet towards the equator.
+ */
+export function nearestView({ lon, lat, zoom }: View, height: number, { flatEnd }: Journey): View {
+  // The flat map ends at the edge of the screen. On the planet its end can be in the middle.
+  const beyond = zoom < flatEnd ? 0 : height / 2 / (TILE * 2 ** zoom);
+  const most = Math.atan(Math.sinh(Math.PI * (1 - 2 * beyond))) / RAD;
+  const near = Math.min(most, Math.max(-most, lat));
+  return { lon, lat: near, zoom: Math.min(CLOSEST_ZOOM, Math.max(zoomFor(FURTHEST_ZOOM, near), zoom)) };
+}
+
+/** The middle of some places, and how far the furthest one is from there, in degrees. */
+export function around(places: [lon: number, lat: number][]): { lon: number; lat: number; radius: number } {
+  const spots = places.map(([lon, lat]) => [Math.cos(lat * RAD) * Math.cos(lon * RAD), Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD)]);
+  let middle = spots[0];
+  let furthest = 1;
+  // Goes towards the furthest place again and again, in ever smaller steps.
+  for (let i = 1; i <= 200; i++) {
+    const near = spots.map((spot) => spot[0] * middle[0] + spot[1] * middle[1] + spot[2] * middle[2]);
+    furthest = Math.min(...near);
+    const far = spots[near.indexOf(furthest)];
+    const next = middle.map((v, k) => v + (far[k] - v) / (i + 1));
+    const long = Math.hypot(...next) || 1;
+    middle = next.map((v) => v / long);
+  }
+  return { lon: Math.atan2(middle[1], middle[0]) / RAD, lat: Math.asin(middle[2]) / RAD, radius: Math.acos(Math.min(1, Math.max(-1, furthest))) / RAD };
+}
+
+/** A route fills this share of the shorter side of the screen. */
+const FILLED = 0.62;
+/** Between these two the planet turns into the weather map. Neither is good to look at there. */
+const [LAST_PLANET, FIRST_MAP] = [1.2, 2.3];
+
+/** How much closer than the whole planet the map shows everything within so many degrees of the middle. */
+export function sizeFor(radius: number): number {
+  const size = Math.log2((FILLED * 180) / Math.PI / Math.max(radius, 0.01));
+  return size < FIRST_MAP ? Math.min(LAST_PLANET, Math.max(0, size)) : Math.min(CLOSEST, size);
 }
 
 /** The view zooms while it changes by more than this... */

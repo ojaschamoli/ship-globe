@@ -1,15 +1,15 @@
-import { Map as GlobeMap, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
+import { LngLat, Map as GlobeMap, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { skyRotation, sunDirection } from './astro/sun';
 import type { LightPictures } from './map/light-layer';
 import { FieldLayer } from './map/field-layer';
 import { FlowLayer } from './map/flow-layer';
-import { CLOSEST, CLOSEST_ZOOM, journeyFor, planetZoom, viewAfter, viewBefore, VIEWS, weatherAmount, zoomFor, type Journey } from './map/journey';
+import { CLOSEST, CLOSEST_ZOOM, FURTHEST_ZOOM, journeyFor, planetZoom, viewAfter, viewBefore, VIEWS, weatherAmount, zoomFor, type Journey } from './map/journey';
 import { LightLayer } from './map/light-layer';
 import { RouteLayer } from './map/route-layer';
 import { buildStyle, projectionFor } from './map/style';
-import { Outlook, viewBox, type View } from './map/view';
+import { around, nearestView, Outlook, sizeFor, viewBox, type View } from './map/view';
 import { photoSize, type LEVELS } from './quality';
 import { LAYERS, type ColorLayerId } from './weather/layers';
 import { highsAndLows } from './weather/pressure';
@@ -61,8 +61,12 @@ export class Globe {
       pixelRatio,
       // Each photo out of sight still takes 5 MB of a phone's graphics memory.
       maxTileCacheSize: 12,
-      minZoom: -2,
+      minZoom: FURTHEST_ZOOM,
       maxZoom: CLOSEST_ZOOM,
+      transformConstrain: ({ lng, lat }, zoom) => {
+        const view = nearestView({ lon: lng, lat, zoom }, box.clientHeight, this.journey);
+        return { center: new LngLat(lng, view.lat), zoom: view.zoom };
+      },
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
@@ -209,6 +213,14 @@ export class Globe {
   toFound(lon: number, lat: number): void {
     const { size } = this;
     this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + Math.max(VIEWS[2], size), lat) }, { offset: [0, -this.box.clientHeight * 0.03], duration: 2200 });
+  }
+
+  /** A whole route: on the planet when it is long, on the weather map when it is short. */
+  toWay(line: [lon: number, lat: number][]): void {
+    const { lon, lat, radius } = around(line);
+    const size = sizeFor(radius);
+    this.following = false;
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + size, lat) }, { offset: [0, size > VIEWS[1] ? -this.box.clientHeight * 0.03 : 0], duration: 2000 });
   }
 
   /** On the way to a place. */

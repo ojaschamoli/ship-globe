@@ -7,7 +7,7 @@ import { LAYERS, placeOn, rampColors, type ColorLayerId } from '../weather/layer
 import { ICONS } from './icons';
 import { ON_CARD, readings, WHEN_OPEN } from './readings';
 import { Sheets } from './sheets';
-import { OFFERS, type ShipText } from './ship-text';
+import { OFFERS, type Offer, type ShipText } from './ship-text';
 import type { Line } from './status';
 import { dayTicks, formatMoment, timeToX, xToTime, type Range } from './timeline';
 
@@ -42,6 +42,14 @@ export interface Actions {
   look(): void;
   /** Leaves Ship view. */
   chart(): void;
+  /** Opens the sheet with the route. */
+  route(): void;
+  /** The ship is bound for the place on the card. */
+  sail(): void;
+  /** Takes back the last move of the route. */
+  undoMove(): void;
+  /** The route is where the owner wants it. */
+  moveDone(): void;
   /** Opens the sheet that turns the recorder on and off. */
   recorder(): void;
   /** Opens the sheet with the forecast for times without internet. */
@@ -86,6 +94,7 @@ const LAYOUT = `
   <section class="card" aria-label="Ship" data-do="card">
     <header><h1></h1><p class="motion"></p><p class="height"></p><button class="close" data-do="closePlace" aria-label="Close this place">${ICONS.close}</button></header>
     <div class="where"><p class="position"></p><p class="state" role="status"></p></div>
+    <button class="bound" data-do="route" hidden><span></span><span></span></button>
     <div class="offers"></div>
     <dl class="cells">${cell.repeat(CELLS.length)}</dl>
     <button class="fold" data-do="card" aria-expanded="false" aria-label="More weather values">${ICONS.fold}</button>
@@ -118,6 +127,10 @@ const LAYOUT = `
       <div class="hours"></div><div class="daylight"></div><i class="now-mark"></i><div class="days"></div><i class="thumb"></i>
     </div>
   </div>
+</section>
+<section class="mover" aria-label="Move the route">
+  <div><p class="mover-now"><b></b><span></span></p><p class="mover-how"></p></div>
+  <button data-do="undoMove">Undo</button><button data-do="moveDone">Done</button>
 </section>`;
 
 const TABS = `
@@ -128,6 +141,7 @@ ${button('tab', ICONS.stars, 'Sky', 'data-tab="sky"')}`;
 /** Every entry says for whom it is: on board, ashore, without a ship, or in a browser with the sample ship. */
 const MENU = `
 <div class="list">
+  <button data-do="route" data-for="aboard ashore sample">Route<span class="bound-for"></span></button>
   <button data-do="recorder" data-for="aboard ashore sample">Record voyage<span class="recording"></span></button>
   <button data-do="saved">Saved forecast<span class="reach"></span></button>
   <button data-do="type" data-for="aboard ashore sample">Type position</button>
@@ -283,16 +297,47 @@ export class Ui {
     this.root.classList.toggle('lost', !ship);
     this.root.classList.toggle('asks', asks);
     this.say(text, warn);
-    const offers = this.find('.offers');
-    if (offers.dataset.offer === offer.join(' ')) return;
-    offers.dataset.offer = offer.join(' ');
-    offers.innerHTML = offer.map((what) => `<button data-do="${what}">${OFFERS[what]}</button>`).join('');
+    this.offer(offer);
   }
 
-  setPlace({ lon, lat, name, country = '' }: Place, weather: Conditions): void {
+  /** @param sail the ship can be bound for this place */
+  setPlace({ lon, lat, name, country = '' }: Place, weather: Conditions, sail: boolean): void {
     const position = formatPosition(lat, lon).join('  ');
     this.card('place', name ?? position, '', name ? position : '', weather);
     this.say(country, false);
+    this.offer(sail ? ['sail'] : []);
+  }
+
+  /**
+   * What the card of the ship and the menu say about the route. Null without one.
+   * @param text missing while nobody knows where the ship is
+   */
+  setRoute(route: { name: string; text?: { where: string; when: string } } | null): void {
+    const { text } = route ?? {};
+    const line = this.find('.bound');
+    line.hidden = !text;
+    put(line.children[0], text?.where ?? '');
+    put(line.children[1], text?.when ?? '');
+    put(this.menu.querySelector('.bound-for')!, route?.name ?? 'None');
+  }
+
+  /**
+   * The panel for moving the route takes the place of all others.
+   * @param undo there is a step to take back
+   * @param rings there are rings on the screen
+   */
+  setMoving(on: boolean, undo = false, rings = true, text = { where: '', when: '' }): void {
+    this.root.classList.toggle('moving', on);
+    if (!on) return;
+    put(this.find('.mover-now b'), text.where);
+    put(this.find('.mover-now span'), text.when);
+    put(this.find('.mover-how'), rings ? 'Drag a ring to move the route. Tap a filled one to take it away.' : 'Zoom in on a part of the route. A ring to drag will show on it.');
+    this.find<HTMLButtonElement>('[data-do=undoMove]').disabled = !undo;
+  }
+
+  /** How many pixels at the bottom of the map lie under a panel while the route is being moved. */
+  get moverHeight(): number {
+    return this.find('.mover').offsetHeight;
   }
 
   setRecording(on: boolean): void {
@@ -363,8 +408,16 @@ export class Ui {
     state.classList.toggle('warn', warn);
   }
 
-  private find(selector: string): HTMLElement {
-    return this.root.querySelector<HTMLElement>(selector)!;
+  /** One tap on the card can do these things. */
+  private offer(offer: Offer[]): void {
+    const offers = this.find('.offers');
+    if (offers.dataset.offer === offer.join(' ')) return;
+    offers.dataset.offer = offer.join(' ');
+    offers.innerHTML = offer.map((what) => `<button data-do="${what}">${OFFERS[what]}</button>`).join('');
+  }
+
+  private find<E extends HTMLElement = HTMLElement>(selector: string): E {
+    return this.root.querySelector<E>(selector)!;
   }
 
   private card(kind: 'ship' | 'place', title: string, motion: string, position: string, weather: Conditions | null): void {
@@ -430,6 +483,10 @@ export class Ui {
       case 'join':
       case 'look':
       case 'chart':
+      case 'route':
+      case 'sail':
+      case 'undoMove':
+      case 'moveDone':
       case 'recorder':
       case 'saved':
       case 'find':

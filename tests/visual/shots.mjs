@@ -121,7 +121,7 @@ const checkLayout = (page) =>
   page.evaluate(() => {
     const found = [];
     const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.chart-button', '.console', '.tabs', '.hint', '.note:not(:empty)', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
+    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.chart-button', '.console', '.mover', '.tabs', '.hint', '.note:not(:empty)', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
     const boxes = panels.map(([name, e]) => [name, e.getBoundingClientRect()]);
     const sheet = document.querySelector('.sheet:not([hidden])');
     const place = sheet?.scrollTop;
@@ -130,7 +130,7 @@ const checkLayout = (page) =>
       if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) found.push(`${name} is cut off`);
       if (!sheet) for (const [other, c] of boxes) if (name < other && b.left < c.right - 0.5 && c.left < b.right - 0.5 && b.top < c.bottom - 0.5 && c.top < b.bottom - 0.5) found.push(`${name} covers ${other}`);
     }
-    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet input:not([type=radio]), .pick label, .choices label' : '#ui button, .tabs button, .scale')) {
+    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet input:not([type=radio], [type=checkbox]), .pick label, .choices label, .toggles label' : '#ui button, .tabs button, .scale')) {
       if (!seen(e)) continue;
       if (sheet) e.scrollIntoView({ block: 'nearest' });
       const b = e.getBoundingClientRect();
@@ -142,12 +142,14 @@ const checkLayout = (page) =>
         return n;
       };
       const [wide, high] = [reach(1, 0) + reach(-1, 0) - 1, reach(0, 1) + reach(0, -1) - 1];
-      if (wide < 47 || high < 47) found.push(`${e.className || e.textContent.trim()} is only ${wide} by ${high}`);
+      const over = wide < 0 && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      if (over) found.push(`${e.className || e.textContent.trim()} lies under ${over.tagName} ${over.id || over.className || over.parentElement.className}`);
+      else if (wide < 47 || high < 47) found.push(`${e.className || e.textContent.trim()} is only ${wide} by ${high}`);
     }
     // Every word must lie inside its own button or panel.
     const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = words.nextNode(); node; node = words.nextNode()) {
-      const home = node.parentElement.closest('button, .card, .console, .hint, .note, .pick label');
+      const home = node.parentElement.closest('button, .card, .console, .mover, .hint, .note, .pick label, .toggles label, .set');
       if (!home || !node.textContent.trim() || !seen(node.parentElement) || node.parentElement.closest('.days, #map')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
@@ -285,6 +287,23 @@ const STEPS = {
     await page.touchscreen.tap(60, 340);
     await page.waitForFunction(() => document.querySelector('.card').dataset.kind === 'place', null, { timeout: 5000 });
     await check('place');
+    // To a place without a name, and to one with a long name.
+    await page.tap('.card .close');
+    await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: -4.2, lat: 36.1 }));
+    await page.waitForFunction(() => window.shipGlobe.settings.route && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await look(page, { lon: -52, lat: 42, closer: 2.4 });
+    await check('bound');
+    await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: -4.2, lat: 36.1, name: 'Puerto de la Luz (Las Palmas) Terminal' }));
+    await page.evaluate(() => window.shipGlobe.desk.open());
+    await check('route');
+    await page.locator('#route').evaluate((e) => (e.scrollTop = 1e4));
+    await page.tap('#route [data-do=move]');
+    await page.waitForFunction(() => document.querySelector('.ring') && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await check('mover');
+    // Nothing to take hold of: the panel says what to do.
+    await look(page, { lon: 100, lat: -40, closer: 3 });
+    await page.waitForFunction(() => /^Zoom in/.test(window.seen('.mover-how')), null, { timeout: 5000 }).catch(() => problems.push('without a ring on the screen the panel does not say where there is one'));
+    await page.tap('[data-do=moveDone]');
   },
   /** The camera hole and Android's own bars cover the edges of the screen. Our panels keep clear, the map does not. */
   async edges(page, shot, problems) {
@@ -829,6 +848,195 @@ const STEPS = {
     await page.waitForFunction(() => window.shipGlobe.globe.weather === 0 && window.shipGlobe.ready(), null, { timeout: 20_000 });
     expect(Math.abs((await shipOnScreen(page)).lon - ship.lon) < 0.2, 'looking for a port moves the ship');
   },
+  /** To a port and back: the line, the arrival, other clocks, another way, and a finger that moves it. */
+  async route(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    const route = () => page.evaluate(() => window.shipGlobe.settings.route);
+    const miles = async (selector) => Number((await text(selector)).match(/([\d,.]+) nm/)?.[1].replace(',', ''));
+    const type = async (name) => {
+      await page.waitForSelector('#find .hits button', { timeout: 5000 });
+      await page.fill('#find input', name);
+    };
+    const sailTo = async (typed, name) => {
+      await type(typed);
+      await page.tap('#find .hits button');
+      await page.waitForFunction((name) => window.shipGlobe.settings.route?.to.name === name, name, { timeout: 15_000 });
+    };
+    const flown = async () => {
+      await page.waitForTimeout(300);
+      await page.waitForFunction(() => window.shipGlobe.ready(), null, { timeout: 20_000 });
+      await page.waitForTimeout(400);
+    };
+    // Without a route the menu leads to the list of ports.
+    await page.tap('.menu-button');
+    expect((await text('.bound-for')) === 'None', `the menu says "${await text('.bound-for')}" about the route`);
+    await page.tap('.sheet [data-do=route]');
+    await layout('no route');
+    await shot('route-none');
+    await page.tap('#route [data-do=closeSheets]');
+
+    // Found by its name, and sailed to from its card.
+    await page.tap('.find-button');
+    await type('fujairah');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.shipGlobe.globe.weather === 1, null, { timeout: 20_000 });
+    await settled(page);
+    await layout('a port to sail to');
+    await shot('route-port');
+    await page.tap('[data-do=sail]');
+    await page.waitForFunction(() => window.shipGlobe.settings.route && window.shipGlobe.globe.weather === 0, null, { timeout: 20_000 });
+    await flown();
+    expect(/^To Fujairah, \d,\d{3} nm\n\w{3} \d+ \w{3}, \d\d:00 UTC$/.test(await text('.note')), `after Sail here the app says "${await text('.note')}"`);
+    expect((await page.locator('.goal').count()) === 1 && (await text('.goal')) === 'Fujairah', 'there is no mark at the port');
+    await layout('the route on the planet');
+    await shot('route-planet');
+
+    // The card of the ship.
+    await page.tap('.ship-button');
+    await flown();
+    await settled(page);
+    const short = await miles('.bound');
+    expect(short > 6000 && short < 9000 && /^To Fujairah/.test(await text('.bound')), `the card says "${await text('.bound')}"`);
+    await layout('the card with a route');
+    await shot('route-card');
+    await page.tap('.bound');
+    await page.waitForSelector('#route:visible');
+    await layout('the route');
+    await shot('route-sheet');
+    expect((await text('#route h2')) === 'To Fujairah' && Math.abs((await miles('#route .left')) - short) < 3, `the sheet says "${await text('#route h2')}, ${await text('#route .left')}"`);
+    expect(/bridge has the real route/.test(await text('#route p')), 'the sheet does not say that the bridge has the real route');
+    const times = async () => ({ ship: await text('.by-ship'), port: await text('.by-port'), utc: await text('.by-utc') });
+    const before = await times();
+    expect(/UTC−\d$/.test(before.ship) && /UTC\+4$/.test(before.port) && /:00$/.test(before.utc), `arrival is ${JSON.stringify(before)}`);
+    await page.tap('.stepper [data-do=ahead]');
+    await page.tap('.stepper [data-do=ahead]');
+    const later = await times();
+    expect(later.ship !== before.ship && later.port === before.port && (await page.evaluate(() => window.shipGlobe.settings.shipTime)) !== null, `an hour later on board the arrival is ${JSON.stringify(later)}`);
+    // The average of the made-up voyage, then one that the owner types.
+    expect(/^The average/.test(await text('#route .by')) && /^\d+\.\d$/.test(await page.getAttribute('#route-speed', 'placeholder')), `the speed is "${await page.getAttribute('#route-speed', 'placeholder')}", ${await text('#route .by')}`);
+    await page.fill('#route-speed', '99');
+    expect(/between 1 and 40/.test(await text('#route .wrong')) && (await route()).speedKn === null, 'a speed of 99 knots is taken');
+    await page.fill('#route-speed', '8,5');
+    expect((await route()).speedKn === 8.5 && (await times()).utc !== before.utc && (await text('#route .wrong')) === '', 'a typed speed changes nothing');
+    await page.fill('#route-speed', '');
+    expect((await route()).speedKn === null && (await times()).utc === before.utc, 'without a typed speed the average is not back');
+
+    // Around the Cape instead of through Suez.
+    await page.tap('#route label:has([name=suez])');
+    await page.waitForFunction((short) => Number(window.seen('#route .left').replace(/[^\d]/g, '')) > short + 1500, short, { timeout: 15_000 }).catch(() => problems.push('without Suez the way is no longer'));
+    await page.locator('#route').evaluate((e) => (e.scrollTop = 1e4));
+    await shot('route-sheet-end');
+    await page.tap('#route [data-do=closeSheets]');
+    await flown();
+    await shot('route-cape');
+    // A port that lies inside of what is avoided: the switch goes back, and the app says why.
+    await page.tap('.menu-button');
+    expect((await text('.bound-for')) === 'Fujairah', `the menu says "${await text('.bound-for')}" about the route`);
+    await page.tap('.sheet [data-do=route]');
+    await page.tap('#route label:has([name=suez])');
+    await page.waitForFunction(() => !window.shipGlobe.settings.avoid.suez, null, { timeout: 15_000 });
+    await page.tap('#route [data-do=closeSheets]');
+    await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: 39.15, lat: 21.45, name: 'Jeddah', country: 'Saudi Arabia' }));
+    await flown();
+    await page.tap('.menu-button');
+    await page.tap('.sheet [data-do=route]');
+    await page.tap('#route label:has([name=suez])');
+    await page.waitForFunction(() => /without the Red Sea/.test(window.seen('#route .wrong')), null, { timeout: 15_000 });
+    expect(!(await page.isChecked('#route [name=suez]')) && !(await page.evaluate(() => window.shipGlobe.settings.avoid.suez)), 'the switch stays on although there is no such way');
+    await layout('no way without Suez');
+    await page.tap('#route [data-do=closeSheets]');
+
+    // To Rotterdam, straight from the list of ports.
+    await page.tap('.menu-button');
+    await page.tap('.sheet [data-do=route]');
+    await page.tap('#route [data-do=remove]');
+    expect((await route()) === null, 'the route is still there');
+    await page.waitForTimeout(300);
+    expect((await page.locator('.goal').count()) === 0 && (await text('.bound')) === '', 'the map or the card still has a route that was removed');
+    await page.tap('.menu-button');
+    await page.tap('.sheet [data-do=route]');
+    await page.tap('#route [data-do=port]');
+    await page.waitForSelector('#find:visible');
+    expect(/bound for/.test(await text('.find-note')), `the list of ports says "${await text('.find-note')}"`);
+    await sailTo('rotterd', 'Rotterdam');
+    await flown();
+
+    // A finger moves it.
+    const rings = () => page.locator('.ring').evaluateAll((all) => all.filter((e) => e.style.opacity !== '0').map((e) => ((b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2, wide: b.width, moved: e.classList.contains('moved') }))(e.getBoundingClientRect())));
+    await page.tap('.menu-button');
+    await page.tap('.sheet [data-do=route]');
+    await page.tap('#route [data-do=move]');
+    await flown();
+    const [ring, ...more] = await rings();
+    expect(ring && !ring.moved && !more.length && ring.wide >= 48, `the unmoved route has the rings ${JSON.stringify([ring, ...more])}`);
+    await layout('moving the route');
+    await shot('route-moving');
+    const straight = await miles('.mover-now');
+    const cdp = await page.context().newCDPSession(page);
+    const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+    const drag = async (from, dx, dy, middle = async () => {}) => {
+      await finger('touchStart', from.x, from.y);
+      for (let i = 1; i <= 8; i++) {
+        await finger('touchMove', from.x + (dx * i) / 8, from.y + (dy * i) / 8);
+        await page.waitForTimeout(60);
+      }
+      await middle();
+      await finger('touchEnd');
+      await page.waitForTimeout(700);
+    };
+    const centre = () => page.evaluate(() => window.shipGlobe.map.getCenter());
+    const still = await centre();
+    await drag(ring, 0, 70, async () => {
+      expect((await route()).via.length === 0, 'the route is moved before the finger lets go');
+      expect((await miles('.mover-now')) > straight, 'the line does not follow the finger');
+      await shot('route-held');
+    });
+    const { via } = await route();
+    expect(via.length === 1 && (await miles('.mover-now')) > straight + 20, `after the drag the route goes through ${JSON.stringify(via)}, ${await text('.mover-now')}`);
+    expect((await centre()).lat === still.lat, 'the map moves with the ring');
+    const three = await rings();
+    expect(three.filter((r) => r.moved).length === 1 && three.length === 3, `after one move there are the rings ${JSON.stringify(three)}`);
+    await shot('route-moved');
+    // Beside the rings a finger moves the map, and a tap opens nothing.
+    const { width, height } = page.viewportSize();
+    await touch(page, [[[width * 0.5, height * 0.2], [width * 0.5 - 60, height * 0.2]]]);
+    await flown();
+    expect(Math.abs((await centre()).lng - still.lng) > 1 && (await route()).via.length === 1, 'beside the rings the map does not move');
+    // A tap on the moved point takes it away, and Undo brings it back.
+    const point = (await rings()).find((r) => r.moved);
+    await finger('touchStart', point.x, point.y);
+    await finger('touchEnd');
+    await page.waitForTimeout(700);
+    expect((await route()).via.length === 0 && Math.abs((await miles('.mover-now')) - straight) <= 2, `a tap on the moved point leaves ${JSON.stringify((await route()).via)}`);
+    await page.tap('[data-do=undoMove]');
+    await page.waitForTimeout(700);
+    expect((await route()).via.length === 1, 'Undo does not bring the point back');
+    await page.tap('[data-do=undoMove]');
+    await page.waitForTimeout(700);
+    expect((await route()).via.length === 0 && (await page.isDisabled('[data-do=undoMove]')), 'Undo does not go back to the beginning');
+    // Android's Back button ends it.
+    expect((await page.evaluate(() => window.shipGlobe.back())) && !(await page.isVisible('.mover')), 'Back does not end moving the route');
+    await page.waitForTimeout(400);
+    expect((await rings()).length === 0 && !!(await route()), 'after Back there are rings, or no route');
+
+    // Nobody knows where the ship is.
+    await page.evaluate(() => {
+      window.shipGlobe.watch.at = () => null;
+      window.shipGlobe.desk.open();
+    });
+    expect(/^Nobody knows where your ship is/.test(await text('#route .left')) && /Not yet/.test(await text('.by-utc')) && (await text('#route .by')) === '', `without a position the sheet says "${await text('#route .left')}, ${await text('.by-utc')}, ${await text('#route .by')}"`);
+    await layout('the route of a lost ship');
+
+    // It is still there when the app starts again.
+    await page.reload();
+    await opened(page);
+    expect((await route()).to.name === 'Rotterdam' && (await page.locator('.goal').count()) === 1, 'a new start loses the route');
+    await page.evaluate(() => window.shipGlobe.desk.open());
+    await page.tap('#route [data-do=remove]');
+    await page.waitForTimeout(300);
+  },
   /** The day, night and red screens. In red there is nothing green or blue anywhere on the page. */
   async light(page, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
@@ -861,6 +1069,20 @@ const STEPS = {
     problems.push(...(await dimText(page)));
     await shot('light-red');
     await page.keyboard.press('Escape');
+    // With a route, its sheet and its rings.
+    await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: 4.05, lat: 51.96, name: 'Rotterdam' }));
+    await page.evaluate(() => window.shipGlobe.desk.open());
+    await page.waitForTimeout(500);
+    await onlyRed('the route');
+    problems.push(...(await dimText(page)));
+    await shot('red-route');
+    await page.locator('#route').evaluate((e) => (e.scrollTop = 1e4));
+    await page.tap('#route [data-do=move]');
+    await page.waitForFunction(() => document.querySelector('.ring') && window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await onlyRed('the rings');
+    problems.push(...(await dimText(page)));
+    await shot('red-moving');
+    await page.tap('[data-do=moveDone]');
     for (const layer of ['wind', 'waves', 'rain', 'clouds', 'air']) {
       await look(page, { lon: -40, lat: 45, closer: 2.4, layer, pressure: layer === 'wind' });
       await onlyRed(layer);
@@ -1527,7 +1749,7 @@ const APP = {
 
     await page.tap('.menu-button');
     expect((await text('.recording')) === 'Paused', `the menu says that the recorder is "${await text('.recording')}"`);
-    expect((await entries()) === "Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name and look of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
+    expect((await entries()) === "Route,Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name and look of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
     await layout('the menu ashore');
     await shot('menu-ashore');
     await page.tap('[data-do=recorder]');
@@ -1706,11 +1928,11 @@ Object.assign(APP, {
 const PLAN = {
   phone: ['planet', 'rest', 'controls', 'smoothness', 'deck', 'leave', 'paint'],
   fresh: ['lines'],
-  wide: ['planet', 'weather', 'find', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
+  wide: ['planet', 'weather', 'find', 'route', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
   short: ['layout'],
   small: ['decks', 'resets', 'nothing'],
   tablet: ['planet', 'controls', 'deck', 'leave'],
-  tall: ['planet', 'find', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
+  tall: ['planet', 'find', 'route', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
   start: Object.keys(STARTS),
   app: Object.keys(APP),
 };

@@ -45,6 +45,8 @@ const NEAR = 0.3;
 const DIVE = 7;
 /** The map's own limit: a little further than that on the largest tablet. */
 export const CLOSEST_ZOOM = 9.8;
+/** The planet becomes no smaller than at this zoom. */
+export const FURTHEST_ZOOM = -2;
 
 /** The next view closer to a place, or null when the map has none. */
 export const viewAfter = (size: number): number | null => VIEWS.find((view) => view > size + NEAR) ?? null;

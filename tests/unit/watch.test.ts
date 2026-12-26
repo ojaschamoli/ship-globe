@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Fix, PositionSource, Status } from '../../src/native/position';
+import { Way } from '../../src/route/way';
 import type { Point } from '../../src/ship/track';
 import { ShipWatch } from '../../src/ship/watch';
 
@@ -152,5 +153,43 @@ describe('the way the ship has come', () => {
     track.push({ time: NOW + 120_000, lat: 0.1, lon: 0, speedKn: null, course: null });
     await tell({ ship: fix({ time: NOW + 120_000, lat: 0.1, source: 'typed' }) });
     expect(Math.max(...watch.line.flatMap((piece) => piece.points.map(([, lat]) => lat)))).toBeCloseTo(0.1);
+  });
+});
+
+describe('the route', () => {
+  test('is the line ahead of the ship, all the way to the port', async () => {
+    const { source, tell } = device(sailed(10));
+    const watch = new ShipWatch(source);
+    await tell({ ship: fix() });
+    watch.way = new Way([[-1, 0], [2, 0], [2, 3]]);
+    expect(watch.line.at(-1)).toEqual({ points: [[0, 0, 0], [2, 0, expect.closeTo(120, 1)], [2, 3, expect.closeTo(300, 1)]], known: true });
+    // It goes on from where the ship is, a little beside it as well.
+    await tell({ ship: fix({ lon: 0.5, lat: 0.02 }) });
+    const ahead = watch.line.at(-1)!.points;
+    expect(ahead[0].slice(0, 2)).toEqual([0.5, 0.02]);
+    expect(ahead.at(-1)!.slice(0, 2)).toEqual([2, 3]);
+    watch.way = null;
+    expect(watch.line.at(-1)!.points.at(-1)![1]).toBeCloseTo(0.02, 1);
+  });
+
+  test('goes on across 180° with the longitudes of the ship', async () => {
+    const { source, tell } = device();
+    const watch = new ShipWatch(source);
+    await tell({ ship: fix({ lon: -179.5, lat: 40, course: 270 }) });
+    watch.way = new Way([[-170, 40], [-179, 40], [178, 40], [175, 40]]);
+    expect(watch.line.at(-1)!.points.map(([lon]) => lon)).toEqual([-179.5, -182, -185]);
+  });
+});
+
+describe('the track for the average speed', () => {
+  test('has the saved positions and the newest one', async () => {
+    const { source, tell } = device(sailed(1));
+    const watch = new ShipWatch(source);
+    expect(watch.track).toEqual([]);
+    await tell({ ship: fix({ time: NOW + 60_000, lon: 0.0033 }) });
+    expect(watch.track).toHaveLength(14);
+    expect(watch.track.at(-1)).toMatchObject({ time: NOW + 60_000, lon: 0.0033 });
+    await tell({ ship: fix() });
+    expect(watch.track).toHaveLength(13);
   });
 });

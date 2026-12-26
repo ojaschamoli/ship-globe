@@ -27,6 +27,8 @@ export const ICONS = {
   close: icon('<path d="m6 6 12 12M18 6 6 18" stroke-width="2.200"/>'),
   /** For another forecast in place of this one. */
   swap: icon('<path d="M4 8.500h15l-3.700-3.700M20 15.500H5l3.700 3.700" stroke-width="2.200"/>'),
+  minus: icon('<path d="M5 12h14" stroke-width="2.200"/>'),
+  plus: icon('<path d="M5 12h14M12 5v14" stroke-width="2.200"/>'),
   fold: icon('<path d="m5 9 7 6.500L19 9" stroke-width="2.200"/>'),
   play: icon('<path d="M7.500 4.500v15l12-7.500Z" fill="currentColor"/>'),
   pause: icon('<path d="M8 5v14M16 5v14" stroke-width="4"/>'),

@@ -15,6 +15,7 @@ export const OFFERS = {
   notSailed: "I'm ashore",
   leave: "I've left it",
   join: "I've joined a ship",
+  sail: 'Sail here',
 };
 export type Offer = keyof typeof OFFERS;
 

@@ -1,4 +1,5 @@
 import type { PositionSource, Status } from '../native/position';
+import type { Way } from '../route/way';
 import { lastFix, seaAhead, shipAt, wayAhead, type ShipNow } from './estimate';
 import { TrackLine, type Piece, type Point } from './track';
 
@@ -16,6 +17,7 @@ export class ShipWatch {
   /** Sea miles until the ship would meet land. */
   private room = Infinity;
   private isSea: ((lon: number, lat: number) => boolean) | null = null;
+  private bound: Way | null = null;
   private points: Point[] = [];
   private saved = new TrackLine([]);
   /** From the newest saved position to the ship. */
@@ -37,6 +39,19 @@ export class ShipWatch {
   set sea(isSea: (lon: number, lat: number) => boolean) {
     this.isSea = isSea;
     this.measure();
+  }
+
+  /** The way to the next port, if the owner has chosen one. */
+  set way(way: Way | null) {
+    this.bound = way;
+    this.measure();
+  }
+
+  /** The saved positions and the newest one, oldest first. */
+  get track(): Point[] {
+    const ship = lastFix(this.status);
+    const saved = this.points.at(-1);
+    return ship && !(saved && saved.time >= ship.time) ? [...this.points, ship] : this.points;
   }
 
   /** The right time, also when the clock of the device is wrong. */
@@ -75,7 +90,8 @@ export class ShipWatch {
     const newest = this.points.at(-1);
     this.last = new TrackLine(ship && newest && newest.time < ship.time ? [newest, ship] : [], true);
     this.room = ship && this.isSea ? seaAhead(ship, this.isSea) : Infinity;
-    const ahead = ship ? wayAhead(ship, this.room).map(([lon, lat, miles]): [number, number, number] => [lon, lat, miles + this.last.miles]) : [];
+    const way = ship && (this.bound?.from(ship).points ?? wayAhead(ship, this.room));
+    const ahead = (way ?? []).map(([lon, lat, miles]): [number, number, number] => [lon, lat, miles + this.last.miles]);
     this.line = [...this.saved.pieces, ...this.last.pieces, { points: ahead, known: true }];
   }
 }
