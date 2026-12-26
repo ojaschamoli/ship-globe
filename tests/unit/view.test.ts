@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { CLOSEST_ZOOM, journeyFor, planetZoom, VIEWS, zoomFor } from '../../src/map/journey';
-import { aimBelow, around, isClear, nearestView, Outlook, sizeFor, viewBox } from '../../src/map/view';
+import { CLOSEST, CLOSEST_ZOOM, journeyFor, planetZoom, VIEWS, zoomFor } from '../../src/map/journey';
+import { aimBelow, around, glide, isClear, nearestView, Outlook, replaySize, sizeFor, viewBox } from '../../src/map/view';
 
 const [WIDE, HIGH] = [1280, 700];
 const size = ({ west, south, east, north }: ReturnType<typeof viewBox>) => [east - west, north - south];
@@ -153,5 +153,40 @@ describe('the closest view to what is asked for', () => {
     expect(planetZoom(nearest(60, -20).zoom, 60)).toBeCloseTo(-2, 6);
     expect(nearest(0, 20).zoom).toBe(CLOSEST_ZOOM);
     expect(Math.abs(nearest(90, 0).lat)).toBeLessThan(86);
+  });
+});
+
+describe('the view of a replay', () => {
+  test('has the planet close by on a long voyage, and the coasts on a short one', () => {
+    expect(replaySize(60)).toBe(0.5);
+    expect(replaySize(36)).toBe(0.5);
+    // Between the planet and the map there is nothing good to look at.
+    expect(replaySize(12)).toBe(1.2);
+    expect(replaySize(2)).toBeCloseTo(sizeFor(2), 9);
+    expect(replaySize(0.01)).toBe(CLOSEST);
+  });
+
+  test('glides after the ship, the short way round', () => {
+    let here = { lon: 179, lat: 10 };
+    const ship = { lon: 181, lat: 12 };
+    const first = glide(here, ship, 1 / 60);
+    expect(first.lon).toBeGreaterThan(179);
+    expect(first.lon).toBeLessThan(179.4);
+    for (let i = 0; i < 60; i++) here = glide(here, ship, 1 / 60);
+    expect(Math.abs(here.lon - 181)).toBeLessThan(0.02);
+    expect(Math.abs(here.lat - 12)).toBeLessThan(0.02);
+    expect(glide({ lon: -179, lat: 0 }, { lon: 539, lat: 0 }, 10).lon).toBeCloseTo(-181, 6);
+  });
+
+  test('does as much in one long step as in many short ones, and never too much', () => {
+    const [from, to] = [{ lon: 0, lat: 0 }, { lon: 30, lat: 0 }];
+    let here = from;
+    for (let i = 0; i < 10; i++) here = glide(here, to, 0.02);
+    expect(glide(from, to, 0.2).lon).toBeCloseTo(here.lon, 6);
+    expect(glide(from, to, 1000).lon).toBeCloseTo(30, 6);
+  });
+
+  test('stays off the poles', () => {
+    expect(glide({ lon: 0, lat: 79 }, { lon: 0, lat: 88 }, 100).lat).toBe(80);
   });
 });

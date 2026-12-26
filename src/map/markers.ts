@@ -119,9 +119,12 @@ export class GoalMarker {
   private readonly name: HTMLElement;
   private shown = false;
 
-  constructor(private readonly map: GlobeMap) {
+  constructor(
+    private readonly map: GlobeMap,
+    kind = 'goal',
+  ) {
     const element = document.createElement('div');
-    element.className = 'goal';
+    element.className = kind;
     element.innerHTML = '<i></i><span></span>';
     this.name = element.querySelector('span')!;
     this.marker = new Marker({ element, opacityWhenCovered: '0' }).setLngLat([0, 0]);

@@ -37,14 +37,15 @@ const INK = /* glsl */ `#version 300 es
 precision highp float;
 in float v_side, v_ahead;
 out vec4 color;
-uniform float u_half, u_core, u_perMile, u_guess;
+uniform float u_half, u_core, u_perMile, u_guess, u_sailed, u_past;
 void main() {
+  if (u_past > 0.0 && v_ahead > 0.0) discard;
   float away = abs(v_side) * u_half;
   float core = 1.0 - smoothstep(u_core - 0.6, u_core + 0.6, away);
   float edge = 1.0 - smoothstep(u_core + 0.6, u_half, away);
   if (v_ahead > 0.0 || u_guess > 0.0) {
-    // Dashes start at the ship and move along with it.
-    float s = mod(v_ahead * u_perMile, 13.0);
+    // Dashes start at the ship and move along with it. In a replay the ship is fast, and they stay where they are.
+    float s = mod((v_ahead + u_past * u_sailed) * u_perMile, 13.0);
     float dash = smoothstep(0.0, 1.0, s) - smoothstep(7.0, 8.0, s);
     core *= dash;
     edge *= dash;
@@ -59,6 +60,8 @@ export class RouteLayer implements CustomLayerInterface {
   readonly type = 'custom' as const;
   /** Sea miles from where the line begins to count to the ship that is shown. */
   sailed = 0;
+  /** The line ends at the ship. */
+  past = false;
 
   private gl?: WebGL2RenderingContext;
   private ribbon?: MapProgram;
@@ -103,7 +106,7 @@ export class RouteLayer implements CustomLayerInterface {
     drawOver(gl);
     const { clientWidth, clientHeight } = gl.canvas as HTMLCanvasElement;
     const perDegree = (512 * 2 ** this.map.getZoom()) / 360 / Math.cos((this.map.getCenter().lat * Math.PI) / 180);
-    const program = this.ribbon!.use(args).vec('u_screen', [clientWidth, clientHeight]).num('u_sailed', this.sailed).num('u_perMile', perDegree / 60);
+    const program = this.ribbon!.use(args).vec('u_screen', [clientWidth, clientHeight]).num('u_sailed', this.sailed).num('u_past', this.past ? 1 : 0).num('u_perMile', perDegree / 60);
     program.num('u_half', 3.4).num('u_core', 1.25);
     const flat = args.shaderData.variantName === 'mercator' || args.defaultProjectionData.projectionTransition < 0.999;
     gl.bindVertexArray(this.shape!);

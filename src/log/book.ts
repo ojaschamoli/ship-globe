@@ -68,7 +68,7 @@ function told({ voyage, change = {} }: Entry): Voyage {
 
 function together(a: Shown, b: Voyage): Shown {
   const [miles, hours] = [a.miles + b.miles, a.hours + b.hours];
-  return { ...a, to: b.to, arrived: b.arrived, miles, hours, averageKn: hours ? miles / hours : 0, unseen: a.unseen + b.unseen, crossings: [...a.crossings, ...b.crossings], stop: a.to };
+  return { ...a, to: b.to, arrived: b.arrived, span: [a.span[0], b.span[1]], miles, hours, averageKn: hours ? miles / hours : 0, unseen: a.unseen + b.unseen, crossings: [...a.crossings, ...b.crossings], stop: a.to };
 }
 
 /**

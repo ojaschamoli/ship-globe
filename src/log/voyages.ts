@@ -14,6 +14,8 @@ export interface Voyage {
   departed: number;
   /** Null while the ship is on its way. */
   arrived: number | null;
+  /** The times of its first and its last position in the track. */
+  span: [first: number, last: number];
   /** Sea miles. */
   miles: number;
   /** Under way, without the time that the ship lay still. */
@@ -68,7 +70,7 @@ const CANALS = [
 ];
 
 /** Where the ship lay still. */
-interface Stop {
+export interface Stop {
   /** Its first and its last position there. */
   first: number;
   last: number;
@@ -79,14 +81,14 @@ interface Stop {
 const knots = (a: Point, b: Point): number => (between(a, b).miles * HOUR) / Math.max(1, b.time - a.time);
 
 /** Without the single positions that no ship can have been at. */
-function believable(track: Point[]): Point[] {
+export function believable(track: Point[]): Point[] {
   return track.filter((p, i) => {
     const [before, after] = [track[i - 1], track[i + 1]];
     return !before || !after || !(knots(before, p) > FASTEST && knots(p, after) > FASTEST && knots(before, after) <= FASTEST);
   });
 }
 
-function stopsIn(track: Point[]): Stop[] {
+export function stopsIn(track: Point[]): Stop[] {
   const stops: Stop[] = [];
   const near = (a: Place, b: Place): boolean => Math.abs(a.lat - b.lat) * 60 <= SWING && between(a, b).miles <= SWING;
   for (let i = 0; i < track.length; i++) {
@@ -210,12 +212,13 @@ function arrival(track: Point[], first: number): number {
 function measure(track: Point[], stops: Stop[], first: number, stop: Stop | null, from: string | null, to: string | null): Voyage {
   const departed = departure(track, first);
   const arrived = stop && arrival(track, stop.first);
+  const end = stop ? stop.first : track.length - 1;
   let [miles, time, unseen] = [0, 0, 0];
   const crossings: Crossing[] = [];
   /** The next crossing of the equator and of the date line counts. */
   const armed = [true, true];
   let next = 0;
-  for (let i = first; i < (stop ? stop.first : track.length - 1); i++) {
+  for (let i = first; i < end; i++) {
     const [a, b] = [track[i], track[i + 1]];
     while (next < stops.length && stops[next].last <= i) next++;
     if (next === stops.length || i < stops[next].first) {
@@ -236,5 +239,5 @@ function measure(track: Point[], stops: Stop[], first: number, stop: Stop | null
       crossings.push({ what, ms: a.time + (before / (before - after)) * (b.time - a.time) });
     });
   }
-  return { from, to, departed, arrived, miles, hours: time / HOUR, averageKn: time > 0 ? (miles * HOUR) / time : 0, unseen: unseen / HOUR, crossings };
+  return { from, to, departed, arrived, span: [track[first].time, track[end].time], miles, hours: time / HOUR, averageKn: time > 0 ? (miles * HOUR) / time : 0, unseen: unseen / HOUR, crossings };
 }

@@ -6,6 +6,7 @@ import { Globe } from './globe';
 import { Book, type Port } from './log/book';
 import { catchUp, onBoard } from './log/catch-up';
 import { portFinder } from './log/ports';
+import { Replay } from './log/replay';
 import { diving, zoomFor } from './map/journey';
 import { OwnerMarker, PinMarker, SHIP_PIXELS, ShipMarker } from './map/markers';
 import { seaFrom } from './map/sea';
@@ -14,6 +15,7 @@ import { browserDevice, openDevice } from './native/device';
 import { openPosition } from './native/position';
 import { browserSaver, openSaver, type Saving } from './native/saver';
 import { LEVELS, Quality, startRatio } from './quality';
+import { ReplayDesk } from './replay-desk';
 import { RouteDesk } from './route-desk';
 import { choose, joinShip, leaveShip, settings } from './settings';
 import { lastFix, typedFix, type ShipNow } from './ship/estimate';
@@ -282,6 +284,11 @@ export async function start(): Promise<void> {
     },
     catchUp: async () => catchUp(book, position.track, await (ports ??= loadPlaces().then(portFinder)), settings),
     goal: () => settings.route?.to.name ?? null,
+    film: async (voyage) => Replay.of(await position.track(...voyage.span), voyage),
+    run(film, title, voyage) {
+      if (view.open) leaveShipView();
+      replay.open(film, title, voyage);
+    },
     recording: () => watch.status.recording,
     now: () => watch.now(),
   });
@@ -321,10 +328,18 @@ export async function start(): Promise<void> {
     mapInSight: () => opened && !view.active,
     ended: (route) => book.wasBound(settings.joined, route, watch.now()),
   });
+  const replay = new ReplayDesk({
+    screen: document.getElementById('screen')!,
+    globe, marker, ui,
+    closed() {
+      line = null;
+      logSheet.back();
+    },
+  });
 
   /** One view closer to the ship. After the closest one on the map comes Ship view. */
   function goToShip(): void {
-    if (desk.moving) return;
+    if (desk.moving || replay.on) return;
     const ship = watch.at(clock.time);
     if (!ship) return watch.status.mode === 'left' ? welcome.open('') : positionSheet.open(null);
     setPlace(null);
@@ -368,7 +383,7 @@ export async function start(): Promise<void> {
 
   /** What lies on top goes first: a sheet, a tapped place, then one view further out. */
   back = () => {
-    if (ui.sheets.close() || desk.done() || ui.closeOthers()) return true;
+    if (ui.sheets.close() || replay.close() || desk.done() || ui.closeOthers()) return true;
     if (view.open) {
       leaveShipView();
       return true;
@@ -379,14 +394,14 @@ export async function start(): Promise<void> {
   };
 
   map.on('click', ({ lngLat }) => {
-    if (globe.weather < 0.5 || desk.moving) return;
+    if (globe.weather < 0.5 || desk.moving || replay.on) return;
     const { lng, lat } = lngLat.wrap();
     setPlace({ lon: lng, lat });
   });
 
   // Whoever pinches closer than any view of the map wants to see the ship itself.
   map.on('zoom', ({ originalEvent }) => {
-    const ship = originalEvent && !view.open && !desk.moving && watch.at(clock.time);
+    const ship = originalEvent && !view.open && !desk.moving && !replay.on && watch.at(clock.time);
     if (!ship || !diving(globe.size, globe.sees(ship.lon, ship.lat), ship.speedKn >= UNDER_WAY)) return;
     // The fingers are still on the map, but it no longer listens to them.
     map.stop();
@@ -426,6 +441,18 @@ export async function start(): Promise<void> {
       clock.setRange((range = next));
       daysAt = -Infinity;
     }
+    if (now - sunLookedAt > SUN) {
+      sunLookedAt = now;
+      light.look(sunAt(watch.now()));
+      if (opened && !replay.on) light.explain();
+    }
+    // While the past runs, the clock and everything about the present stand still. Ship view leaves first.
+    if (replay.on && !view.active) {
+      const moving = replay.frame(seconds);
+      draw(now, moving);
+      if (moving && quality.tick(seconds)) globe.setQuality(LEVELS[quality.level]);
+      return;
+    }
     const before = clock.time;
     clock.pace = view.open ? PACE.ship : PACE.map;
     clock.tick(seconds, view.open ? !outlook.waits : !globe.waiting(before));
@@ -439,11 +466,6 @@ export async function start(): Promise<void> {
       known = !!here;
       daysAt = now;
       ui.setRange(range, daylight(range, sunUp, 20 * MINUTE));
-    }
-    if (now - sunLookedAt > SUN) {
-      sunLookedAt = now;
-      light.look(sunAt(watch.now()));
-      if (opened) light.explain();
     }
     desk.update();
     if (watch.line !== line) globe.route.setPieces((line = watch.line));
@@ -480,14 +502,18 @@ export async function start(): Promise<void> {
       writtenAt = now;
       writeNumbers(time);
     }
-    // The planet stands still: draw it once a second to save the battery. The weather moves.
+    // The planet stands still, but the weather moves.
     const moving = globe.weather > 0 || clock.playing || desk.moving || !opened || now - fadedAt < 1500;
-    if (!covers && (moving || now - drawnAt > 1000)) {
-      drawnAt = now;
-      map.triggerRepaint();
-    }
+    if (!covers) draw(now, moving);
     if (opened && !view.active && (moving || map.isMoving()) && quality.tick(seconds)) globe.setQuality(LEVELS[quality.level]);
     if (!opened && globe.ready) open();
+  }
+
+  /** Draws the map again. While it stands still, once a second saves the battery. */
+  function draw(now: number, moving: boolean): void {
+    if (!moving && now - drawnAt <= 1000) return;
+    drawnAt = now;
+    map.triggerRepaint();
   }
 
   function writeNumbers(time: number): void {
@@ -543,7 +569,7 @@ export async function start(): Promise<void> {
 
   Object.assign(window, {
     shipGlobe: {
-      map, globe, store, watch, clock, quality, keeper, back, view, outlook, settings, desk,
+      map, globe, store, watch, clock, quality, keeper, back, view, outlook, settings, desk, replay,
       get journey() {
         return globe.journey;
       },

@@ -1,3 +1,4 @@
+import { eastward } from '../ship/rhumb';
 import type { Box } from '../weather/grid';
 import { CLOSEST, CLOSEST_ZOOM, FURTHEST_ZOOM, planetZoom, VIEWS, weatherAmount, zoomFor, type Journey } from './journey';
 
@@ -123,6 +124,24 @@ const [LAST_PLANET, FIRST_MAP] = [1.2, 2.3];
 export function sizeFor(radius: number): number {
   const size = Math.log2((FILLED * 180) / Math.PI / Math.max(radius, 0.01));
   return size < FIRST_MAP ? Math.min(LAST_PLANET, Math.max(0, size)) : Math.min(CLOSEST, size);
+}
+
+/** On a long voyage, a replay shows the planet a little larger than the screen. */
+const REPLAY = 0.5;
+
+/** How much closer than the whole planet the replay of such a voyage is. @param radius degrees from its middle to its furthest place */
+export const replaySize = (radius: number): number => Math.max(REPLAY, sizeFor(radius));
+
+/** The map gets this many times closer to the ship, in powers of e, in each second. */
+const EAGER = 6;
+/** Closer to a pole, the map would spin. */
+const HIGHEST = 80;
+
+/** Where the middle of the map is after so many seconds of gliding to a place. Longitudes may run past 180. */
+export function glide(from: { lon: number; lat: number }, to: { lon: number; lat: number }, seconds: number): { lon: number; lat: number } {
+  const share = 1 - Math.exp(-EAGER * seconds);
+  const lat = Math.min(HIGHEST, Math.max(-HIGHEST, to.lat));
+  return { lon: from.lon + eastward(from.lon, to.lon) * share, lat: from.lat + (lat - from.lat) * share };
 }
 
 /** The view zooms while it changes by more than this... */

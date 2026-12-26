@@ -139,6 +139,7 @@ describe('a port that was only a stop', () => {
     expect(voyage.miles).toBeCloseTo(parts[0].miles + parts[1].miles, 5);
     expect(voyage.hours).toBeCloseTo(parts[0].hours + parts[1].hours, 5);
     expect(voyage.averageKn).toBeCloseTo(12, 0);
+    expect(voyage.span).toEqual([parts[1].span[0], parts[0].span[1]]);
     expect(ways(update(book, back(trip)))).toEqual([['Eastport', 'Westport'], ['Westport', 'Eastport']]);
   });
 

@@ -22,6 +22,17 @@ export function sunDirection(ms: number): Vec3 {
   return [Math.sin(lon) * cosLat, sinLat, Math.cos(lon) * cosLat];
 }
 
+/** Degrees that the sun is east of a place at ten in the morning. */
+const MORNING = 30;
+
+/** The sky of that day, turned around the poles until it is morning at a longitude. */
+export function morningSky(ms: number, lon: number): { sun: Vec3; turn: number } {
+  const [x, y, z] = sunDirection(ms);
+  const cosLat = Math.hypot(x, z);
+  const to = (lon + MORNING) * RAD;
+  return { sun: [Math.sin(to) * cosLat, y, Math.cos(to) * cosLat], turn: skyRotation(ms) + Math.atan2(x, z) - to };
+}
+
 /** How high the middle of the sun stands over the horizon of a place, in degrees. */
 export function sunAltitude(ms: number, lon: number, lat: number): number {
   const [x, y, z] = sunDirection(ms);

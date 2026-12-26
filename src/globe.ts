@@ -1,7 +1,7 @@
-import { LngLat, Map as GlobeMap, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
+import { LngLat, Map as GlobeMap, setWorkerUrl, type GeoJSONSource, type PaddingOptions } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { skyRotation, sunDirection } from './astro/sun';
+import { morningSky, skyRotation, sunDirection } from './astro/sun';
 import type { LightPictures } from './map/light-layer';
 import { FieldLayer } from './map/field-layer';
 import { FlowLayer } from './map/flow-layer';
@@ -9,8 +9,9 @@ import { CLOSEST, CLOSEST_ZOOM, FURTHEST_ZOOM, journeyFor, planetZoom, viewAfter
 import { LightLayer } from './map/light-layer';
 import { RouteLayer } from './map/route-layer';
 import { buildStyle, projectionFor } from './map/style';
-import { aimBelow, around, isClear, nearestView, Outlook, sizeFor, viewBox, type Strip, type View } from './map/view';
+import { aimBelow, around, glide, isClear, nearestView, Outlook, replaySize, sizeFor, viewBox, type Strip, type View } from './map/view';
 import { photoSize, type LEVELS } from './quality';
+import type { Piece } from './ship/track';
 import { LAYERS, type ColorLayerId } from './weather/layers';
 import { highsAndLows } from './weather/pressure';
 import type { LayerId } from './weather/sources';
@@ -21,6 +22,8 @@ setWorkerUrl(workerUrl);
 const HOUR = 3_600_000;
 /** The first picture waits this many milliseconds for its clouds. After that they fade in when they come. */
 const PATIENCE = 1200;
+/** How much of the weather map's dark base lies over the photos in a replay. */
+const VEIL = 0.45;
 
 /** The planet, its weather and the ship's way on it. */
 export class Globe {
@@ -41,6 +44,9 @@ export class Globe {
   /** What an open card leaves free of the map. Null when there is none in the way. */
   free: () => Strip | null = () => null;
 
+  /** How many pixels at the bottom of the map lie under the panel of a replay. */
+  covered = 0;
+
   private at?: { lon: number; lat: number };
   private readonly outlook = new Outlook();
   /** Where the map is flying to. */
@@ -51,6 +57,10 @@ export class Globe {
   private marked: Frame | null = null;
   /** Nothing to draw over the map yet, or no more. */
   private bare = false;
+  /** The view of the present, while a replay runs. */
+  private present: { lon: number; lat: number; size: number; following: boolean } | null = null;
+  /** How much closer than the whole planet the replay is. */
+  private pastSize = 0;
 
   constructor(
     private readonly box: HTMLElement,
@@ -145,6 +155,59 @@ export class Globe {
     this.tellStyle();
   }
 
+  /** Turns to a voyage of the past: the planet by day, without weather. */
+  beginReplay(pieces: Piece[], line: [lon: number, lat: number][]): void {
+    const { lng, lat } = this.map.getCenter();
+    this.present = { lon: lng, lat, size: this.size, following: this.following };
+    this.pastSize = replaySize(around(line).radius);
+    this.route.setPieces(pieces);
+    this.route.past = true;
+    this.light.clear(true);
+    this.field.weather = this.flow.weather = 0;
+    if (!this.styled) return;
+    this.markCentres(null);
+    this.orderLand();
+  }
+
+  /** To the ship of the replay. The map stays with it until the owner pushes it away. */
+  toReplay(lon: number, lat: number): void {
+    this.following = true;
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + this.pastSize, lat) }, { duration: 1800 });
+  }
+
+  /**
+   * A moment of the replay.
+   * @param seconds since the last picture
+   * @returns true when the map has moved
+   */
+  showReplay(time: number, ship: { lon: number; lat: number; miles: number }, seconds: number): boolean {
+    const { map, light } = this;
+    const { lng: lon, lat } = map.getCenter();
+    const next = this.following ? glide({ lon, lat }, ship, seconds) : { lon, lat };
+    // The panel can also change its height, when the device is turned.
+    const moves = !map.isMoving() && (this.pixels(next, { lon, lat }) > 0.05 || map.getPadding().bottom !== this.covered);
+    if (moves) this.shift(next.lon, next.lat);
+    this.route.sailed = ship.miles;
+    this.weather = weatherAmount(planetZoom(map.getZoom(), map.getCenter().lat), this.journey);
+    light.weather = VEIL * this.weather;
+    // Wherever the owner looks, it is morning.
+    const { sun, turn } = morningSky(time, map.getCenter().lng);
+    light.setTime(sun, turn);
+    this.tellStyle();
+    return moves;
+  }
+
+  /** Back to the present, as it was. */
+  endReplay(): void {
+    const { lon, lat, size, following } = this.present!;
+    this.present = null;
+    this.following = following;
+    this.map.jumpTo({ center: [lon, lat], zoom: zoomFor(this.journey.fit + size, lat), padding: this.padding });
+    this.route.past = false;
+    this.light.clear(false);
+    if (this.styled) this.orderLand();
+  }
+
   private tellStyle(): void {
     if (!this.styled || this.weather === this.told) return;
     if (Math.abs(this.weather - this.told) <= 0.02 && this.weather !== 0 && this.weather !== 1) return;
@@ -155,14 +218,28 @@ export class Globe {
   /** Moves the view by as much as the ship has moved. */
   private sailAlong({ lon, lat }: { lon: number; lat: number }): void {
     const { map, at } = this;
-    const pixels = at ? Math.hypot(lon - at.lon, lat - at.lat) * ((512 * 2 ** map.getZoom()) / 360) : Infinity;
     // Every move draws the map again. Steps too small to see would only cost battery.
-    if (pixels < 0.1) return;
+    if (at && this.pixels(at, { lon, lat }) < 0.1) return;
     this.at = { lon, lat };
     if (!this.following || !at || map.isMoving()) return;
     const centre = map.getCenter();
-    const next = Math.min(80, Math.max(-80, centre.lat + lat - at.lat));
-    map.jumpTo({ center: [centre.lng + lon - at.lon, next], zoom: zoomFor(planetZoom(map.getZoom(), centre.lat), next) });
+    this.shift(centre.lng + lon - at.lon, Math.min(80, Math.max(-80, centre.lat + lat - at.lat)));
+  }
+
+  /** Moves the middle of the map. The planet keeps its size. */
+  private shift(lon: number, lat: number): void {
+    const { map } = this;
+    map.jumpTo({ center: [lon, lat], zoom: zoomFor(planetZoom(map.getZoom(), map.getCenter().lat), lat), padding: this.padding });
+  }
+
+  /** The middle of a replay is the middle of what its panel leaves free. */
+  private get padding(): PaddingOptions {
+    return { top: 0, right: 0, bottom: this.present ? this.covered : 0, left: 0 };
+  }
+
+  /** About how far apart two places are on the screen. */
+  private pixels(a: { lon: number; lat: number }, b: { lon: number; lat: number }): number {
+    return (Math.hypot(a.lon - b.lon, a.lat - b.lat) * 512 * 2 ** this.map.getZoom()) / 360;
   }
 
   /** What the screen shows, or the closest there is. */
@@ -232,7 +309,7 @@ export class Globe {
     const { lon, lat, radius } = around(line);
     const size = sizeFor(radius);
     this.following = false;
-    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + size, lat) }, { offset: size > VIEWS[1] ? this.aim : [0, 0], duration: 2000 });
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + size, lat) }, { offset: size > VIEWS[1] && !this.present ? this.aim : [0, 0], duration: 2000 });
   }
 
   /** On the way to a place. */
@@ -251,7 +328,7 @@ export class Globe {
   }
 
   private fly(to: View, options: { duration: number; offset?: [number, number] }): void {
-    this.map.flyTo({ center: [to.lon, to.lat], zoom: to.zoom, ...options });
+    this.map.flyTo({ center: [to.lon, to.lat], zoom: to.zoom, padding: this.padding, ...options });
     // Without animations it has arrived already.
     if (this.map.isMoving()) this.bound = to;
   }
@@ -273,9 +350,9 @@ export class Globe {
     this.orderLand();
   }
 
-  /** Dark land covers the colours and lines of the sea, or gives rain and clouds a ground to stand on. Without any weather it is all there is to see. */
+  /** Dark land covers the colours and lines of the sea, or gives rain and clouds a ground to stand on. Without any weather it is all there is to see, but a replay shows the photos. */
   private orderLand(): void {
-    const land = this.bare ? 'over' : LAYERS[this.layer].land;
+    const land = this.present ? 'none' : this.bare ? 'over' : LAYERS[this.layer].land;
     this.map.setLayoutProperty('land', 'visibility', land === 'none' ? 'none' : 'visible');
     this.map.moveLayer('land', land === 'under' ? 'field' : 'border');
     this.map.moveLayer('flow', land === 'over' ? 'land' : 'route');

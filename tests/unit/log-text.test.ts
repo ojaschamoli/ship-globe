@@ -6,7 +6,7 @@ const HOUR = 3_600_000;
 const DEPARTED = Date.UTC(2026, 11, 14, 14, 7);
 const ARRIVED = Date.UTC(2027, 0, 3, 6, 20);
 const voyage = (change: Partial<Shown> = {}): Shown => ({
-  id: 1, from: 'Houston', to: 'Rotterdam', departed: DEPARTED, arrived: ARRIVED, miles: 5240.4, hours: (ARRIVED - DEPARTED) / HOUR - 30, averageKn: 12.62, unseen: 0, crossings: [], ...change,
+  id: 1, from: 'Houston', to: 'Rotterdam', departed: DEPARTED, arrived: ARRIVED, span: [DEPARTED, ARRIVED], miles: 5240.4, hours: (ARRIVED - DEPARTED) / HOUR - 30, averageKn: 12.62, unseen: 0, crossings: [], ...change,
 });
 const NOW = ARRIVED + 30 * HOUR;
 

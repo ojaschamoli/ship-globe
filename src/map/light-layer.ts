@@ -193,6 +193,7 @@ export class LightLayer implements CustomLayerInterface {
   private cloudPair?: Pair;
   private cloudsStale = false;
   private cloudy = 0;
+  private cloudless = false;
   private last = 0;
 
   private gl?: WebGL2RenderingContext;
@@ -219,6 +220,12 @@ export class LightLayer implements CustomLayerInterface {
     if (!pair) return;
     if (pair.a !== this.cloudPair?.a || pair.b !== this.cloudPair?.b) this.cloudsStale = true;
     this.cloudPair = pair;
+  }
+
+  /** Takes the clouds away slowly, for a replay, or brings them back at once. */
+  clear(on: boolean): void {
+    this.cloudless = on;
+    if (!on && this.cloudTexture) this.cloudy = 1;
   }
 
   get ready(): boolean {
@@ -248,7 +255,9 @@ export class LightLayer implements CustomLayerInterface {
     if (globe) {
       const eye = eyeOf(args.defaultProjectionData.mainMatrix as ArrayLike<number>);
       const now = performance.now();
-      if (this.cloudTexture) this.cloudy = Math.min(1, this.cloudy + Math.min(100, now - this.last) / 700);
+      const step = Math.min(100, now - this.last) / 700;
+      if (this.cloudless) this.cloudy = Math.max(0, this.cloudy - step);
+      else if (this.cloudTexture) this.cloudy = Math.min(1, this.cloudy + step);
       this.last = now;
       p.vec('u_eye', eye.position).vec('u_centre', eye.centre).vec('u_right', eye.right).vec('u_up', eye.up);
       p.vec('u_sun', this.sun).num('u_cloudy', this.cloudy).num('u_cloudMix', this.cloudPair?.mix ?? 0).num('u_relief', this.relief ? 1 : 0);

@@ -125,7 +125,7 @@ const checkLayout = (page) =>
   page.evaluate(() => {
     const found = [];
     const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.chart-button', '.console', '.mover', '.tabs', '.hint', '.note:not(:empty)', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
+    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.chart-button', '.console', '.mover', '.film', '.tabs', '.hint', '.note:not(:empty)', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
     const boxes = panels.map(([name, e]) => [name, e.getBoundingClientRect()]);
     const sheet = document.querySelector('.sheet:not([hidden])');
     const place = sheet?.scrollTop;
@@ -135,7 +135,7 @@ const checkLayout = (page) =>
       if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) found.push(`${name} is cut off`);
       if (!sheet) for (const [other, c] of boxes) if (name < other && b.left < c.right - 0.5 && c.left < b.right - 0.5 && b.top < c.bottom - 0.5 && c.top < b.bottom - 0.5) found.push(`${name} covers ${other}`);
     }
-    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet summary, .sheet input:not([type=radio], [type=checkbox]), .pick label, .choices label, .toggles label' : '#ui button, .tabs button, .scale')) {
+    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet summary, .sheet input:not([type=radio], [type=checkbox]), .pick label, .choices label, .toggles label' : '#ui button, #ui input, .tabs button, .scale')) {
       if (!seen(e)) continue;
       if (sheet) e.scrollIntoView({ block: 'nearest' });
       const b = e.getBoundingClientRect();
@@ -154,7 +154,7 @@ const checkLayout = (page) =>
     // Every word must lie inside its own button or panel.
     const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = words.nextNode(); node; node = words.nextNode()) {
-      const home = node.parentElement.closest('button, summary, .card, .console, .mover, .hint, .note, .pick label, .toggles label, .set');
+      const home = node.parentElement.closest('button, summary, .card, .console, .mover, .film, .hint, .note, .pick label, .toggles label, .set');
       if (!home || !node.textContent.trim() || !seen(node.parentElement) || node.parentElement.closest('.days, #map')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
@@ -303,6 +303,37 @@ function trackOf(end, [lon, lat], ...legs) {
   const late = end - rows.at(-1)[0];
   return rows.map(([time, ...rest]) => [time + late, ...rest]);
 }
+
+/** Opens the logbook and runs the voyage with these words in its title. */
+const runReplay = async (page, voyage) => {
+  await page.tap('.menu-button');
+  await page.tap('#menu [data-do=log]');
+  await page.waitForFunction(() => document.querySelector('#log summary') && seen('#log .looking') === '', null, { timeout: 10_000 });
+  const row = page.locator('#log details').filter({ hasText: voyage });
+  if (!(await row.evaluate((e) => e.open))) await row.locator('summary').tap();
+  await row.locator('[data-do=replayVoyage]').tap();
+  await page.waitForFunction(() => (({ replay, globe }) => replay.on && replay.begun && !globe.flying)(window.shipGlobe), null, { timeout: 20_000 });
+};
+const film = (page) => page.evaluate(() => (({ share, playing }) => ({ share, playing }))(window.shipGlobe.replay.film));
+/** The map has caught up with the ship of the replay, in the middle of what the panel leaves free. */
+const caughtUp = (page) =>
+  page.waitForFunction(() => {
+    const { replay: { film }, map } = window.shipGlobe;
+    const { lon, lat } = film.at(film.share).ship;
+    const [ship, { left, top, width }] = [map.project([lon, lat]), map.getContainer().getBoundingClientRect()];
+    const free = document.querySelector('.film').getBoundingClientRect().top - top;
+    return Math.hypot(ship.x - width / 2, ship.y - free / 2) < 6 && map.areTilesLoaded();
+  }, null, { timeout: 10_000 }).then(() => page.waitForTimeout(300)).then(() => true, () => false);
+/** Pulls the slider of a replay from one share to another. @param held what to do with the finger still on it */
+const pull = async (page, from, to, held) => {
+  const { x, y, width, height } = await page.locator('.film input').boundingBox();
+  const at = (share) => x + 10 + (width - 20) * share;
+  await page.mouse.move(at(from), y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at(to), y + height / 2, { steps: 4 });
+  await held?.();
+  await page.mouse.up();
+};
 
 /** The voyages in the logbook, as they are written there. */
 const logged = (page) => page.$$eval('#log summary', (all) => all.map((e) => [...e.children].map((c) => c.textContent).join(' | ')));
@@ -1288,6 +1319,16 @@ const STEPS = {
     await onlyRed('the logbook');
     problems.push(...(await dimText(page)));
     await shot('red-log');
+    await page.keyboard.press('Escape');
+    await runReplay(page, 'Galveston');
+    await page.tap('.film .play');
+    await page.evaluate(() => window.shipGlobe.replay.film.seek(0.6));
+    await caughtUp(page);
+    await onlyRed('the replay');
+    problems.push(...(await dimText(page)));
+    await shot('red-replay');
+    await page.tap('[data-do=closeReplay]');
+    await page.keyboard.press('Escape');
     await page.evaluate(() => window.shipGlobe.desk.open());
     await page.locator('#route').evaluate((e) => (e.scrollTop = 1e4));
     await page.tap('#route [data-do=move]');
@@ -1348,6 +1389,86 @@ const STEPS = {
     expect((await logged(page))[0].startsWith('Galveston to Rotterdam |'), `with a route the voyage is "${(await logged(page))[0]}"`);
     await page.keyboard.press('Escape');
     await dropRoute(page);
+  },
+  /** A voyage of the past runs over the planet. After it, the present is as it was. */
+  async replay(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    const present = () => page.evaluate(() => {
+      const { map, globe, clock } = window.shipGlobe;
+      return JSON.stringify([clock.time, clock.live, globe.layer, globe.following, map.getZoom().toFixed(3), ...map.getCenter().toArray().map((n) => n.toFixed(3)), document.querySelector('#ui').dataset.view]);
+    });
+    // The owner looks at the waves of another day, away from the ship.
+    await look(page, { lon: -20, lat: 30, closer: 3, layer: 'waves' });
+    await page.evaluate(() => {
+      const { clock, globe } = window.shipGlobe;
+      globe.following = false;
+      clock.seek(clock.time + 50 * 3_600_000);
+    });
+    await settled(page);
+    const before = await present();
+
+    await runReplay(page, 'From Galveston');
+    await still(page);
+    expect((await text('.film h2')) === 'From Galveston', `the replay is called "${await text('.film h2')}"`);
+    const others = await page.evaluate(() => ['.card', '.console', '.menu-button', '.weather-buttons', '.go', '.hint', '.moment', '.sheet'].filter((s) => window.seen(s)));
+    expect(!others.length, `over the replay lie ${others}`);
+    await layout('the replay');
+    await shot('replay');
+    const [one, , two] = [await film(page), await page.waitForTimeout(600), await film(page)];
+    expect(one.playing && two.share > one.share && two.share < one.share + 0.2, `the replay went from ${one.share} to ${two.share}`);
+    expect(await caughtUp(page), 'the map does not follow the ship');
+
+    // Standing still, a finger on the slider, and on again.
+    await page.tap('.film .play');
+    const stopped = await film(page);
+    expect(!stopped.playing && (await page.waitForSelector('.film [aria-label=Play]').then(() => true, () => false)), 'Pause does not stop the replay');
+    await pull(page, stopped.share, 0.6);
+    expect(await caughtUp(page), 'the map does not follow the slider');
+    const middle = await film(page);
+    expect(Math.abs(middle.share - 0.6) < 0.01 && !middle.playing, `pulled to 0.6, the replay is at ${middle.share}${middle.playing ? ' and plays' : ''}`);
+    const numbers = await page.evaluate(() => [...document.querySelectorAll('.figures b')].map((e) => e.textContent));
+    expect(/^\w{3} 2\d Dec$/.test(numbers[0]) && /^1,[45]\d\d$/.test(numbers[1]) && /^1[23]\.\d$/.test(numbers[2]), `in the middle of the voyage the panel says ${numbers}`);
+    await shot('replay-middle');
+    await page.tap('.film .play');
+    await pull(page, (await film(page)).share, 0.3, async () => {
+      const [held, , later] = [await film(page), await page.waitForTimeout(400), await film(page)];
+      expect(held.share === later.share && Math.abs(held.share - 0.3) < 0.01, `with a finger on the slider the replay goes from ${held.share} to ${later.share}`);
+    });
+    await page.waitForTimeout(400);
+    const on = await film(page);
+    expect(on.playing && on.share > 0.3, `after the finger has gone the replay ${on.playing ? 'plays' : 'stands'} at ${on.share}`);
+
+    // At the end, the whole way.
+    await pull(page, on.share, 0.97);
+    await page.waitForFunction(() => (({ replay, map }) => replay.film.share === 1 && !map.isMoving())(window.shipGlobe), null, { timeout: 20_000 });
+    const ends = await page.evaluate(() => {
+      const { map, replay } = window.shipGlobe;
+      const panel = document.querySelector('.film').getBoundingClientRect().top;
+      return [0, 1].map((share) => replay.film.at(share).ship).map(({ lon, lat }) => map.project([lon, lat])).every(({ x, y }) => x > 0 && y > 0 && x < map.getContainer().clientWidth && y < panel);
+    });
+    expect(ends && !(await film(page)).playing, 'the end does not show the whole voyage');
+    await page.waitForTimeout(500);
+    await shot('replay-end');
+    await page.tap('.film .play');
+    const again = await film(page);
+    expect(again.playing && again.share < 0.2, `Play after the end begins at ${again.share}`);
+
+    // Back to the voyage in the logbook, and to the map as it was.
+    await page.tap('[data-do=closeReplay]');
+    await still(page);
+    expect((await page.isVisible('#log .facts')) && !(await page.isVisible('.film')), 'closing the replay does not lead back to the logbook');
+    await page.keyboard.press('Escape');
+    await settled(page);
+    const after = await present();
+    expect(after === before, `before the replay it was ${before}, and after it ${after}`);
+    expect((await page.isVisible('.card')) && (await page.isVisible('.console')) && !(await text('.note')), 'the panels of the map do not come back');
+    await shot('replay-closed');
+    await runReplay(page, 'From Galveston');
+    await page.evaluate(() => window.shipGlobe.back());
+    expect((await page.isVisible('#log')) && !(await page.isVisible('.film')), 'Back does not close the replay');
+    await page.keyboard.press('Escape');
   },
   /** The lines are spread evenly, also right after zooming out from the ship and when a layer opens for the first time. */
   async lines(page, shot, problems) {
@@ -1953,6 +2074,106 @@ const APP = {
     problems.push(...(await checkLayout(page)));
     await shot('check');
   },
+  /** Voyages with everything that can happen to one: the date line, days at anchor, no GPS, a short hop. */
+  async replay(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    await page.fill('[name=ship]', 'Example Star');
+    await page.tap('#welcome .wide');
+    const now = await page.evaluate(() => Date.now());
+    const rows = trackOf(now, [139.67, 35.43], { lie: 20 }, ...[[139.8, 34.9], [160, 42], [185, 46], [200, 45]].map((to) => ({ to, kn: 13 })), { lie: 55 }, ...[[220, 41], [237.2, 37.7], [237.6, 37.8]].map((to) => ({ to, kn: 13 })), { lie: 40 }, ...[[237.2, 37.7], [238.6, 35], [241.5, 33.6], [241.8, 33.74]].map((to) => ({ to, kn: 11 })), { lie: 30 });
+    // For more than a day in the middle of the ocean the tablet is in a drawer.
+    const [lost, found] = [2, 3.4].map((days) => rows[0][0] + (days * 24 + 20) * HOUR);
+    await page.evaluate((rows) => {
+      device.track = rows;
+      const [time, lat, lon] = rows.at(-1);
+      device.tell({ gps: 'ok', saved: time, ship: device.fix({ lat, lon, speedKn: 0, course: null }) });
+    }, rows.filter(([time]) => time < lost || time > found).map(([time, lat, lon, ...more]) => [time, lat, ((lon + 540) % 360) - 180, ...more]));
+    await opened(page);
+
+    // From Ship view, across the Pacific.
+    await enterDeck(page);
+    await runReplay(page, 'Negishi to San Francisco');
+    expect(!(await page.evaluate(() => window.shipGlobe.view.active)) && (await text('.film h2')) === 'Negishi to San Francisco', `from Ship view the replay is "${await text('.film h2')}"`);
+    await page.tap('.film .play');
+    const way = await page.evaluate(() => {
+      const { replay: { film } } = window.shipGlobe;
+      const scenes = Array.from({ length: 501 }, (_, i) => film.at(i / 500));
+      const line = film.pieces.flatMap(({ points }) => points);
+      const widest = (lons) => Math.max(...lons.slice(1).map((lon, i) => Math.abs(lon - lons[i])));
+      return { step: widest(scenes.map(({ ship }) => ship.lon)), line: widest(line.map(([lon]) => lon)), miles: scenes.at(-1).miles, notes: [...new Set(scenes.map(({ note }) => note))].join() };
+    });
+    expect(way.step < 1.5 && way.line < 1.5 && way.miles > 4300 && way.miles < 4700, `across 180 degrees: ${JSON.stringify(way)}`);
+    expect(way.notes === ',No GPS for 1 day 9 h,Crossed the date line,Lay still for 2 days 7 h', `the words over the Pacific are "${way.notes}"`);
+    const at = async (share, name, wanted) => {
+      await page.evaluate((share) => window.shipGlobe.replay.film.seek(share), share);
+      expect(await caughtUp(page), `the map does not follow to ${share}`);
+      if (wanted) expect((await text('.note')).startsWith(wanted), `at ${share} the note is "${await text('.note')}"`);
+      await layout(`the replay at ${share}`);
+      await shot(`replay-${name}`);
+    };
+    const moment = (words) => page.evaluate((words) => Array.from({ length: 1001 }, (_, i) => i / 1000).find((share) => window.shipGlobe.replay.film.at(share).note.startsWith(words)) + 0.012, words);
+    await at(await moment('No GPS'), 'gap', 'No GPS for 1 day');
+    await at(await moment('Crossed'), 'date-line', 'Crossed the date line');
+    await at(await moment('Lay'), 'stop', 'Lay still for 2 days');
+
+    // Another page over it holds the replay, and Back leads to it again.
+    await page.tap('.film .play');
+    await page.tap('[data-tab=starlink]');
+    const [held, , later] = [await film(page), await page.waitForTimeout(400), await film(page)];
+    expect(held.playing && held.share === later.share, `under another page the replay goes from ${held.share} to ${later.share}`);
+    await page.evaluate(() => device.back());
+    expect(await page.isVisible('.film'), 'Back from another page closes the replay as well');
+    await page.waitForFunction((share) => window.shipGlobe.replay.film.share > share, held.share, { timeout: 3000 }).catch(() => problems.push('the replay does not go on after another page'));
+    await pull(page, (await film(page)).share, 0.98);
+    await page.waitForFunction(() => (({ replay, map }) => replay.film.share === 1 && !map.isMoving())(window.shipGlobe), null, { timeout: 20_000 });
+    await page.waitForTimeout(500);
+    await shot('replay-pacific');
+    await page.evaluate(() => device.back());
+    expect((await page.isVisible('#log')) && !(await page.isVisible('.film')), 'Back does not lead to the logbook');
+    await page.keyboard.press('Escape');
+
+    // A short hop is seen from close by, on the photos with their names. The owner is ashore, and the forecast stays away.
+    await page.evaluate(() => device.tell({ mode: 'ashore', me: device.fix({ lat: 33.8, lon: -118.1, speedKn: 0, course: null }) }));
+    await runReplay(page, 'San Francisco to Long Beach');
+    await page.tap('.film .play');
+    await page.evaluate(() => window.shipGlobe.replay.film.seek(0.6));
+    expect(await caughtUp(page), 'the map does not follow the ship on the short hop');
+    const map = await page.evaluate(() => (({ globe }) => ({ size: globe.size, weather: globe.weather, field: globe.field.weather, flow: globe.flow.weather }))(window.shipGlobe));
+    expect(map.size > 3 && map.weather === 1 && !map.field && !map.flow, `on the short hop the map is ${JSON.stringify(map)}`);
+    expect(!(await text('.me')) && !(await text('.pin')), 'the owner of today stands on the map of the past');
+    await shot('replay-hop');
+    for (const [width, height] of [[360, 640], [800, 360], [1280, 800], [412, 915]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction((height) => document.querySelector('#screen').clientHeight === height, height, { timeout: 5000 });
+      expect(await caughtUp(page), `at ${width} by ${height} the ship is not in the middle`);
+      await layout(`the replay at ${width} by ${height}`);
+      const clear = await page.evaluate(() => {
+        const [ship, panel, map] = ['.ship', '.film', '#map'].map((s) => document.querySelector(s).getBoundingClientRect());
+        return { above: panel.top - (ship.top + ship.bottom) / 2, below: map.bottom - panel.bottom };
+      });
+      expect(clear.above > 24 && Math.abs(clear.below) < 1, `at ${width} by ${height} the ship is ${clear.above} above the panel, with ${clear.below} below it`);
+      await shot(`replay-${width}x${height}`);
+    }
+    await page.evaluate(() => device.back());
+    // What the device no longer has cannot be shown.
+    await page.evaluate(() => (device.track = []));
+    await page.locator('#log details').filter({ hasText: 'San Francisco to Long Beach' }).locator('[data-do=replayVoyage]').tap();
+    await page.waitForFunction(() => /No track to replay/.test(seen('#log .pair')), null, { timeout: 3000 }).catch(() => problems.push('without a track the button says nothing'));
+    const contrast = await page.evaluate(() => {
+      const button = [...document.querySelectorAll('[data-do=replayVoyage]')].find((b) => /No track/.test(b.textContent));
+      const light = (color) => (color.match(/[\d.]+/g) ?? [0, 0, 0]).slice(0, 3).reduce((sum, n) => sum + Number(n), 0);
+      const { backgroundImage, backgroundColor, color } = getComputedStyle(button);
+      return Math.abs(light(backgroundImage === 'none' ? (backgroundColor === 'rgba(0, 0, 0, 0)' ? 'rgb(12, 34, 48)' : backgroundColor) : backgroundImage.slice(backgroundImage.lastIndexOf('rgb'))) - light(color));
+    });
+    expect(contrast > 250, `the words on that button differ from their ground by only ${contrast}`);
+    await shot('replay-none');
+    expect(!(await page.isVisible('.film')) && (await page.isVisible('#log')), 'without a track there is a replay');
+    await page.keyboard.press('Escape');
+    await settled(page);
+    expect((await text('.me')) === 'You', 'after the replay the owner is gone from the map');
+  },
   /** Two months on board: the logbook has the voyages, the owner corrects them, and takes the book along to the next ship. */
   async log(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
@@ -2377,11 +2598,11 @@ Object.assign(APP, {
 const PLAN = {
   phone: ['planet', 'rest', 'controls', 'smoothness', 'deck', 'leave', 'paint'],
   fresh: ['lines'],
-  wide: ['planet', 'weather', 'find', 'route', 'ahead', 'log', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
+  wide: ['planet', 'weather', 'find', 'route', 'ahead', 'log', 'replay', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
   short: ['layout'],
   small: ['decks', 'resets', 'nothing'],
   tablet: ['planet', 'controls', 'deck', 'leave'],
-  tall: ['planet', 'find', 'route', 'ahead', 'log', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
+  tall: ['planet', 'find', 'route', 'ahead', 'log', 'replay', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
   start: Object.keys(STARTS),
   app: Object.keys(APP),
 };

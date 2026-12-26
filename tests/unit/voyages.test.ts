@@ -283,3 +283,16 @@ describe('worked out from the last arrival on', () => {
     expect(voyagesIn(later, near, [], 'East Bay')[0].from).toBe('East Bay');
   });
 });
+
+describe('the positions of a voyage', () => {
+  it('are those from the last one in port to the first one in the next', () => {
+    const trip = westport().to(-24, 20, 12).lie(12);
+    const [{ span, departed, arrived }] = voyages(trip);
+    expect(span).toEqual([departed, arrived]);
+    const seen = westport().unseen(48).unseen(24, EAST, 12).sail(EAST, 12, 5);
+    const [voyage] = voyages(seen);
+    // It lay in port without GPS, and left without it.
+    expect(voyage.span[0]).toBeLessThan(voyage.departed - 40 * HOUR);
+    expect(voyage.span[1]).toBe(seen.now);
+  });
+});

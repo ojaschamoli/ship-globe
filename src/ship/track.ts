@@ -19,7 +19,7 @@ export interface Piece {
 
 const HOUR = 3_600_000;
 /** With more time than this between two positions, the way between them is a guess. */
-const GAP = 6 * HOUR;
+export const GAP = 6 * HOUR;
 /** Finest detail of the line in degrees, about a pixel in the closest view. */
 const DETAIL = 0.002;
 /** Longest stretch between two drawn points in degrees, so that the line follows the planet. */

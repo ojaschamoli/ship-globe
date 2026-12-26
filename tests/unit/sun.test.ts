@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { skyRotation, sunDirection, type Vec3 } from '../../src/astro/sun';
+import { morningSky, skyRotation, sunDirection, type Vec3 } from '../../src/astro/sun';
 
 const DEG = 180 / Math.PI;
 /** Planet axes: x through 90 E, y through the north pole, z through 0 E. */
@@ -40,5 +40,35 @@ describe('how far the sky has turned', () => {
     const start = at('2026-12-24T00:00:00Z');
     const turned = (skyRotation(start + 86_164_091) - skyRotation(start)) * DEG;
     expect(Math.abs(((turned + 540) % 360) - 180)).toBeLessThan(0.01);
+  });
+});
+
+describe('the sky of a morning', () => {
+  const ms = at('2026-12-24T03:11:00Z');
+  /** Degrees from one longitude to another, the short way. */
+  const apart = (a: number, b: number) => ((((b - a + 180) % 360) + 360) % 360) - 180;
+
+  test('has the sun in the east at every place, as high over the equator as on that day', () => {
+    for (const lon of [-95, 0, 4, 179, -179]) {
+      const { sun } = morningSky(ms, lon);
+      expect(apart(lon, lonOf(sun))).toBeCloseTo(30, 6);
+      expect(latOf(sun)).toBeCloseTo(latOf(sunDirection(ms)), 6);
+      expect(Math.hypot(...sun)).toBeCloseTo(1, 6);
+    }
+  });
+
+  test('has the stars where they belong beside the sun', () => {
+    // A star over a longitude on the turning Earth is at that longitude plus the turn of the sky.
+    const beside = (sun: Vec3, turn: number) => apart(0, lonOf(sun) + turn * DEG);
+    for (const lon of [-95, 4, 179]) {
+      const { sun, turn } = morningSky(ms, lon);
+      expect(beside(sun, turn)).toBeCloseTo(beside(sunDirection(ms), skyRotation(ms)), 6);
+    }
+  });
+
+  test('hardly moves from day to day', () => {
+    const [one, next] = [morningSky(ms, 10), morningSky(ms + 86_400_000, 10)];
+    expect(Math.abs(apart(one.turn * DEG, next.turn * DEG))).toBeLessThan(1.2);
+    expect(Math.abs(latOf(one.sun) - latOf(next.sun))).toBeLessThan(0.5);
   });
 });
