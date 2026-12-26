@@ -60,6 +60,10 @@ async function blank(browser, url, screen, problems, light = 'day') {
 const reader = (page) => (selector) => page.evaluate((s) => window.seen(s), selector);
 
 const opened = (page) => page.waitForFunction(() => window.shipGlobe?.ready(), null, { timeout: 60_000 });
+/** Panels have come or gone, also on a busy computer. */
+const still = (page) => page.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running'), null, { timeout: 10_000 });
+/** The words follow the map with the next picture. */
+const says = (page, selector, start) => page.waitForFunction(([selector, start]) => window.seen(selector).startsWith(start), [selector, start], { timeout: 10_000 }).then(() => true, () => false);
 
 /** Everything that belongs on the screen has come: the map, its weather and the numbers. */
 const settled = (page) =>
@@ -273,6 +277,7 @@ const STEPS = {
       for (const [width, height] of sizes) {
         await page.setViewportSize({ width, height });
         await page.waitForTimeout(250);
+        await still(page);
         problems.push(...(await checkLayout(page)).map((p) => `${what} at ${width} by ${height}: ${p}`));
         if (what !== 'planet') await shot(`${what}-${width}x${height}`);
       }
@@ -678,6 +683,64 @@ const STEPS = {
     // The browser reports the lost chip, as asked. Our own layers cannot be saved by the map, so the page adds them again.
     problems.splice(0, problems.length, ...problems.filter((p) => !/WebGL context|CONTEXT_LOST|custom layer/i.test(p)));
   },
+  /** The ship follows its route on the slider, the route follows a ship that sails another way, and it ends in the port. */
+  async sailing(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    /** Where the slider has the ship, and how many degrees that is beside the line on the map. */
+    const ship = () =>
+      page.evaluate(() => {
+        const { watch, clock } = window.shipGlobe;
+        const { lon, lat, toGo, speedKn } = watch.at(clock.time);
+        const line = watch.line.at(-1).points;
+        const beside = line.slice(1).map(([x, y], i) => {
+          const [from, to] = [line[i][0], line[i][1]];
+          const share = Math.min(1, Math.max(0, ((lon - from) * (x - from) + (lat - to) * (y - to)) / ((x - from) ** 2 + (y - to) ** 2)));
+          return Math.hypot(lon - from - share * (x - from), lat - to - share * (y - to));
+        });
+        return { lon, lat, toGo, speedKn, off: Math.min(...beside) };
+      });
+    const after = async (days) => {
+      await seek(page, at + days * 24 * HOUR);
+      await page.waitForTimeout(400);
+      await settled(page);
+      await page.waitForTimeout(1000);
+      await shot(`sailing-${days}`);
+      return ship();
+    };
+    const flown = async () => {
+      await page.waitForTimeout(300);
+      await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+      await settled(page);
+    };
+    /** Types a position as the owner would, with the numbers of a display on the bridge. */
+    const type = async (place) => {
+      await page.tap('.menu-button');
+      await page.tap('.sheet [data-do=recorder]');
+      await page.tap('#recorder [data-do=type]');
+      await page.waitForSelector('#position:visible');
+      for (const [name, value] of Object.entries(place)) await page.fill(`#position [name=${name}]`, value);
+      await page.locator('#position .wide:not(.quiet)').scrollIntoViewIfNeeded();
+      await page.click('#position .wide:not(.quiet)');
+      await page.waitForSelector('#position', { state: 'hidden' });
+    };
+
+    await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: 4.48, lat: 51.9, name: 'Rotterdam', country: 'Netherlands' }));
+    await page.waitForFunction(() => window.shipGlobe.settings.route, null, { timeout: 15_000 });
+    await page.waitForTimeout(300);
+    await page.waitForFunction(() => window.shipGlobe.ready(), null, { timeout: 20_000 });
+    await page.tap('.ship-button');
+    await flown();
+    const start = await after(0);
+    expect((await text('.card .state')) === 'GPS ok' && start.toGo > 2300 && start.toGo < 2600, `at first the card says "${await text('.card .state')}", with ${start.toGo?.toFixed(0)} miles to go`);
+    const day3 = await after(3);
+    const sailed = start.toGo - day3.toGo;
+    expect(sailed > 72 * 11 && sailed < 72 * 14 && day3.off < 0.01, `after three days the ship has sailed ${sailed.toFixed(0)} miles, ${day3.off.toFixed(3)} degrees beside its route`);
+    expect((await text('.card .state')) === 'If it keeps to the route', `on day 3 the card says "${await text('.card .state')}"`);
+    const there = await after(9);
+    expect(there.toGo === 0 && there.speedKn === 0 && Math.hypot(there.lon - 4.48, there.lat - 51.9) < 0.01, `after nine days the ship is ${JSON.stringify(there)}`);
+    expect((await text('.card .state')) === 'Arrived by then', `after nine days the card says "${await text('.card .state')}"`);
+  },
   /** The test the owner runs from the menu, up to copying its result. */
   async smoothness(page, shot, problems) {
     await page.tap('.menu-button');
@@ -734,12 +797,12 @@ const STEPS = {
     const source = () => page.textContent('.source span');
     expect((await source()).startsWith('ECMWF'), `the wind comes from ${await source()}`);
     await page.tap('.source');
+    expect(await says(page, '.source span', 'GFS'), `after a tap the wind comes from ${await source()}`);
     await settled(page);
-    expect((await source()).startsWith('GFS'), `after a tap the wind comes from ${await source()}`);
     await shot('second-opinion');
     await page.tap('.source');
+    expect(await says(page, '.source span', 'ECMWF'), 'a second tap does not bring the usual forecast back');
     await settled(page);
-    expect((await source()).startsWith('ECMWF'), 'a second tap does not bring the usual forecast back');
 
     const before = await clock(page);
     const at = await shipOnScreen(page);
@@ -1097,6 +1160,9 @@ const STEPS = {
     await look(page, { lon: -40, lat: 25 });
     await onlyRed('the planet');
     await shot('red-planet');
+    await page.evaluate(() => window.shipGlobe.desk.open());
+    await page.locator('#route').evaluate((e) => (e.scrollTop = 1e4));
+    await page.tap('#route [data-do=remove]');
     await open('Red');
     await pick('day');
     await page.keyboard.press('Escape');
@@ -1295,6 +1361,11 @@ const APP = {
     const expect = (ok, what) => ok || problems.push(what);
     const text = reader(page);
     const sailing = await page.evaluate(() => ({ ...device.status, gps: 'ok', heading: 284, ship: device.fix() }));
+    // Its ship heads west, but the owner has said that it is bound for Colombo.
+    await page.evaluate(() => {
+      const route = { to: { lon: 79.85, lat: 6.95, name: 'Colombo', country: 'Sri Lanka' }, since: 0, via: [], speedKn: null, line: [[65.2, 18.7], [71.8, 14], [77.5, 7.6], [79.85, 6.95]] };
+      localStorage.setItem('ship-globe', JSON.stringify({ ...JSON.parse(localStorage.getItem('ship-globe')), route }));
+    });
     const hidden = await page.context().newPage();
     hidden.on('pageerror', (e) => problems.push(`crash of the hidden page: ${e.message}`));
     await hidden.clock.setFixedTime(new Date(at));
@@ -1319,6 +1390,8 @@ const APP = {
     await page.reload();
     await opened(page);
     await page.tap('#welcome .wide');
+    const { box } = await page.evaluate(() => window.shipGlobe.keeper.saved);
+    expect(box.east >= 80 && box.south <= 5 && box.west <= 57.2 && box.north >= 26.7, `the hidden page has saved ${JSON.stringify(box)} for a ship on its way to Colombo`);
     await page.evaluate(() => window.shipGlobe.globe.toPlace(65.2, 18.7));
     await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
     await page.waitForFunction(() => /^Offline, forecast \d+ h old$/.test(document.querySelector('.console .key-head :is(.source span, .status):not(:empty)').textContent), null, { timeout: 15_000 });
@@ -1872,7 +1945,7 @@ const APP = {
     expect(Math.abs(fix.lat + 8.7017) < 0.001 && Math.abs(fix.lon - 95.1733) < 0.001 && fix.speedKn === 13 && fix.course === 98 && fix.source === 'typed', `the device hears ${JSON.stringify(fix)}`);
     await page.waitForTimeout(2500);
     await opened(page);
-    expect(/^Typed \d\d:\d\d UTC$/.test(await reader(page)('.state')), 'the card does not say that the position was typed');
+    expect((await says(page, '.state', 'Typed ')) && /^Typed \d\d:\d\d UTC$/.test(await reader(page)('.state')), 'the card does not say that the position was typed');
     expect((await page.textContent('.position')).startsWith("08°42.1'S  095°10.4'E"), `the ship is at ${await page.textContent('.position')}`);
     expect(await page.evaluate(() => document.getElementById('screen').style.height === ''), 'the page keeps the size it had with the keyboard');
     problems.push(...(await checkLayout(page)));
@@ -1881,6 +1954,59 @@ const APP = {
 };
 
 Object.assign(APP, {
+  /** A route on the device: the estimate goes along it, it follows a ship that sails another way, and it ends in the port. */
+  async bound(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const says = (words, selector = '.state') => page.waitForFunction(([selector, words]) => window.seen(selector).startsWith(words), [selector, words], { timeout: 5000 }).catch(async () => problems.push(`${selector} says "${await text(selector)}" instead of "${words}"`));
+    const ship = () => page.evaluate(() => window.shipGlobe.watch.at(window.shipGlobe.watch.now()));
+    const line = () => page.evaluate(() => window.shipGlobe.settings.route?.line);
+    const toShip = async () => {
+      await page.waitForTimeout(300);
+      await page.tap('.ship-button');
+      await page.waitForFunction(() => window.shipGlobe.globe.weather === 1 && window.shipGlobe.ready(), null, { timeout: 20_000 });
+      await page.waitForTimeout(1200);
+    };
+    await page.tap('#welcome .wide');
+    await page.evaluate(() => device.tell({ gps: 'ok', heading: 110, ship: device.fix({ course: 110 }) }));
+    await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: 79.85, lat: 6.95, name: 'Colombo', country: 'Sri Lanka' }));
+    await page.waitForFunction(() => window.shipGlobe.settings.route, null, { timeout: 15_000 });
+    const { toGo } = await ship();
+    expect(toGo > 1000 && toGo < 1300, `the way to Colombo is ${toGo} miles`);
+    await toShip();
+
+    // Two days in the cabin: without a route the estimate would have stopped.
+    await page.evaluate(() => device.tell({ gps: 'searching', ship: device.fix({ course: 110 }, 48 * 60) }));
+    await says('Estimated, no GPS for 48 h');
+    const cabin = await ship();
+    expect(Math.abs(toGo - cabin.toGo - 48 * 12.6) < 2, `after two days without GPS ${cabin.toGo} of ${toGo} miles are left`);
+    await toShip();
+    await shot('cabin');
+    await page.evaluate(() => device.tell({ gps: 'searching', ship: device.fix({ course: 110 }, 80 * 60) }));
+    await says('Estimate stopped, no GPS for 80 h');
+
+    // The ship sails sixty miles west of that line.
+    const before = await line();
+    await page.evaluate(() => device.tell({ gps: 'ok', heading: 160, ship: device.fix({ lat: 12, lon: 71.8, course: 160 }) }));
+    await page.waitForFunction((lon) => window.shipGlobe.settings.route.line[0][0] !== lon, before[0][0], { timeout: 15_000 }).catch(() => problems.push('the route stays where it was although the ship sails another way'));
+    const [first] = await line();
+    expect(Math.hypot(first[0] - 71.8, first[1] - 12) < 0.01, `the new route begins at ${first}`);
+    await toShip();
+    await shot('another-way');
+
+    // It has been in the port for a night, and nobody has looked at the app.
+    await page.evaluate(() => {
+      const now = Math.floor(Date.now() / 300_000) * 300_000;
+      for (let minutes = 600; minutes >= 0; minutes -= 5) device.track.push([now - minutes * 60_000, 6.952, 79.846, 0, null]);
+      window.shipGlobe.settings.route.since = now - 90 * 3_600_000;
+      device.tell({ saved: now, ship: device.fix({ lat: 6.952, lon: 79.846, speedKn: 0, course: null }) });
+    });
+    await says('Your ship has reached Colombo.', '.note');
+    await shot('reached');
+    expect((await line()) === undefined && (await text('.bound')) === '', 'the route goes on in the port');
+    await page.waitForTimeout(300);
+    expect((await page.locator('.goal').count()) === 0, 'the mark of the port is still there');
+  },
   /** Ship view in the app: the ship lies in a port, and then its owner has left it. */
   async berth(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
@@ -1932,7 +2058,7 @@ const PLAN = {
   short: ['layout'],
   small: ['decks', 'resets', 'nothing'],
   tablet: ['planet', 'controls', 'deck', 'leave'],
-  tall: ['planet', 'find', 'route', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
+  tall: ['planet', 'find', 'route', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
   start: Object.keys(STARTS),
   app: Object.keys(APP),
 };

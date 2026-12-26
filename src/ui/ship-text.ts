@@ -63,6 +63,16 @@ function whereabouts({ mode, since, ship, me, open }: Status, now: number): Ship
   return { text: `You're ${metres < 1000 ? `${metres} m` : `${miles.toFixed(1)} nm`} from your ship`, warn: false };
 }
 
+/** What the place of the ship at a later time is based on. */
+function ahead({ sure, speedKn, since, toGo }: ShipNow, now: number): string {
+  if (sure === 'last-known') return now - since > DAY ? stopped(now - since) : 'The estimate ends after 24 hours';
+  if (toGo === 0) return 'Arrived by then';
+  if (!speedKn) return 'If it stays here';
+  return toGo === undefined ? 'If it keeps this course and speed' : 'If it keeps to the route';
+}
+
+const stopped = (away: number): string => `Estimate stopped, no GPS for ${duration(away)}`;
+
 /** Says how far the ship's place can be trusted, where its owner is, and what one tap can do. */
 export function shipText(ship: ShipNow | null, status: Status, now: number, at: number): ShipText {
   const { mode, ship: last, gps, satellites: { seen, used } } = status;
@@ -76,12 +86,12 @@ export function shipText(ship: ShipNow | null, status: Status, now: number, at: 
   if (ship.sure === 'recorded') return { text: 'Recorded', warn: false };
   if (ship.sure === 'unsaved') return { text: 'Nothing was recorded at this time', warn: true };
   if (at < last.time && ship.sure === 'estimated') return { text: 'Estimated, nothing was recorded', warn: true };
-  if (at - now > 2 * MINUTE) return { text: ship.sure === 'last-known' ? 'The estimate ends after 24 hours' : ship.speedKn ? 'If it keeps this course and speed' : 'If it stays here', warn: false };
+  if (at - now > 2 * MINUTE) return { text: ahead(ship, now), warn: false };
   if (ship.sure === 'gps') return { text: 'GPS ok', warn: false };
   if (ship.sure === 'typed') return { text: `Typed ${clock(ship.since)}`, warn: false };
   const away = duration(now - ship.since);
   const helpless = gps === 'denied' || gps === 'off';
-  if (ship.sure === 'last-known') return { text: `Estimate stopped, no GPS for ${away}`, warn: true, offer: helpless ? WAITING[gps].offer : ['type'] };
+  if (ship.sure === 'last-known') return { text: stopped(now - ship.since), warn: true, offer: helpless ? WAITING[gps].offer : ['type'] };
   const text = last.source === 'typed' ? `Estimated, typed ${away} ago` : `Estimated, no GPS for ${away}`;
   return helpless ? { text, warn: true, offer: WAITING[gps].offer } : { text, warn: true };
 }

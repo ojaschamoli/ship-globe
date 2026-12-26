@@ -1,4 +1,4 @@
-import { between } from '../ship/rhumb';
+import { between, type Place } from '../ship/rhumb';
 import type { Point } from '../ship/track';
 
 const HOUR = 3_600_000;
@@ -37,6 +37,45 @@ export function averageSpeed(track: Point[], now: number): number | null {
 export function speedAhead(set: number | null, average: number | null, present: number): Speed {
   if (set !== null) return { kn: set, from: 'set' };
   return average === null ? { kn: present, from: 'now' } : { kn: average, from: 'average' };
+}
+
+/** A ship has arrived when it has rested for so long, this many miles from its port. Its berth is seldom where the map has the port. */
+const RESTED = 2 * HOUR;
+const NEAR_PORT = 20;
+/** While it rests it swings around its anchor, but not further than this. */
+const SWING = 0.5;
+/** A place on the sea is reached when the ship passes it this close. */
+const PASSED = 5;
+
+/**
+ * The ship has come to the end of its route, if it has not sailed on since.
+ * @param goal a place on the sea has no country
+ * @param since the owner chose it then
+ */
+export function hasArrived(track: Point[], goal: Place & { country: string }, since: number, now: number): boolean {
+  const near = goal.country ? NEAR_PORT : PASSED;
+  /** The ship was here when the port was chosen. */
+  let start: Point | null = null;
+  /** It has rested since then. */
+  let first: Point | null = null;
+  for (const point of track) {
+    if (point.time <= since) {
+      start = point;
+      continue;
+    }
+    // Most of a voyage is far away, and that is quickly seen.
+    if (Math.abs(point.lat - goal.lat) * 60 > near || between(point, goal).miles > near) {
+      first = null;
+      continue;
+    }
+    if (!goal.country) return true;
+    if (!first || between(first, point).miles > SWING) first = point;
+    const still = (point.speedKn ?? 0) < STILL && point === track.at(-1);
+    if ((still ? now : point.time) - first.time < RESTED) continue;
+    // At the same anchor as before it has not come any closer.
+    if (!start || between(start, first).miles > 2 * SWING) return true;
+  }
+  return false;
 }
 
 /** When the ship arrives, or null while it lies still. */

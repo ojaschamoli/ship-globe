@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { isKnown, seaAhead, shipAt, typedFix, wayAhead, type ShipNow } from '../../src/ship/estimate';
+import { isKnown, onRoute, seaAhead, shipAt, steady, typedFix, wayAhead, type ShipNow } from '../../src/ship/estimate';
 import type { Fix, Status } from '../../src/native/position';
+import { Way } from '../../src/route/way';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -123,7 +124,7 @@ describe('land ahead', () => {
     const room = seaAhead(fix(), coast);
     expect(room).toBeGreaterThan(55);
     expect(room).toBeLessThanOrEqual(60);
-    const { lon, sure } = shipAt(status(fix()), NOON + 20 * HOUR, NOON + 20 * HOUR, room)!;
+    const { lon, sure } = shipAt(status(fix()), NOON + 20 * HOUR, NOON + 20 * HOUR, steady(fix(), room))!;
     expect(lon).toBeLessThanOrEqual(1);
     expect(sure).toBe('estimated');
   });
@@ -136,6 +137,55 @@ describe('land ahead', () => {
   test('but not without end', () => {
     expect(seaAhead(fix(), () => false)).toBeLessThanOrEqual(30);
     expect(seaAhead(fix(), () => true)).toBe(Infinity);
+  });
+});
+
+describe('a ship on a route', () => {
+  /** East for 120 miles, then north for 1200, at 12 knots: it arrives after 110 hours. */
+  const way = new Way([[0, 0], [2, 0], [2, 20]]);
+  /** @param now hours after the last position  @param at the moment on the slider */
+  const sailing = (now: number, at = now, more: Partial<Fix> = {}): ShipNow => shipAt(status(fix(more)), NOON + now * HOUR, NOON + at * HOUR, onRoute(way, 12))!;
+
+  test('follows its bends while there is no GPS', () => {
+    expect(sailing(5)).toMatchObject({ lon: expect.closeTo(1, 4), lat: expect.closeTo(0, 6), course: 90, speedKn: 12, sure: 'estimated', since: NOON, miles: 60, toGo: expect.closeTo(1260, 1) });
+    expect(sailing(15)).toMatchObject({ lon: expect.closeTo(2, 4), lat: expect.closeTo(1, 4), course: 0, sure: 'estimated' });
+  });
+
+  test('is estimated for three days, not only for one', () => {
+    expect(sailing(72).sure).toBe('estimated');
+    const later = sailing(80);
+    expect(later).toMatchObject({ sure: 'last-known', lat: expect.closeTo((72 - 10) / 5, 4) });
+    expect(later.radiusNm, 'the ship may have sailed on').toBeGreaterThan(sailing(72).radiusNm + 8 * 12 - 1);
+    expect(sailing(80, 50), 'the first days are still worth something').toMatchObject({ sure: 'estimated', lat: expect.closeTo(8, 4) });
+  });
+
+  test('comes to its port on the slider, and stays there', () => {
+    expect(sailing(0, 105)).toMatchObject({ sure: 'estimated', lat: expect.closeTo(19, 4), speedKn: 12, toGo: expect.closeTo(60, 1) });
+    for (const at of [110.1, 300]) expect(sailing(0, at)).toMatchObject({ sure: 'estimated', lon: 2, lat: 20, speedKn: 0, toGo: 0 });
+  });
+
+  test('goes nowhere on the slider once the estimate has stopped', () => {
+    expect(sailing(80, 200)).toMatchObject({ sure: 'last-known', lat: sailing(80).lat });
+  });
+
+  test('is as sure for the days to come as it is today', () => {
+    expect(sailing(0, 100).radiusNm).toBeCloseTo(10 / 1852, 6);
+    expect(sailing(10, 100).radiusNm).toBe(sailing(10).radiusNm);
+    expect(sailing(10).radiusNm).toBeGreaterThan(19);
+  });
+
+  test('keeps course and speed by GPS as long as that is fresh', () => {
+    expect(sailing(0.01, 0.01, { course: 70, speedKn: 13.4 })).toMatchObject({ sure: 'gps', course: 70, speedKn: 13.4 });
+    expect(sailing(0.01, 1, { course: 70, speedKn: 13.4 })).toMatchObject({ sure: 'estimated', course: 90, speedKn: 12 });
+  });
+
+  test('stays while it lies still, with its bow where it last pointed', () => {
+    const lying = shipAt(status(fix({ speedKn: 0, course: null }), 284), NOON, NOON + 50 * HOUR, onRoute(way, 0))!;
+    expect(lying).toMatchObject({ lon: 0, lat: 0, course: 284, speedKn: 0, sure: 'estimated', toGo: expect.closeTo(1320, 1) });
+  });
+
+  test('without a route nobody speaks of miles to go', () => {
+    expect(after(HOUR).toGo).toBeUndefined();
   });
 });
 

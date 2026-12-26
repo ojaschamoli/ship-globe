@@ -1,12 +1,9 @@
-import { covers } from './grid';
-import { planFor, type Level, type Sailing } from './plan';
+import { isInside, NEXT_DAY, planFor, type Level, type Sailing } from './plan';
 import type { Saved, WeatherSource } from './source';
 import type { Vault } from './vault';
 
 /** Twice a day. The scheduled saver looks every 6 hours, so a save has to count as old a little before 12. */
 const GOOD_FOR = 10 * 3_600_000;
-/** Degrees that must be left between the ship and the edge of what is saved. */
-const ROOM = 2;
 
 export interface Order {
   ship: Sailing;
@@ -18,10 +15,10 @@ export interface Order {
 /** Not complete means that the save before is still the one in use. */
 export type Outcome = Pick<Saved, 'complete' | 'bytes'>;
 
-/** True when there is no saved forecast, or it is old or for another part of the sea. */
-export function isDue(saved: Saved | undefined, { lon, lat }: Pick<Sailing, 'lon' | 'lat'>, now: number): boolean {
+/** True when there is no saved forecast, or it is old, or for another part of the sea than the ship is in, or will be in a day. */
+export function isDue(saved: Saved | undefined, { lon, lat, way = [] }: Pick<Sailing, 'lon' | 'lat' | 'way'>, now: number): boolean {
   if (!saved || saved.at > now || now - saved.at >= GOOD_FOR) return true;
-  return ![-ROOM, ROOM].every((d) => covers(saved.box, lon + d, lat + d));
+  return ![{ lon, lat }, ...way.slice(0, 1 + NEXT_DAY)].every((place) => isInside(saved.box, place));
 }
 
 /**

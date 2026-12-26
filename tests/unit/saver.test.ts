@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import type { Runs } from '../../src/weather/catalogue';
+import { Catalogue, type Runs } from '../../src/weather/catalogue';
 import { meter, monthNote } from '../../src/weather/meter';
+import { Way } from '../../src/route/way';
+import { planFor } from '../../src/weather/plan';
 import { isDue, runSave, type Order } from '../../src/weather/save';
 import { Server } from '../../src/weather/server';
 import { WeatherSource, type Saved } from '../../src/weather/source';
 import { MemoryVault } from '../../src/weather/vault';
-import { weatherServer } from './weather-server';
+import { runsFrom, weatherServer } from './weather-server';
 
 const HOUR = 3_600_000;
 const at = (text: string) => Date.parse(`2026-12-${text}:00Z`);
@@ -166,5 +168,28 @@ describe('when to save', () => {
 
   test('also when the clock of the device was wrong and the last one lies in the future', () => {
     expect(due(-3)).toBe(true);
+  });
+
+  /** The places of a ship at some speed on its way north, every six hours. */
+  const north = (lat: number, speedKn: number) => Array.from({ length: 29 }, (_, i) => ({ lon: 65.2, lat: lat + (i * 6 * speedKn) / 60 }));
+
+  test('at once when the route leaves the box within a day', () => {
+    expect(due(1, { lat: 37, way: north(37, 12) })).toBe(false);
+    expect(due(1, { lat: 39, way: north(39, 12) })).toBe(true);
+    expect(due(1, { lat: 39 })).toBe(false);
+  });
+
+  test('never again right after a save, whatever the route', () => {
+    const now = at('24T19:06');
+    const catalogue = new Catalogue(runsFrom(at('24T06:00')), now);
+    for (let i = 0; i < 300; i++) {
+      const [lon, lat, speedKn] = [((i * 47) % 360) - 180, ((i * 31) % 140) - 70, 6 + (i % 20)];
+      const way = new Way([[lon, lat], [lon + 9 * Math.sin(i), lat + 5 * Math.cos(i)], [lon - 70 * Math.sin(2 * i), 70 * Math.cos(3 * i)]]);
+      const ship = { ...way.at(0), speedKn, way: Array.from({ length: 29 }, (_, k) => way.at(k * 6 * speedKn)) };
+      for (const level of ['normal', 'low'] as const) {
+        const { box } = planFor(ship, level, catalogue, now);
+        expect(isDue({ ...saved, at: now, box }, ship, now), `${level} ${JSON.stringify(way.line)} at ${speedKn} kn`).toBe(false);
+      }
+    }
   });
 });

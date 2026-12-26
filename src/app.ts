@@ -45,7 +45,7 @@ import { conditionsAt } from './weather/conditions';
 import { Keeper } from './weather/keeper';
 import type { ColorLayerId } from './weather/layers';
 import { LiveWeather, startWorker } from './weather/live';
-import { MUST } from './weather/plan';
+import { MUST, sailing } from './weather/plan';
 import { MODELS, recipeOf } from './weather/sources';
 import { WeatherStore } from './weather/store';
 import { DiskVault } from './weather/vault';
@@ -112,7 +112,7 @@ export async function start(): Promise<void> {
   const saving = (): Saving => settings.saving ?? (inApp ? 'normal' : 'asked');
   // Should Android refuse, the app still saves while it is open.
   saver.plan(saving()).catch(() => {});
-  const keeper = new Keeper(weather, new DiskVault(indexedDB), () => saver.wifi(), { saving, ship: () => watch.at(watch.now()), now: () => watch.now() });
+  const keeper = new Keeper(weather, new DiskVault(indexedDB), () => saver.wifi(), { saving, ship: () => sailing((ms) => watch.at(ms), watch.now()), now: () => watch.now() });
   /** Without a connection there is nothing to save, but the app may have saved while it was closed. */
   const keep = (): void => {
     keepAt = performance.now() + KEEP;

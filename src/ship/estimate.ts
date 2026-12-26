@@ -1,5 +1,6 @@
 import type { Fix, Status } from '../native/position';
-import { between, sail } from './rhumb';
+import type { Way } from '../route/way';
+import { between, sail, type Place } from './rhumb';
 
 /** The ship at one moment, and how far that can be trusted. */
 export interface ShipNow {
@@ -17,6 +18,8 @@ export interface ShipNow {
   radiusNm: number;
   /** Sea miles from there, or from where the line on the map begins to count. */
   miles: number;
+  /** Sea miles that are left of its route. Missing without one. */
+  toGo?: number;
 }
 
 /** Somebody or something saw the ship there. Anything else is a guess, and the map has to show it as one. */
@@ -40,8 +43,9 @@ export interface TypedPlace {
 
 const HOUR = 3_600_000;
 const FRESH = 2 * 60_000;
-/** Hours after which an estimate says nothing any more. */
+/** Hours after which an estimate says nothing any more: on the last course, and on a route. */
 const LONGEST = 24;
+const LONGEST_ON_ROUTE = 72;
 const METRES = 1852;
 /** A ship on a river comes to the sea within this many miles, or the estimate stops. */
 const RIVER = 30;
@@ -49,27 +53,55 @@ const RIVER = 30;
 /** The ship some miles further on. Without a course it stays where it is. */
 const go = (ship: Fix, miles: number): { lon: number; lat: number } => (ship.course === null || miles <= 0 ? ship : sail(ship, ship.course, miles));
 
+/** How a ship goes on from its last position. */
+export interface Ahead {
+  speedKn: number;
+  /** Sea miles until it meets land, or comes to its port. */
+  room: number;
+  /** Hours without a position after which the estimate stops. */
+  longest: number;
+  /** It ends in a port, so it tells as much about the days to come as about today. */
+  isRoute: boolean;
+  /** Where it is after some miles. */
+  at(miles: number): Place & { course: number | null };
+}
+
+/** Straight on at the last course and speed. @param room the most sea miles it can go before it meets land */
+export const steady = (ship: Fix, room = Infinity): Ahead => ({ speedKn: ship.speedKn ?? 0, room, longest: LONGEST, isRoute: false, at: (miles) => ({ ...go(ship, miles), course: ship.course }) });
+
+/** To the next port. @param way begins at the last position */
+export const onRoute = (way: Way, speedKn: number): Ahead => ({ speedKn, room: way.miles, longest: LONGEST_ON_ROUTE, isRoute: true, at: (miles) => way.at(miles) });
+
 /**
- * The ship at a moment: by its last position, or moved on from there at the last course and speed.
+ * The ship at a moment: by its last position, or moved on from there.
  * @param now the real time
  * @param at the moment shown on the map
- * @param room the most sea miles it can go before it meets land
  */
-export function shipAt(status: Status, now: number, at: number, room = Infinity): ShipNow | null {
+export function shipAt(status: Status, now: number, at: number, ahead?: Ahead): ShipNow | null {
   const ship = lastFix(status);
   if (!ship) return null;
-  const speedKn = ship.speedKn ?? 0;
+  const { speedKn, room, longest, isRoute, ...way } = ahead ?? steady(ship);
   const hours = Math.max(0, at - ship.time) / HOUR;
-  const miles = Math.min(room, Math.min(hours, LONGEST) * speedKn);
-  const { lon, lat } = go(ship, miles);
-  const place = { lon, lat, course: ship.course ?? status.heading, speedKn, since: ship.time, miles };
-  if (waits(status)) return { ...place, sure: 'lying', radiusNm: ship.accuracy / METRES };
+  /** Of guessing. A route is not doubted more for the days to come than it is now. */
+  const blind = isRoute ? Math.max(0, Math.min(at, now) - ship.time) / HOUR : hours;
+  const miles = Math.min(room, (blind > longest ? longest : hours) * speedKn);
   const fresh = now - ship.time < FRESH && at - now < FRESH;
+  const { lon, lat, course } = way.at(miles);
+  const place = {
+    lon,
+    lat,
+    course: (fresh || !miles ? ship.course : course) ?? status.heading,
+    speedKn: fresh ? (ship.speedKn ?? 0) : isRoute && miles === room ? 0 : speedKn,
+    since: ship.time,
+    miles,
+    ...(isRoute && { toGo: room - miles }),
+  };
+  if (waits(status)) return { ...place, sure: 'lying', radiusNm: ship.accuracy / METRES };
   return {
     ...place,
-    sure: fresh ? ship.source : hours > LONGEST ? 'last-known' : 'estimated',
+    sure: fresh ? ship.source : blind > longest ? 'last-known' : 'estimated',
     // Once the estimate has stopped, the ship itself may well have sailed on.
-    radiusNm: ship.accuracy / METRES + hours * (0.5 + 0.12 * speedKn) + Math.max(0, hours - LONGEST) * speedKn,
+    radiusNm: ship.accuracy / METRES + blind * (0.5 + 0.12 * speedKn) + Math.max(0, blind - longest) * speedKn,
   };
 }
 

@@ -2,13 +2,15 @@ import { loadLanes } from './data/assets';
 import type { Globe } from './globe';
 import { Handles } from './map/handles';
 import { GoalMarker } from './map/markers';
+import type { Status } from './native/position';
 import type { LonLat } from './route/arc';
-import { arrivalAt, averageSpeed, speedAhead } from './route/arrival';
+import { arrivalAt } from './route/arrival';
 import { likelyShipTime } from './route/clocks';
 import { Passage } from './route/passage';
 import { Router } from './route/router';
 import { Way } from './route/way';
 import { choose, settings } from './settings';
+import { lastFix } from './ship/estimate';
 import { formatPosition } from './ship/voyage';
 import type { ShipWatch } from './ship/watch';
 import type { Place, Ui } from './ui/panels';
@@ -37,15 +39,18 @@ export class RouteDesk {
   private readonly sheet: RouteSheet;
   private readonly handles: Handles;
   private readonly goal: GoalMarker;
-  /** What the map shows now. */
+  /** What the map shows now, and the speed that the owner has set for it. */
   private line: LonLat[] | null = null;
   private way: Way | null = null;
+  private speedKn: number | null = null;
+  /** What the device said when the route was last compared with it. */
+  private compared: Status | null = null;
   /** The map shall show the whole route as soon as it can be seen. */
   private flying = false;
 
   constructor(private readonly room: Room) {
     const { watch, globe, ui } = room;
-    this.passage = new Passage(new Router(loadLanes), () => watch.at(watch.now()), settings, choose);
+    this.passage = new Passage(new Router(loadLanes), () => lastFix(watch.status), settings, choose);
     this.goal = new GoalMarker(globe.map);
     this.handles = new Handles(globe.map, () => ui.moverHeight, {
       trying: (via) => void this.passage.tryOut(via),
@@ -74,7 +79,7 @@ export class RouteDesk {
   async sailTo({ lon, lat, name = formatPosition(lat, lon).join(' '), country = '' }: Place): Promise<void> {
     const { room } = this;
     room.say('Looking for a way there');
-    const answer = await this.passage.sailTo({ lon, lat, name, country });
+    const answer = await this.passage.sailTo({ lon, lat, name, country }, room.watch.now());
     const trouble = answerText(answer, name, settings.avoid);
     if (trouble) room.say(trouble);
     if (answer !== 'found') return;
@@ -114,6 +119,7 @@ export class RouteDesk {
   /** The words on the card, in the menu, in the sheet, and on the panel while the route is being moved. */
   write(): void {
     const { ui, globe } = this.room;
+    this.compare();
     const facts = this.facts();
     const text = this.text(facts);
     ui.setRoute(facts && { name: facts.goal.name, text });
@@ -122,26 +128,35 @@ export class RouteDesk {
     if (ui.sheets.shown === 'route') this.sheet.look();
   }
 
-  /** The map shows what the passage says. */
+  /** The map shows what the passage says, and the ship follows it. */
   private follow(): void {
     const { line } = this.passage;
-    if (line === this.line) return;
-    this.line = line;
-    this.way = line && new Way(line);
-    this.room.watch.way = this.way;
+    const speedKn = settings.route?.speedKn ?? null;
+    if (line === this.line && speedKn === this.speedKn) return;
+    if (line !== this.line) this.way = line && new Way(line);
+    [this.line, this.speedKn] = [line, speedKn];
+    this.room.watch.route = this.way && { way: this.way, speedKn };
     this.goal.put(settings.route?.to ?? null);
+  }
+
+  /** The route ends in the port, and goes along when the ship sails another way. */
+  private compare(): void {
+    const { watch, say } = this.room;
+    if (this.moving || watch.status === this.compared) return;
+    this.compared = watch.status;
+    const reached = this.passage.keepUp(watch.track, watch.now());
+    if (reached) say(`Your ship has reached ${reached.name}.\nThe route has ended.`);
   }
 
   private facts(): RouteFacts | null {
     this.follow();
-    const { way, room: { watch } } = this;
+    const { watch } = this.room;
     const { route, avoid, shipTime } = settings;
-    if (!route || !way) return null;
+    if (!route || !this.way) return null;
     const now = watch.now();
     const ship = watch.at(now);
-    const average = averageSpeed(watch.track, now);
-    const speed = speedAhead(route.speedKn, average, ship?.speedKn ?? 0);
-    const miles = ship && way.miles - way.nearest(ship).miles;
+    const { speed, average } = watch;
+    const miles = ship?.toGo ?? null;
     return { goal: route.to, miles, arrival: miles === null ? null : arrivalAt(miles, speed.kn, now), speed, average, avoid, shipTime: shipTime ?? likelyShipTime((ship ?? route.to).lon), now };
   }
 

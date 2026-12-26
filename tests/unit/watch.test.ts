@@ -161,22 +161,71 @@ describe('the route', () => {
     const { source, tell } = device(sailed(10));
     const watch = new ShipWatch(source);
     await tell({ ship: fix() });
-    watch.way = new Way([[-1, 0], [2, 0], [2, 3]]);
+    watch.route = { way: new Way([[-1, 0], [2, 0], [2, 3]]), speedKn: null };
     expect(watch.line.at(-1)).toEqual({ points: [[0, 0, 0], [2, 0, expect.closeTo(120, 1)], [2, 3, expect.closeTo(300, 1)]], known: true });
     // It goes on from where the ship is, a little beside it as well.
     await tell({ ship: fix({ lon: 0.5, lat: 0.02 }) });
     const ahead = watch.line.at(-1)!.points;
     expect(ahead[0].slice(0, 2)).toEqual([0.5, 0.02]);
     expect(ahead.at(-1)!.slice(0, 2)).toEqual([2, 3]);
-    watch.way = null;
+    watch.route = null;
     expect(watch.line.at(-1)!.points.at(-1)![1]).toBeCloseTo(0.02, 1);
+  });
+
+  /** Two degrees east and three north from 0°, 0°: 300 miles. */
+  const ROUTE = [[0, 0], [2, 0], [2, 3]] as [number, number][];
+
+  test('is what the ship follows, at its average speed', async () => {
+    const { source, tell } = device(sailed(10));
+    const watch = new ShipWatch(source);
+    // Just now it goes a little faster than it did all day.
+    await tell({ ship: fix({ speedKn: 13 }) });
+    expect(watch.average).toBeCloseTo(12, 1);
+    watch.route = { way: new Way(ROUTE), speedKn: null };
+    expect(watch.speed).toEqual({ kn: expect.closeTo(12, 1), from: 'average' });
+    expect(watch.at(NOW + 15 * HOUR)).toMatchObject({ lon: expect.closeTo(2, 1), lat: expect.closeTo(1, 1), course: 0, toGo: expect.closeTo(120, 0) });
+    // The ship has passed the first ten hours of its line on the map.
+    expect(watch.at(NOW + 10 * HOUR)!.miles).toBeCloseTo(120, 0);
+  });
+
+  test('is sailed with the speed that the owner has set', async () => {
+    const { source, tell } = device(sailed(10));
+    const watch = new ShipWatch(source);
+    await tell({ ship: fix() });
+    watch.route = { way: new Way(ROUTE), speedKn: 10 };
+    expect(watch.speed).toEqual({ kn: 10, from: 'set' });
+    expect(watch.at(NOW + 29 * HOUR)!.toGo).toBeCloseTo(10, 0);
+    expect(watch.at(NOW + 31 * HOUR)).toMatchObject({ lon: 2, lat: 3, speedKn: 0, toGo: 0 });
+    watch.route = { way: new Way(ROUTE), speedKn: null };
+    expect(watch.at(NOW + 26 * HOUR)!.toGo, 'the average again').toBe(0);
+  });
+
+  test('does not carry off a ship that lies still', async () => {
+    const { source, tell } = device();
+    const watch = new ShipWatch(source);
+    await tell({ ship: fix({ speedKn: 0, course: null }) });
+    watch.route = { way: new Way(ROUTE), speedKn: 12 };
+    expect(watch.at(NOW + 20 * HOUR)).toMatchObject({ lon: 0, lat: 0, speedKn: 0, toGo: expect.closeTo(300, 0) });
+    expect(watch.line.at(-1)!.points, 'the line is there all the same').toHaveLength(3);
+    await tell({ ship: fix({ speedKn: 11 }), mode: 'ashore', me: fix({ lat: 0.05 }) });
+    expect(watch.at(NOW + 20 * HOUR)).toMatchObject({ lon: 0, lat: 0, sure: 'lying' });
+  });
+
+  test('tells the way of a ship whose speed nobody knows, once it is set', async () => {
+    const { source, tell } = device();
+    const watch = new ShipWatch(source);
+    await tell({ ship: fix({ source: 'typed', speedKn: null, course: null }) });
+    watch.route = { way: new Way(ROUTE), speedKn: null };
+    expect(watch.at(NOW + 5 * HOUR)!.lon).toBe(0);
+    watch.route = { way: new Way(ROUTE), speedKn: 12 };
+    expect(watch.at(NOW + 5 * HOUR)!.lon).toBeCloseTo(1);
   });
 
   test('goes on across 180° with the longitudes of the ship', async () => {
     const { source, tell } = device();
     const watch = new ShipWatch(source);
     await tell({ ship: fix({ lon: -179.5, lat: 40, course: 270 }) });
-    watch.way = new Way([[-170, 40], [-179, 40], [178, 40], [175, 40]]);
+    watch.route = { way: new Way([[-170, 40], [-179, 40], [178, 40], [175, 40]]), speedKn: null };
     expect(watch.line.at(-1)!.points.map(([lon]) => lon)).toEqual([-179.5, -182, -185]);
   });
 });

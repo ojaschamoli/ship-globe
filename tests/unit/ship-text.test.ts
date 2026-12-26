@@ -58,6 +58,14 @@ describe('what the card says about the position', () => {
     expect(text(ship('last-known', NOW), 'ok', 'gps', NOW + 50 * HOUR)).toEqual({ text: 'The estimate ends after 24 hours', warn: false });
     expect(text({ ...ship('estimated', NOW), speedKn: 0 }, 'ok', 'gps', NOW + 5 * HOUR)).toEqual({ text: 'If it stays here', warn: false });
   });
+
+  test('ahead of now on a route it speaks of the route', () => {
+    const ahead = (change: Partial<ShipNow>, since = NOW) => text({ ...ship('estimated', since), toGo: 700, ...change }, 'ok', 'gps', NOW + 90 * HOUR);
+    expect(ahead({})).toEqual({ text: 'If it keeps to the route', warn: false });
+    expect(ahead({ speedKn: 0, toGo: 0 })).toEqual({ text: 'Arrived by then', warn: false });
+    expect(ahead({ speedKn: 0 })).toEqual({ text: 'If it stays here', warn: false });
+    expect(ahead({ sure: 'last-known' }, NOW - 80 * HOUR).text).toBe('Estimate stopped, no GPS for 80 h');
+  });
 });
 
 describe('what the card says when the ship and its owner part', () => {

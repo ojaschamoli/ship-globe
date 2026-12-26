@@ -1,5 +1,7 @@
-import type { Place } from '../ship/rhumb';
+import { between, type Place } from '../ship/rhumb';
+import type { Point } from '../ship/track';
 import type { LonLat } from './arc.ts';
+import { hasArrived } from './arrival';
 import type { Ask, Route } from './find';
 import { Way } from './way';
 
@@ -12,6 +14,8 @@ export interface Goal extends Place {
 /** What is kept of a route. */
 export interface SavedRoute {
   to: Goal;
+  /** The owner chose that port then. */
+  since: number;
   /** The places through which the owner has moved it. */
   via: LonLat[];
   /** The speed that the owner has set. Null counts with what the ship sails. */
@@ -32,6 +36,14 @@ interface Finder {
   find(ask: Ask): Promise<Route | null | undefined>;
 }
 
+/** A ship this many miles beside its route sails another one. */
+const OFF = 5;
+
+/** The place lies behind the ship, or straight beside it. */
+function isAbaft({ course, ...ship }: Place & { course?: number | null }, [lon, lat]: LonLat): boolean {
+  return course == null || Math.cos(((between(ship, { lon, lat }).course - course) * Math.PI) / 180) <= 0;
+}
+
 /** Where the ship is bound for and the likely way there. When the owner wants something else, it finds another way. */
 export class Passage {
   /** The way under the finger. */
@@ -40,14 +52,18 @@ export class Passage {
   private steps: LonLat[][] = [];
   /** Counts the questions, and everything else that makes an open one worthless. */
   private newest = 0;
+  /** How many answers the owner waits for. */
+  private waiting = 0;
+  /** Where the ship was when it was last seen beside its route. */
+  private strayed: Place | null = null;
 
   /**
-   * @param ship where it is now, if anybody knows
+   * @param ship its newest position, if there is one
    * @param kept what was kept the last time. It changes when `keep` is called
    */
   constructor(
     private readonly finder: Finder,
-    private readonly ship: () => Place | null,
+    private readonly ship: () => (Place & { course?: number | null }) | null,
     private readonly kept: Kept,
     private readonly keep: (change: Partial<Kept>) => void,
   ) {}
@@ -73,10 +89,10 @@ export class Passage {
   }
 
   /** Looks for the way to another port. */
-  sailTo(to: Goal): Promise<Answer> {
+  sailTo(to: Goal, now: number): Promise<Answer> {
     return this.find(to, [], this.kept.avoid, () => {
       this.steps = [];
-      return { speedKn: null };
+      return { since: now, speedKn: null };
     });
   }
 
@@ -135,21 +151,64 @@ export class Passage {
     this.draft = null;
   }
 
-  /** @param found gets to know that there is a way, and may change what is kept */
+  /**
+   * Compares the route with where the ship really is: ends it in the port, and leads it on from the ship when that sails another way.
+   * @param track known positions, the newest one last
+   * @returns where the route has ended, if it has
+   */
+  keepUp(track: Point[], now: number): Goal | null {
+    const { route } = this.kept;
+    const ship = track.at(-1);
+    if (!route || !ship || this.waiting) return null;
+    if (hasArrived(track, route.to, route.since, now)) {
+      this.remove();
+      return route.to;
+    }
+    if (new Way(route.line).nearest(ship).off > OFF && !(this.strayed && between(this.strayed, ship).miles < OFF)) {
+      this.strayed = ship;
+      void this.goOn(route);
+    }
+    return null;
+  }
+
+  /** Looks for a way from where the ship is now, through the moved points that it has not passed. */
+  private async goOn(route: SavedRoute): Promise<void> {
+    const ship = this.ship();
+    if (!ship) return;
+    const { avoid } = this.kept;
+    const mine = ++this.newest;
+    /** Nothing more, once the owner has asked for something else. */
+    const ask = async (via: LonLat[], closed: Ask['avoid'] = avoid) => (mine === this.newest ? this.finder.find({ from: ship, to: route.to, via, avoid: closed }).catch(() => null) : null);
+    let via = this.via;
+    let found = await ask(via);
+    while (found && via.length && isAbaft(ship, via[0])) {
+      const past = await ask(via.slice(1));
+      const way = new Way(found.line);
+      // From far beside such a point, it is nearer to what follows than the point is.
+      if (!past || past.miles >= way.miles - way.nearest({ lon: via[0][0], lat: via[0][1] }).miles) break;
+      [found, via] = [past, via.slice(1)];
+    }
+    // A ship that is in the Red Sea can no longer stay out of it.
+    if (!found && (avoid.suez || avoid.panama)) found = await ask(via, {});
+    if (found && mine === this.newest) this.keep({ route: { ...route, via: found.via, line: found.line } });
+  }
+
+  /** @param found gets to know that there is a way, and may change what is kept. For a first route it has to say everything else */
   private async find(to: Goal, via: LonLat[], avoid: Kept['avoid'], found: () => Partial<SavedRoute> | void = () => {}): Promise<Answer> {
     const from = this.ship();
     if (!from) return 'lost';
     const mine = ++this.newest;
+    this.waiting++;
     const answer = await this.finder.find({ from, to, via, avoid }).catch((error: unknown) => {
       console.info('No route', error);
       return 'failed' as const;
     });
+    this.waiting--;
     if (mine !== this.newest || answer === undefined) return 'dropped';
     this.draft = null;
     if (answer === 'failed') return 'failed';
     if (!answer) return 'none';
-    const speedKn = this.kept.route?.speedKn ?? null;
-    this.keep({ route: { to, via: answer.via, speedKn, line: answer.line, ...found() }, avoid });
+    this.keep({ route: { ...this.kept.route!, to, via: answer.via, line: answer.line, ...found() }, avoid });
     return 'found';
   }
 }

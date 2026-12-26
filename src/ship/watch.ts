@@ -1,6 +1,7 @@
 import type { PositionSource, Status } from '../native/position';
+import { averageSpeed, speedAhead, STILL, type Speed } from '../route/arrival';
 import type { Way } from '../route/way';
-import { lastFix, seaAhead, shipAt, wayAhead, type ShipNow } from './estimate';
+import { lastFix, onRoute, seaAhead, shipAt, steady, wayAhead, type Ahead, type ShipNow } from './estimate';
 import { TrackLine, type Piece, type Point } from './track';
 
 const NOTHING: Status = { mode: 'aboard', since: 0, ship: null, me: null, open: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } };
@@ -14,17 +15,19 @@ export class ShipWatch {
   line: Piece[] = [];
   /** Resolves when the device has answered for the first time. */
   readonly heard: Promise<void>;
-  /** Sea miles until the ship would meet land. */
-  private room = Infinity;
+  /** The ship's speed in the 24 hours before its newest position. Null with too little track. */
+  average: number | null = null;
+  /** How the ship goes on from its newest position. */
+  private ahead: Ahead | undefined;
   private isSea: ((lon: number, lat: number) => boolean) | null = null;
-  private bound: Way | null = null;
+  private bound: { way: Way; speedKn: number | null } | null = null;
   private points: Point[] = [];
   private saved = new TrackLine([]);
   /** From the newest saved position to the ship. */
   private last = new TrackLine([]);
   private asking = false;
 
-  constructor(private readonly source: PositionSource) {
+  constructor(private readonly source: Pick<PositionSource, 'watch' | 'track'>) {
     this.heard = new Promise((heard) =>
       source.watch((status) => {
         this.status = status;
@@ -41,10 +44,15 @@ export class ShipWatch {
     this.measure();
   }
 
-  /** The way to the next port, if the owner has chosen one. */
-  set way(way: Way | null) {
-    this.bound = way;
+  /** The way to the next port, if the owner has chosen one, and the speed if they have set that. */
+  set route(route: { way: Way; speedKn: number | null } | null) {
+    this.bound = route;
     this.measure();
+  }
+
+  /** What the ship makes on its route, and how that is known. */
+  get speed(): Speed {
+    return speedAhead(this.bound?.speedKn ?? null, this.average, lastFix(this.status)?.speedKn ?? 0);
   }
 
   /** The saved positions and the newest one, oldest first. */
@@ -66,7 +74,7 @@ export class ShipWatch {
       const was = this.last.at(ms) ?? this.saved.at(ms);
       if (was) return was;
     }
-    const known = shipAt(this.status, this.now(), Math.max(ms, ship.time), this.room)!;
+    const known = shipAt(this.status, this.now(), Math.max(ms, ship.time), this.ahead)!;
     return { ...known, sure: ms < ship.time ? 'unsaved' : known.sure, miles: known.miles + this.last.miles };
   }
 
@@ -89,9 +97,19 @@ export class ShipWatch {
     const ship = lastFix(this.status);
     const newest = this.points.at(-1);
     this.last = new TrackLine(ship && newest && newest.time < ship.time ? [newest, ship] : [], true);
-    this.room = ship && this.isSea ? seaAhead(ship, this.isSea) : Infinity;
-    const way = ship && (this.bound?.from(ship).points ?? wayAhead(ship, this.room));
-    const ahead = (way ?? []).map(([lon, lat, miles]): [number, number, number] => [lon, lat, miles + this.last.miles]);
-    this.line = [...this.saved.pieces, ...this.last.pieces, { points: ahead, known: true }];
+    this.average = ship && averageSpeed(this.track, ship.time);
+    let points: Piece['points'] = [];
+    this.ahead = undefined;
+    if (ship && this.bound) {
+      const way = this.bound.way.from(ship);
+      const still = ship.speedKn !== null && ship.speedKn < STILL;
+      this.ahead = onRoute(way, still ? 0 : this.speed.kn);
+      points = way.points;
+    } else if (ship) {
+      const room = this.isSea ? seaAhead(ship, this.isSea) : Infinity;
+      this.ahead = steady(ship, room);
+      points = wayAhead(ship, room);
+    }
+    this.line = [...this.saved.pieces, ...this.last.pieces, { points: points.map(([lon, lat, miles]) => [lon, lat, miles + this.last.miles]), known: true }];
   }
 }
