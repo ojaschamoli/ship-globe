@@ -139,8 +139,8 @@ class Navigator(private val context: Context, water: Water = Water.open(context)
         changed()
     }
 
-    /** The positions of this ship from a time on, oldest first. */
-    fun rows(since: Long): List<Fix> = track.since(maxOf(since, state.joined))
+    /** The positions of this ship from a time on, oldest first. With an end, those of the ships before it as well. */
+    fun rows(since: Long, until: Long? = null): List<Fix> = if (until == null) track.since(maxOf(since, state.joined)) else track.since(since, until)
 
     /** The app leaves the screen: from here the estimate goes on the next time. */
     fun rest() {

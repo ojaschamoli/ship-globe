@@ -276,6 +276,7 @@ button:active { filter: brightness(1.25); }
 .pick input:focus-visible + b { outline: 3px solid var(--foam); outline-offset: -5px; }
 .field { display: grid; gap: 5px; margin: 12px 0; color: var(--haze); font-size: 14px; }
 .sheet .field input { width: 100%; margin: 0; }
+.sheet .field input[type='datetime-local'] { min-width: 0; font-size: 17px; }
 .sheet .size { justify-content: space-between; }
 .sheet .size input { width: 88px; margin: 0 0 0 8px; }
 .paints label { flex: 1 1 30%; display: grid; grid-template-columns: 34px 1fr; align-items: center; column-gap: 10px; min-height: 48px; color: var(--foam) !important; }
@@ -328,6 +329,27 @@ button:active { filter: brightness(1.25); }
 .hits b { font-size: 16px; }
 .hits small { grid-area: 2 / 2; color: var(--haze); font-size: 14px; }
 .hits i { grid-area: 1 / 3 / 3 / 4; font-style: normal; white-space: nowrap; }
+
+/* ---- Logbook ---- */
+#log .whose { color: var(--foam); }
+.totals { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; margin-top: 10px; padding: 9px 0 10px; border-block: 1px solid var(--line); }
+.totals b { display: block; font-size: 22px; line-height: 1.25; }
+.totals span { display: block; color: var(--haze); font-size: 14px; line-height: 1.3; }
+.totals + p { margin-top: 10px; }
+.unrecorded { margin-top: 14px; }
+.sheet .unrecorded .wide { margin-top: 10px; }
+#log .looking:empty { display: none; }
+#log summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 2px 12px; min-height: 60px; padding: 8px 0; border-bottom: 1px solid var(--line); line-height: 1.3; cursor: pointer; list-style: none; }
+#log summary::-webkit-details-marker { display: none; }
+#log summary b { font-size: 16px; }
+#log summary i { font-style: normal; text-align: right; }
+#log summary span { color: var(--haze); font-size: 14px; }
+#log summary span:last-child { text-align: right; }
+#log details[open] summary { border-color: transparent; }
+#log .voyage { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+#log .voyage .wide { margin-top: 12px; }
+#log .voyages > :last-child :is(summary, .voyage) { border: 0; }
+.ships .list { margin: 0; }
 
 /* ---- Weather ahead: a table in the colours of the map ---- */
 #ahead .sheet-head { position: sticky; top: -18px; z-index: 2; margin: -18px -18px 0; padding: 14px 18px 0; background: var(--deep); }

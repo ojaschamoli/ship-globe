@@ -49,6 +49,8 @@ export interface Actions {
   route(): void;
   /** Opens the sheet with the weather that the ship will meet. */
   ahead(): void;
+  /** Opens the logbook. */
+  log(): void;
   /** The ship is bound for the place on the card. */
   sail(): void;
   /** Takes back the last move of the route. */
@@ -149,6 +151,7 @@ const MENU = `
 <div class="list">
   <button data-do="route" data-for="aboard ashore sample">Route<span class="bound-for"></span></button>
   <button data-do="ahead" data-for="aboard ashore sample">Weather ahead</button>
+  <button data-do="log">Logbook</button>
   <button data-do="recorder" data-for="aboard ashore sample">Record voyage<span class="recording"></span></button>
   <button data-do="saved">Saved forecast<span class="reach"></span></button>
   <button data-do="type" data-for="aboard ashore sample">Type position</button>
@@ -501,6 +504,7 @@ export class Ui {
       case 'chart':
       case 'route':
       case 'ahead':
+      case 'log':
       case 'sail':
       case 'undoMove':
       case 'moveDone':

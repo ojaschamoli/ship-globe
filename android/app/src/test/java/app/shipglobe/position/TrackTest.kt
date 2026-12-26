@@ -27,6 +27,7 @@ class TrackTest {
         track = Track(app)
         assertEquals(listOf(typed, at(5)), track.since(START))
         assertEquals(listOf(at(5)), track.since(START + 1))
+        assertEquals(listOf(typed), track.since(START, START + 1))
         assertEquals(at(5), track.last())
     }
 

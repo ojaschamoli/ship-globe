@@ -118,7 +118,8 @@ class PositionPlugin : Plugin() {
 
     @PluginMethod
     fun track(call: PluginCall) {
-        val rows = navigator.rows(call.data.getLong("since")).map { fix ->
+        val until = if (call.data.has("until")) call.data.getLong("until") else null
+        val rows = navigator.rows(call.data.getLong("since"), until).map { fix ->
             JSONArray(listOf(fix.time, fix.lat, fix.lon, fix.speed?.div(KNOT), fix.course))
         }
         call.resolve(JSObject().put("rows", JSONArray(rows)))

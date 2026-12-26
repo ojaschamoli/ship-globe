@@ -6,6 +6,7 @@ export const choice = (name: string, value: string, label: string, about: string
 export class Sheets {
   private readonly veil: HTMLElement;
   private readonly sheets = new Map<string, HTMLElement>();
+  private readonly backs = new Map<string, () => void>();
   private open: string | null = null;
   private wide = 0;
 
@@ -31,8 +32,11 @@ export class Sheets {
     return this.open;
   }
 
-  /** @param typing the sheet has fields: it opens at the top, clear of the keyboard */
-  add(id: string, label: string, html: string, typing = false): HTMLElement {
+  /**
+   * @param typing the sheet has fields: it opens at the top, clear of the keyboard
+   * @param back opens the sheet to which this one leads back when it is closed. Without it, that is the map
+   */
+  add(id: string, label: string, html: string, typing = false, back?: () => void): HTMLElement {
     const sheet = document.createElement('div');
     sheet.className = typing ? 'sheet typing' : 'sheet';
     sheet.id = id;
@@ -42,6 +46,7 @@ export class Sheets {
     sheet.innerHTML = html;
     this.host.append(sheet);
     this.sheets.set(id, sheet);
+    if (back) this.backs.set(id, back);
     return sheet;
   }
 
@@ -50,7 +55,8 @@ export class Sheets {
     const sheet = this.sheets.get(id)!;
     this.open = id;
     // The keyboard makes the page smaller. The map and its panels keep their size behind it.
-    if (sheet.classList.contains('typing')) this.keep(this.host.clientHeight);
+    if (this.typing) this.keep(this.host.clientHeight);
+    else this.release();
     sheet.hidden = this.veil.hidden = false;
     sheet.scrollTop = 0;
     sheet.querySelector<HTMLElement>('input:not([type=radio]), button:not([hidden])')?.focus({ preventScroll: true });
@@ -60,13 +66,27 @@ export class Sheets {
   /** False when none was open. */
   close(): boolean {
     if (!this.open) return false;
+    const back = this.backs.get(this.open);
+    if (back) {
+      back();
+      return true;
+    }
     this.sheets.get(this.open)!.hidden = this.veil.hidden = true;
     this.open = null;
     (document.activeElement as HTMLElement | null)?.blur();
-    // The keyboard takes a moment to go. A real one was never there.
-    setTimeout(() => this.open || this.keep(null), 600);
+    this.release();
     this.changed(null);
     return true;
+  }
+
+  /** The open sheet has fields. */
+  private get typing(): boolean {
+    return !!this.open && this.sheets.get(this.open)!.classList.contains('typing');
+  }
+
+  /** The keyboard takes a moment to go. A real one was never there. */
+  private release(): void {
+    setTimeout(() => this.typing || this.keep(null), 600);
   }
 
   private keep(height: number | null): void {
@@ -77,6 +97,6 @@ export class Sheets {
   private resized(): void {
     const kept = parseFloat(this.host.style.height);
     // The keyboard has gone, or the device was turned.
-    if (kept && (innerWidth !== this.wide || (!this.open && innerHeight >= kept))) this.keep(null);
+    if (kept && (innerWidth !== this.wide || (!this.typing && innerHeight >= kept))) this.keep(null);
   }
 }

@@ -33,11 +33,13 @@ function open(kept: Partial<Kept> = {}) {
     },
     closed: (_: Ask): boolean => false,
   };
+  /** The ports for which the ship was bound, as the logbook hears of them. */
+  const ended: string[] = [];
   const passage = new Passage(finder, () => state.ship, settings, (change) => {
     Object.assign(settings, change);
     state.changes++;
-  });
-  return { passage, settings, asked, state, finder, answer: (a?: Route | null | Error) => waiting.shift()!(a === undefined ? way(asked.at(-1)!) : a) };
+  }, (route) => ended.push(`${route.to.name} since ${(route.since - NOW) / HOUR}`));
+  return { passage, settings, asked, state, finder, ended, answer: (a?: Route | null | Error) => waiting.shift()!(a === undefined ? way(asked.at(-1)!) : a) };
 }
 
 describe('the way to the next port', () => {
@@ -70,6 +72,20 @@ describe('the way to the next port', () => {
     expect(await passage.sailTo(ACCRA, NOW)).toBe('failed');
     expect(settings.route).toBe(before);
     expect(passage.line).toBe(before!.line);
+  });
+
+  test('tells the logbook for which port the ship was bound until now', async () => {
+    const { passage, ended } = open();
+    await passage.sailTo(SANTOS, NOW);
+    await passage.moveTo([[-20, -20]]);
+    passage.setSpeed(11);
+    await passage.avoid({ suez: true });
+    expect(ended).toEqual([]);
+    await passage.sailTo(ACCRA, NOW + HOUR);
+    expect(ended).toEqual(['Santos since 0']);
+    passage.remove();
+    passage.remove();
+    expect(ended).toEqual(['Santos since 0', 'Accra since 1']);
   });
 
   test('is not looked for while nobody knows where the ship is', async () => {

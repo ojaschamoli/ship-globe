@@ -129,12 +129,13 @@ const checkLayout = (page) =>
     const boxes = panels.map(([name, e]) => [name, e.getBoundingClientRect()]);
     const sheet = document.querySelector('.sheet:not([hidden])');
     const place = sheet?.scrollTop;
+    if (sheet && sheet.scrollWidth > sheet.clientWidth) found.push(`the sheet is ${sheet.scrollWidth - sheet.clientWidth} pixels too wide`);
     for (const [name, b] of boxes) {
       if (sheet && !name.startsWith('.sheet')) continue;
       if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) found.push(`${name} is cut off`);
       if (!sheet) for (const [other, c] of boxes) if (name < other && b.left < c.right - 0.5 && c.left < b.right - 0.5 && b.top < c.bottom - 0.5 && c.top < b.bottom - 0.5) found.push(`${name} covers ${other}`);
     }
-    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet input:not([type=radio], [type=checkbox]), .pick label, .choices label, .toggles label' : '#ui button, .tabs button, .scale')) {
+    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet summary, .sheet input:not([type=radio], [type=checkbox]), .pick label, .choices label, .toggles label' : '#ui button, .tabs button, .scale')) {
       if (!seen(e)) continue;
       if (sheet) e.scrollIntoView({ block: 'nearest' });
       const b = e.getBoundingClientRect();
@@ -153,7 +154,7 @@ const checkLayout = (page) =>
     // Every word must lie inside its own button or panel.
     const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = words.nextNode(); node; node = words.nextNode()) {
-      const home = node.parentElement.closest('button, .card, .console, .mover, .hint, .note, .pick label, .toggles label, .set');
+      const home = node.parentElement.closest('button, summary, .card, .console, .mover, .hint, .note, .pick label, .toggles label, .set');
       if (!home || !node.textContent.trim() || !seen(node.parentElement) || node.parentElement.closest('.days, #map')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
@@ -279,6 +280,32 @@ const closest = async (page) => {
 
 const clock = (page) => page.evaluate(() => ({ time: window.shipGlobe.clock.time, live: window.shipGlobe.clock.live, playing: window.shipGlobe.clock.playing }));
 const HOUR = 3_600_000;
+
+/**
+ * A track for the imitated device, with a position every ten minutes: from place to place at so many knots, or at rest for so many hours.
+ * @param end in ms, when the last position was saved
+ */
+function trackOf(end, [lon, lat], ...legs) {
+  const rows = [];
+  const save = (speedKn, course) => rows.push([rows.length * 600_000, lat, lon, speedKn, course]);
+  save(0, null);
+  for (const { to, kn, lie } of legs) {
+    if (lie) for (let i = 0; i < lie * 6; i++) save(0, null);
+    if (!to) continue;
+    const [east, north] = [(to[0] - lon) * Math.cos(((to[1] + lat) * Math.PI) / 360) * 60, (to[1] - lat) * 60];
+    const steps = Math.round((Math.hypot(east, north) / kn) * 6);
+    const [dx, dy] = [(to[0] - lon) / steps, (to[1] - lat) / steps];
+    for (let i = 0; i < steps; i++) {
+      [lon, lat] = [lon + dx, lat + dy];
+      save(kn, ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360);
+    }
+  }
+  const late = end - rows.at(-1)[0];
+  return rows.map(([time, ...rest]) => [time + late, ...rest]);
+}
+
+/** The voyages in the logbook, as they are written there. */
+const logged = (page) => page.$$eval('#log summary', (all) => all.map((e) => [...e.children].map((c) => c.textContent).join(' | ')));
 
 const STEPS = {
   async planet(page, shot, problems) {
@@ -1254,6 +1281,13 @@ const STEPS = {
     await onlyRed('the weather ahead');
     problems.push(...(await dimText(page)));
     await shot('red-ahead');
+    await page.tap('.sheet-head [data-do=closeSheets]:visible');
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=log]');
+    await page.tap('#log summary');
+    await onlyRed('the logbook');
+    problems.push(...(await dimText(page)));
+    await shot('red-log');
     await page.evaluate(() => window.shipGlobe.desk.open());
     await page.locator('#route').evaluate((e) => (e.scrollTop = 1e4));
     await page.tap('#route [data-do=move]');
@@ -1283,6 +1317,37 @@ const STEPS = {
     await look(page, { lon: -40, lat: 45, closer: 2.4, pressure: true });
     const again = await page.evaluate(brightness);
     expect(Math.abs(again - day) < day * 0.05 && (await brightest(page)).other > 240, `after the red screen the day looks different (${day.toFixed(1)} before, ${again.toFixed(1)} after)`);
+  },
+  /** The logbook of the sample ship, which is on its first voyage. */
+  async log(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    const open = async () => {
+      await page.tap('.menu-button');
+      await page.tap('#menu [data-do=log]');
+      await page.waitForFunction(() => document.querySelector('#log summary') && seen('#log .looking') === '', null, { timeout: 10_000 });
+    };
+    await open();
+    const [first, ...more] = await logged(page);
+    expect(!more.length && /^From Galveston \| 2,\d{3} nm \| Under way since 16 Dec \| 8\.\d days, 12\.6 kn$/.test(first), `the logbook has ${[first, ...more].join(' and ')}`);
+    await layout('the logbook');
+    await shot('log');
+    await page.tap('#log summary');
+    await page.waitForSelector('#log .facts:visible');
+    await layout('a voyage');
+    await shot('log-voyage');
+    await page.tap('#log [data-do=changeVoyage]');
+    await page.waitForSelector('#voyage:visible');
+    await layout('changing a voyage');
+    await shot('log-change');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    // With a port chosen, the voyage leads there.
+    await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: 4.05, lat: 51.96, name: 'Rotterdam', country: 'Netherlands' }));
+    await open();
+    expect((await logged(page))[0].startsWith('Galveston to Rotterdam |'), `with a route the voyage is "${(await logged(page))[0]}"`);
+    await page.keyboard.press('Escape');
+    await dropRoute(page);
   },
   /** The lines are spread evenly, also right after zooming out from the ship and when a layer opens for the first time. */
   async lines(page, shot, problems) {
@@ -1888,6 +1953,136 @@ const APP = {
     problems.push(...(await checkLayout(page)));
     await shot('check');
   },
+  /** Two months on board: the logbook has the voyages, the owner corrects them, and takes the book along to the next ship. */
+  async log(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    const open = async (voyages) => {
+      await page.tap('.menu-button');
+      await page.tap('#menu [data-do=log]');
+      await page.waitForFunction((n) => document.querySelectorAll('#log summary').length === n && seen('#log .looking') === '', voyages, { timeout: 10_000 }).catch(async () => problems.push(`the logbook has ${await logged(page)} instead of ${voyages} voyages`));
+    };
+    const names = async () => (await logged(page)).map((v) => v.split(' | ')[0]).join();
+    const change = async (voyage) => {
+      const row = page.locator('#log details').filter({ hasText: voyage });
+      if (!(await row.evaluate((e) => e.open))) await row.locator('summary').tap();
+      await row.locator('[data-do=changeVoyage]').tap();
+      await page.waitForSelector('#voyage:visible');
+    };
+
+    await page.fill('[name=ship]', 'Example Star');
+    await page.tap('#welcome .wide');
+    const now = await page.evaluate(() => Date.now());
+    const rows = trackOf(now, [-46.33, -23.93], { lie: 30 }, ...[[-40, -24.5], [-34, -9], [-29, 0], [-18, 20], [-11, 44], [-6, 48.7], [1.4, 50.9], [3.6, 52], [4.1, 51.95]].map((to) => ({ to, kn: 12 })), { lie: 55 }, ...[[3.5, 52.5], [4, 58], [4.6, 60.7], [5.03, 60.81]].map((to) => ({ to, kn: 11 })), { lie: 40 }, ...[[4.6, 60.7], [0, 61], [-6, 59.6]].map((to) => ({ to, kn: 12.6 })));
+    await page.evaluate((rows) => {
+      device.track = rows;
+      const [, lat, lon] = rows.at(-1);
+      device.tell({ gps: 'ok', heading: 250, saved: rows.at(-1)[0], ship: device.fix({ lat, lon, course: 250 }) });
+    }, rows);
+    await opened(page);
+    await open(3);
+    const all = await logged(page);
+    const wanted = [/^From Mongstad \| \d{3} nm \| Under way since \d\d Dec \| 1\.\d days, 12\.\d kn$/, /^Europoort to Mongstad \| \d{3} nm \| \d\d Dec to \d\d Dec \| 2(\.\d)? days, 11\.0 kn$/, /^Santos to Europoort \| 5,\d{3} nm \| \d\d Nov to \d\d Dec \| 1\d days, 12\.0 kn$/];
+    expect(wanted.every((line, i) => line.test(all[i])), `the logbook has ${all.join(' and ')}`);
+    expect(/^\d,\d{3}sea miles\d\d(\.\d)?days under way3voyages$/.test(await text('#log .totals')) && /Crossed the equator once\.$/.test(await text('#log .more')), `the totals are "${await text('#log .totals')}" and "${await text('#log .more')}"`);
+    await layout('the logbook');
+    await shot('log');
+
+    // Nobody has turned the recorder on.
+    expect(/recorder is off/.test(await text('#log .unrecorded')), 'the logbook does not say that the recorder is off');
+    await page.tap('#log [data-do=recorder]');
+    await page.waitForSelector('#recorder:visible');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => device.tell({ recording: true }));
+    await open(3);
+    expect(!(await page.isVisible('#log .unrecorded')), 'the logbook still speaks of the recorder');
+
+    // Another name and another time.
+    await change('Santos to Europoort');
+    const before = await page.evaluate(() => Object.fromEntries(new FormData(document.querySelector('#voyage form'))));
+    expect(before.from === 'Santos' && before.to === 'Europoort' && /^2026-11-\d\dT\d\d:\d\d$/.test(before.departed), `the form begins with ${JSON.stringify(before)}`);
+    await layout('changing a voyage');
+    await shot('log-change');
+    await page.fill('#voyage [name=arrived]', '2026-11-01T00:00');
+    await page.tap('#voyage .wide:not(.quiet)');
+    expect((await text('#voyage .wrong')) === 'It arrived before it departed', `arriving first is answered with "${await text('#voyage .wrong')}"`);
+    await page.fill('#voyage [name=arrived]', before.arrived);
+    await page.fill('#voyage [name=from]', 'Alemoa');
+    await page.fill('#voyage [name=departed]', before.departed.replace(/T.*/, 'T03:15'));
+    await page.tap('#voyage .wide:not(.quiet)');
+    await page.waitForSelector('#log:visible');
+    expect((await names()) === 'From Mongstad,Europoort to Mongstad,Alemoa to Europoort' && /, 03:15 UTC/.test(await text('#log .facts')), `after the change the logbook has ${await names()} and says ${await text('#log .facts')}`);
+    await shot('log-changed');
+
+    // Europoort was only for bunkers.
+    await change('Alemoa to Europoort');
+    await page.locator('#voyage [data-do=joinVoyage]').tap();
+    await page.waitForSelector('#log:visible');
+    expect((await names()) === 'From Mongstad,Alemoa to Mongstad' && /StopEuropoort/.test(await text('#log .facts')), `after joining two voyages the logbook has ${await names()} and says ${await text('#log .facts')}`);
+    await layout('two voyages in one');
+    await shot('log-joined');
+    await change('Alemoa to Mongstad');
+    await layout('changing two voyages in one');
+    await page.locator('#voyage [data-do=splitVoyage]').tap();
+    await page.waitForSelector('#log:visible');
+    expect((await names()) === 'From Mongstad,Europoort to Mongstad,Alemoa to Europoort', `after taking them apart the logbook has ${await names()}`);
+
+    // Taking one away needs two taps, and can be taken back.
+    await change('Europoort to Mongstad');
+    const remove = page.locator('#voyage [data-do=removeVoyage]');
+    await remove.tap();
+    expect((await page.isVisible('#voyage')) && /^Tap again/.test(await remove.textContent()), `one tap has already removed the voyage, or says "${await remove.textContent()}"`);
+    await remove.tap();
+    await page.waitForSelector('#log:visible');
+    expect((await names()) === 'From Mongstad,Alemoa to Europoort', `after removing one the logbook has ${await names()}`);
+    await page.locator('#log [data-do=restoreVoyages]').scrollIntoViewIfNeeded();
+    await shot('log-removed');
+    await page.tap('#log [data-do=restoreVoyages]');
+    expect((await names()) === 'From Mongstad,Europoort to Mongstad,Alemoa to Europoort' && !(await page.isVisible('#log [data-do=restoreVoyages]')), `after bringing it back the logbook has ${await names()}`);
+
+    // Back leads from the form to the book, and from there to the map.
+    await change('Europoort to Mongstad');
+    await page.evaluate(() => device.back());
+    expect((await page.isVisible('#log')) && !(await page.isVisible('#voyage')), 'Back does not lead from the form to the logbook');
+    for (const [width, height] of [[360, 640], [800, 360], [1280, 800], [412, 915]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction((height) => document.querySelector('#screen').clientHeight === height, height, { timeout: 5000 });
+      await layout(`the logbook at ${width} by ${height}`);
+      await shot(`log-${width}x${height}`);
+    }
+    await page.evaluate(() => device.back());
+    expect(!(await page.isVisible('#log')), 'Back does not close the logbook');
+
+    // The next ship begins a new book, and the old one stays.
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=leave]');
+    await page.tap('#leave [data-do=left]');
+    await page.waitForFunction(() => window.shipGlobe.watch.status.mode === 'left' && !window.shipGlobe.watch.track.length, null, { timeout: 3000 });
+    await open(3);
+    // Where the owner has left it, the last voyage ends.
+    expect((await text('#log .whose')) === 'Example Star' && (await names()) === 'From Mongstad,Europoort to Mongstad,Alemoa to Europoort' && /^\d\d Dec to \d\d Dec$/.test((await logged(page))[0].split(' | ')[2]), `without a ship the logbook has ${await logged(page)}`);
+    await shot('log-left');
+    await page.keyboard.press('Escape');
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=join]');
+    await page.fill('[name=ship]', 'Example Moon');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.shipGlobe.watch.status.mode === 'aboard', null, { timeout: 3000 });
+    await open(0);
+    expect((await text('#log .whose')) === 'Example Moon' && (await page.isVisible('#log .none')) && !(await page.isVisible('#log .totals')), `on the new ship the logbook says ${await text('#log')}`);
+    await layout('the logbook of a new ship');
+    await shot('log-new-ship');
+    await page.locator('#log [data-ship]').tap();
+    expect((await text('#log .whose')) === 'Example Star' && /Alemoa to Europoort/.test(await names()) && !(await page.isVisible('#log .none')), `the book of the old ship has ${await names()}`);
+    await layout('the logbook of the old ship');
+    await shot('log-old-ship');
+    // Everything is still there after a restart.
+    await page.reload();
+    await opened(page);
+    const kept = await page.evaluate(() => localStorage.getItem('ship-globe-log'));
+    expect(/Alemoa/.test(kept), 'the changes are gone after a restart');
+  },
   /** A taxi, a launch and a doubt: the card says what the app has decided, and one tap corrects it. At last the owner leaves the ship. */
   async ashore(page, url, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
@@ -1950,7 +2145,7 @@ const APP = {
 
     await page.tap('.menu-button');
     expect((await text('.recording')) === 'Paused', `the menu says that the recorder is "${await text('.recording')}"`);
-    expect((await entries()) === "Route,Weather ahead,Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name and look of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
+    expect((await entries()) === "Route,Weather ahead,Logbook,Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name and look of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
     await layout('the menu ashore');
     await shot('menu-ashore');
     await page.tap('[data-do=recorder]');
@@ -2001,7 +2196,7 @@ const APP = {
     await layout('without a ship');
     await shot('left');
     await page.tap('.menu-button');
-    expect((await entries()) === "Saved forecast,I've joined a ship,Light,Device check,Data sources,Credits", `without a ship the menu has ${await entries()}`);
+    expect((await entries()) === "Logbook,Saved forecast,I've joined a ship,Light,Device check,Data sources,Credits", `without a ship the menu has ${await entries()}`);
     await layout('the menu without a ship');
     await page.keyboard.press('Escape');
     // The device remembers it.
@@ -2182,11 +2377,11 @@ Object.assign(APP, {
 const PLAN = {
   phone: ['planet', 'rest', 'controls', 'smoothness', 'deck', 'leave', 'paint'],
   fresh: ['lines'],
-  wide: ['planet', 'weather', 'find', 'route', 'ahead', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
+  wide: ['planet', 'weather', 'find', 'route', 'ahead', 'log', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
   short: ['layout'],
   small: ['decks', 'resets', 'nothing'],
   tablet: ['planet', 'controls', 'deck', 'leave'],
-  tall: ['planet', 'find', 'route', 'ahead', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
+  tall: ['planet', 'find', 'route', 'ahead', 'log', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
   start: Object.keys(STARTS),
   app: Object.keys(APP),
 };

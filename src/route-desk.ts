@@ -5,7 +5,7 @@ import { GoalMarker } from './map/markers';
 import type { Status } from './native/position';
 import type { LonLat } from './route/arc';
 import { likelyShipTime } from './route/clocks';
-import { Passage } from './route/passage';
+import { Passage, type SavedRoute } from './route/passage';
 import { Router } from './route/router';
 import { Way } from './route/way';
 import { choose, settings } from './settings';
@@ -28,6 +28,8 @@ interface Room {
   toMap(): void;
   /** Nothing covers the map. */
   mapInSight(): boolean;
+  /** The ship is no longer bound for this port. */
+  ended(route: SavedRoute): void;
 }
 
 /** What the owner sees of the route and does with it: the line with its rings on the map, the sheet, and the words on the card. */
@@ -49,7 +51,7 @@ export class RouteDesk {
 
   constructor(private readonly room: Room) {
     const { watch, globe, ui } = room;
-    this.passage = new Passage(new Router(loadLanes), () => lastFix(watch.status), settings, choose);
+    this.passage = new Passage(new Router(loadLanes), () => lastFix(watch.status), settings, choose, room.ended);
     this.goal = new GoalMarker(globe.map);
     this.handles = new Handles(globe.map, () => ui.moverHeight, {
       trying: (via) => void this.passage.tryOut(via),

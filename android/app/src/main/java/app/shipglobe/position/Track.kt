@@ -45,7 +45,7 @@ class Track(context: Context) : SQLiteOpenHelper(context, "track.db", null, 1) {
     fun remove(time: Long) = writableDatabase.execSQL("DELETE FROM fix WHERE time = $time")
 
     /** The ship's positions from a time on, oldest first. */
-    fun since(time: Long): List<Fix> = read("who = ${Who.SHIP.ordinal} AND time >= $time ORDER BY time")
+    fun since(time: Long, until: Long = Long.MAX_VALUE): List<Fix> = read("who = ${Who.SHIP.ordinal} AND time BETWEEN $time AND $until ORDER BY time")
 
     /** The ship's newest position from a time on. */
     fun last(from: Long = 0): Fix? = read("who = ${Who.SHIP.ordinal} AND time >= $from ORDER BY time DESC LIMIT 1").firstOrNull()

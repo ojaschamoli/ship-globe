@@ -3,6 +3,9 @@ import { Clock } from './clock';
 import { loadPictures, loadPlaces, loadVoyage, serveTiles } from './data/assets';
 import { lastErrors } from './errors';
 import { Globe } from './globe';
+import { Book, type Port } from './log/book';
+import { catchUp, onBoard } from './log/catch-up';
+import { portFinder } from './log/ports';
 import { diving, zoomFor } from './map/journey';
 import { OwnerMarker, PinMarker, SHIP_PIXELS, ShipMarker } from './map/markers';
 import { seaFrom } from './map/sea';
@@ -29,6 +32,7 @@ import { Finder } from './ui/find';
 import { FindSheet } from './ui/find-sheet';
 import { Light, LIGHTS } from './ui/light';
 import { closeLoading } from './ui/loading';
+import { LogSheet } from './ui/log-sheet';
 import { Ui, type Place } from './ui/panels';
 import { PhoneCheck } from './ui/phone-check';
 import { PositionSheet } from './ui/position-sheet';
@@ -181,6 +185,7 @@ export async function start(): Promise<void> {
     },
     route: () => desk.open(),
     ahead: () => ahead.open(),
+    log: () => void logSheet.open(),
     sail: () => place && void desk.sailTo(place),
     undoMove: () => desk.undo(),
     moveDone: () => desk.done(),
@@ -232,6 +237,8 @@ export async function start(): Promise<void> {
   function left(): void {
     const { recording } = watch.status;
     void position.choose('left').then(() => {
+      const { joined, route } = settings;
+      if (route) book.wasBound(joined, route, watch.now());
       leaveShip(watch.now(), recording);
       dress();
     });
@@ -264,6 +271,19 @@ export async function start(): Promise<void> {
       globe.toFound(ship.lon, ship.lat, 1);
     },
     port: () => void findSheet.open(true),
+  });
+
+  const book = new Book({ getItem: (name) => localStorage.getItem(name), setItem: (name, text) => localStorage.setItem(name, text) });
+  let ports: Promise<Port> | undefined;
+  const logSheet = new LogSheet(ui.sheets, book, {
+    ships() {
+      const before = settings.former.map(({ from, ship }) => ({ id: from, name: ship || 'Ship without a name', present: false })).reverse();
+      return onBoard(settings) ? [{ id: settings.joined, name: shipName(), present: true }, ...before] : before;
+    },
+    catchUp: async () => catchUp(book, position.track, await (ports ??= loadPlaces().then(portFinder)), settings),
+    goal: () => settings.route?.to.name ?? null,
+    recording: () => watch.status.recording,
+    now: () => watch.now(),
   });
 
   const device = inApp ? openDevice() : browserDevice();
@@ -299,6 +319,7 @@ export async function start(): Promise<void> {
     closePlace: () => setPlace(null),
     toMap: () => view.open && leaveShipView(),
     mapInSight: () => opened && !view.active,
+    ended: (route) => book.wasBound(settings.joined, route, watch.now()),
   });
 
   /** One view closer to the ship. After the closest one on the map comes Ship view. */

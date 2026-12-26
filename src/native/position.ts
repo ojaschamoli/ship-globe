@@ -61,8 +61,8 @@ export interface PositionSource {
   dismiss(): Promise<void>;
   /** Turns the recorder on or off. The first time, Android asks for what it needs. */
   record(on: boolean): Promise<void>;
-  /** The ship's saved positions from a time on, oldest first. */
-  track(since: number): Promise<Point[]>;
+  /** The ship's saved positions from a time on, oldest first. With an end, those of the ships before it as well. */
+  track(since: number, until?: number): Promise<Point[]>;
   cabin(): Promise<Cabin>;
 }
 
@@ -75,7 +75,7 @@ interface PositionPlugin {
   dismiss(): Promise<void>;
   record(options: { on: boolean }): Promise<void>;
   /** Every row is time, latitude, longitude, speed and course. */
-  track(options: { since: number }): Promise<{ rows: [number, number, number, number | null, number | null][] }>;
+  track(options: { since: number; until?: number }): Promise<{ rows: [number, number, number, number | null, number | null][] }>;
   cabin(): Promise<Cabin>;
   addListener(event: 'status', tell: (status: Status) => void): Promise<PluginListenerHandle>;
 }
@@ -94,7 +94,7 @@ export function openPosition(): PositionSource {
     notSailed: () => plugin.notSailed(),
     dismiss: () => plugin.dismiss(),
     record: (on) => plugin.record({ on }),
-    track: async (since) => (await plugin.track({ since })).rows.map(([time, lat, lon, speedKn, course]) => ({ time, lat, lon, speedKn, course })),
+    track: async (since, until) => (await plugin.track({ since, until })).rows.map(([time, lat, lon, speedKn, course]) => ({ time, lat, lon, speedKn, course })),
     cabin: () => plugin.cabin(),
   };
 }

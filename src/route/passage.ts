@@ -60,12 +60,14 @@ export class Passage {
   /**
    * @param ship its newest position, if there is one
    * @param kept what was kept the last time. It changes when `keep` is called
+   * @param ended the ship is no longer bound for this port: it is there, or the owner has chosen another one, or none
    */
   constructor(
     private readonly finder: Finder,
     private readonly ship: () => (Place & { course?: number | null }) | null,
     private readonly kept: Kept,
     private readonly keep: (change: Partial<Kept>) => void,
+    private readonly ended: (route: SavedRoute) => void = () => {},
   ) {}
 
   /** What the map shows. */
@@ -142,7 +144,7 @@ export class Passage {
 
   remove(): void {
     this.settle();
-    this.keep({ route: null });
+    this.change({ route: null });
   }
 
   /** The way under the finger is no longer wanted. */
@@ -208,7 +210,14 @@ export class Passage {
     this.draft = null;
     if (answer === 'failed') return 'failed';
     if (!answer) return 'none';
-    this.keep({ route: { ...this.kept.route!, to, via: answer.via, line: answer.line, ...found() }, avoid });
+    this.change({ route: { ...this.kept.route!, to, via: answer.via, line: answer.line, ...found() }, avoid });
     return 'found';
+  }
+
+  /** Keeps another route, or none. */
+  private change(change: Partial<Kept>): void {
+    const { route } = this.kept;
+    this.keep(change);
+    if (route && route.since !== this.kept.route?.since) this.ended(route);
   }
 }

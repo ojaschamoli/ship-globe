@@ -192,7 +192,8 @@ async function stars() {
 
 async function voyage() {
   const HOURS_SAILED = 186;
-  const line = seaRoute([-94.75, 29.35], [4.05, 51.98], { units: 'nauticalmiles' }).geometry.coordinates;
+  // The lanes begin at sea. The ship comes from a berth in Galveston.
+  const line = [[-94.78, 29.335], ...seaRoute([-94.75, 29.35], [4.05, 51.98], { units: 'nauticalmiles' }).geometry.coordinates];
   // Two rounds of corner cutting turn the lane network's kinks into a ship-like track.
   const soften = (pts) => [pts[0], ...pts.slice(1).flatMap((b, i) => { const a = pts[i]; return [[a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]]; }), pts.at(-1)];
   const smooth = soften(soften(line)).map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]);

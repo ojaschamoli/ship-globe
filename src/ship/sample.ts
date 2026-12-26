@@ -4,6 +4,8 @@ import type { Voyage } from './voyage';
 
 /** The recorder saves a position this often. */
 const EVERY = 5 * 60_000;
+/** It was on for this long before the ship left its berth. */
+const BERTH = 6 * 3_600_000;
 
 /** Stands in for the device's GPS when the page runs in a browser: a made-up ship on its way. */
 export function samplePosition(voyage: Voyage): PositionSource {
@@ -37,11 +39,11 @@ export function samplePosition(voyage: Voyage): PositionSource {
       recording = on;
       say();
     },
-    async track(since) {
+    async track(since, until = Infinity) {
       const points: Point[] = [];
-      for (let time = Math.ceil(Math.max(since, voyage.departed) / EVERY) * EVERY; time <= Date.now(); time += EVERY) {
+      for (let time = Math.ceil(Math.max(since, voyage.departed - BERTH) / EVERY) * EVERY; time <= Math.min(until, Date.now()); time += EVERY) {
         const { lon, lat, speedKn, course } = voyage.at(time);
-        points.push({ time, lon, lat, speedKn, course });
+        points.push({ time, lon, lat, speedKn, course: speedKn ? course : null });
       }
       return points;
     },

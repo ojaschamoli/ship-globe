@@ -10,6 +10,8 @@ export function pretendDevice() {
     status: { mode: 'aboard', since: 0, ship: null, me: null, open: null, heading: null, saved: null, recording: false, clockOffset: 0, gps: 'searching', satellites: { seen: 0, used: 0, firstFixMs: null } },
     /** Saved positions, oldest first: time, latitude, longitude, speed, course. */
     track: [],
+    /** The present ship's own ones begin then. */
+    joined: 0,
     cabin: { tries: 288, found: 281, longestGapMin: 95 },
     /** On a WiFi. Off at first, so that nothing is saved unasked. */
     wifi: false,
@@ -32,7 +34,11 @@ export function pretendDevice() {
     'Position.type': (fix) => device.tell({ ship: fix }),
     'Position.choose': (choice) => {
       const { status } = device;
-      if (choice.mode === 'left') mode('left', { ship: null, me: status.me ?? status.ship, heading: null, saved: null, recording: false });
+      if (choice.mode === 'left') {
+        // The clock of the tests stands still. In truth the last position is always older.
+        device.joined = Date.now() + 1;
+        mode('left', { ship: null, me: status.me ?? status.ship, heading: null, saved: null, recording: false });
+      }
       else if (choice.mode === 'ashore') mode('ashore', { me: status.me ?? status.ship });
       // On the next ship, the next position is the ship's first.
       else mode('aboard', { ship: status.mode === 'left' ? null : status.ship, me: null });
@@ -41,7 +47,7 @@ export function pretendDevice() {
     'Position.notSailed': () => mode('ashore', { ship: device.berth, me: device.status.ship }),
     'Position.dismiss': () => device.tell({ open: null }),
     'Position.record': ({ on }) => device.tell({ recording: on }),
-    'Position.track': ({ since }) => ({ rows: device.track.filter(([time]) => time >= since) }),
+    'Position.track': ({ since, until }) => ({ rows: device.track.filter(([time]) => time >= (until ? since : Math.max(since, device.joined)) && time <= (until ?? Infinity)) }),
     'Position.cabin': () => device.cabin,
     'Device.facts': () => device.facts,
     'Device.net': () => device.net,

@@ -220,6 +220,7 @@ class NavigatorTest {
         assertNull(navigator.heading)
         assertNull(navigator.savedTime)
         assertTrue(navigator.rows(0).isEmpty())
+        val left = clock
         clock += 60 * 86_400_000L
         ShadowSystemClock.advanceBy(Duration.ofDays(60))
         navigator.choose(Mode.ABOARD)
@@ -227,6 +228,7 @@ class NavigatorTest {
         assertEquals(listOf(10.09), navigator.rows(0).map { it.lon })
         assertNull("nobody knows yet where its bow points", navigator.heading)
         assertEquals(old + 1, navigator.track.since(0).size)
+        assertEquals("the logbook can still read the way of the old one", old, navigator.rows(0, left).size)
         assertEquals("the same after the app was closed", 1, Navigator(app, COAST).rows(0).size)
     }
 
