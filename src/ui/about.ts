@@ -18,6 +18,8 @@ export const CREDITS = `
   <dd>${link('https://www.naturalearthdata.com/', 'Natural Earth')}</dd>
   <dt>Ports</dt>
   <dd>World Port Index of the US National Geospatial-Intelligence Agency, from ${link('https://github.com/aashishvanand/seaport-data-js', 'seaport-data-js')} by Aashish Vivekanand, ${CC_BY}, with tanker ports and names added</dd>
+  <dt>Sea lanes and depths</dt>
+  <dd>© European Union, Eurostat, from ${link('https://github.com/eurostat/searoute', 'SeaRoute')} (${link('https://eupl.eu/', 'EUPL 1.2')}) as shipped with searoute-ts, led around land and with rivers added. Depths: ETOPO1 by NOAA, from Terrain Tiles on AWS</dd>
   <dt>Land and water at the ports</dt>
   <dd>© ${link('https://esa-worldcover.org/', 'ESA WorldCover')} project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, ${CC_BY}, made into land and water only</dd>
   <dt>Stars</dt>
