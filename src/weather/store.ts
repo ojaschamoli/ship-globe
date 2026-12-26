@@ -202,14 +202,14 @@ export class WeatherStore {
     return this.stepsOf(layer, false).at(-1) ?? Math.max(...runs.flatMap((run) => run.times.at(-1)!));
   }
 
-  /** The two steps around a moment, and where between them it lies. */
+  /** The two steps around a moment, and where between them it lies. A moment that has a step of its own needs no other. */
   private place(layer: LayerId, ms: number, wide: boolean): { times: [number, number]; mix: number; off: number } | null {
     const steps = this.stepsOf(layer, wide);
     if (!steps.length) return null;
     const time = Math.min(steps[steps.length - 1], Math.max(steps[0], ms));
-    const after = Math.max(1, steps.findIndex((step) => step > time));
-    const b = steps[after] ?? steps[steps.length - 1];
-    const a = steps[steps.indexOf(b) - 1] ?? b;
+    const next = steps.findIndex((step) => step >= time);
+    const b = steps[next];
+    const a = b === time ? b : steps[next - 1];
     return { times: [a, b], mix: b > a ? (time - a) / (b - a) : 0, off: Math.abs(time - ms) };
   }
 

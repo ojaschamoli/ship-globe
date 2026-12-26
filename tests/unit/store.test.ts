@@ -4,7 +4,7 @@ import { gridFor, type Box } from '../../src/weather/grid';
 import type { Wait } from '../../src/weather/live';
 import type { Ask, Frame } from '../../src/weather/source';
 import type { LayerId } from '../../src/weather/sources';
-import { WeatherStore } from '../../src/weather/store';
+import { WeatherStore, type Pair } from '../../src/weather/store';
 import { runsFrom } from './weather-server';
 
 const HOUR = 3_600_000;
@@ -12,6 +12,8 @@ const RUN = Date.parse('2026-12-24T06:00:00Z');
 const NOW = RUN + 8 * HOUR;
 /** The step before now, and the ones after it. */
 const step = (n: number): number => RUN + (6 + 3 * n) * HOUR;
+/** A moment between a step and the next one. */
+const after = (n: number): number => step(n) + HOUR;
 
 const HERE: Box = { west: 10, south: 10, east: 40, north: 30 };
 const THERE: Box = { west: 100, south: -20, east: 130, north: 0 };
@@ -77,13 +79,26 @@ describe('weather for what is on the screen', () => {
     expect(asked).toHaveLength(2);
   });
 
+  test('a moment that has a step of its own needs no other, also at the very end and after it', async () => {
+    const { store, asked, watch, giveAll } = open();
+    const end = store.range(NOW)[1];
+    const shown = ({ a, b, mix, exact, off }: Pair) => [a.time, b.time, mix, exact, off];
+    for (const ms of [step(0), step(3), end]) {
+      watch('wind', ms);
+      await giveAll();
+      expect(shown(watch('wind', ms)!)).toEqual([ms, ms, 0, true, 0]);
+    }
+    expect(shown(watch('wind', end + HOUR)!)).toEqual([end, end, 0, true, HOUR]);
+    expect(times(asked)).toEqual([step(0), step(3), end]);
+  });
+
   test('moving inside the window asks for nothing', async () => {
     const { store, asked, watch, giveAll } = open();
-    watch('wind', step(0));
+    watch('wind', after(0));
     await giveAll();
     for (let push = 0; push <= 4; push++) {
       store.look({ west: HERE.west + push, south: HERE.south - push, east: HERE.east + push, north: HERE.north - push });
-      expect(watch('wind', step(0))!.exact).toBe(true);
+      expect(watch('wind', after(0))!.exact).toBe(true);
     }
     expect(asked).toHaveLength(2);
   });
@@ -135,7 +150,7 @@ describe('weather for what is on the screen', () => {
     watch('deck', step(0) + HOUR);
     expect(asked.map((a) => a.box)).toEqual(Array(2).fill({ west: -180, south: -90, east: 180, north: 90 }));
     store.look({ west: -120, south: -60, east: 60, north: 60 });
-    watch('currents', NOW);
+    watch('currents', NOW + 24 * HOUR);
     const [a, b] = asked.slice(2);
     expect([a.box.east - a.box.west, (b.time - a.time) / HOUR]).toEqual([360, 24]);
   });
@@ -154,29 +169,29 @@ describe('asking no more than needed', () => {
   test('steps that the slider only passes are not asked for', () => {
     const { store, asked, clock, watch } = open();
     for (let n = 0; n < 24; n++) {
-      store.pair('wind', step(n));
+      store.pair('wind', after(n));
       clock.ms += 16;
     }
     expect(asked).toEqual([]);
-    watch('wind', step(24));
+    watch('wind', after(24));
     expect(times(asked)).toEqual([step(24), step(24) + 6 * HOUR]);
   });
 
   test('what nobody waits for any more is stopped', async () => {
     const { asked, watch, waiting } = open();
-    watch('wind', step(0));
-    watch('wind', step(8), 80);
+    watch('wind', after(0));
+    watch('wind', after(8), 80);
     expect(asked.map((a) => a.stopped())).toEqual([true, true, false, false]);
     // Coming back asks again.
-    watch('wind', step(0));
+    watch('wind', after(0));
     expect(times(waiting())).toContain(step(0));
   });
 
   test('a screen that was locked for a while does not stop what is on its way', () => {
     const { asked, clock, watch } = open();
-    watch('wind', step(0));
+    watch('wind', after(0));
     clock.ms += 60_000;
-    watch('wind', step(0));
+    watch('wind', after(0));
     expect(asked.map((a) => a.stopped())).toEqual([false, false]);
   });
 
@@ -189,13 +204,13 @@ describe('asking no more than needed', () => {
       }
     };
     // A step that is in one picture only is one that the slider passes.
-    slowly(step(4), 1);
-    slowly(step(0), 2);
+    slowly(after(4), 1);
+    slowly(after(0), 2);
     expect(times(asked)).toEqual([step(0), step(1)]);
-    slowly(step(0), 3);
+    slowly(after(0), 3);
     expect(asked.map((a) => a.stopped())).toEqual([false, false]);
     await giveAll();
-    expect(store.pair('wind', step(0))!.exact).toBe(true);
+    expect(store.pair('wind', after(0))!.exact).toBe(true);
     expect(asked).toHaveLength(2);
   });
 
@@ -213,9 +228,9 @@ describe('asking no more than needed', () => {
 
   test('a step asked for early is not asked for twice when its time comes', () => {
     const { store, asked, watch } = open();
-    watch('wind', step(0));
-    store.ahead('wind', step(0));
-    watch('wind', step(3));
+    watch('wind', after(0));
+    store.ahead('wind', after(0));
+    watch('wind', after(3));
     expect(times(asked)).toEqual([0, 1, 2, 3, 4, 5].map(step));
   });
 
@@ -223,13 +238,13 @@ describe('asking no more than needed', () => {
     const { asked, watch, giveAll } = open({ view: { west: -120, south: -60, east: 60, north: 60 }, memory: 1_000_000 });
     const big = { value: new Float32Array(100_000) };
     for (const n of [0, 2, 4]) {
-      watch('wind', step(n), 120);
+      watch('wind', after(n), 120);
       await giveAll(big);
     }
     const before = asked.length;
-    expect(watch('wind', step(4))!.exact).toBe(true);
+    expect(watch('wind', after(4))!.exact).toBe(true);
     expect(asked).toHaveLength(before);
-    watch('wind', step(0));
+    watch('wind', after(0));
     expect(asked.length).toBeGreaterThan(before);
   });
 });
@@ -255,31 +270,31 @@ describe('a bad connection', () => {
     const { store, asked, clock, watch } = open();
     const pauses: number[] = [];
     for (let i = 0; i < 4; i++) {
-      watch('wind', step(0));
+      watch('wind', after(0));
       const from = clock.ms;
       for (const a of asked.slice(-2)) await a.fail();
       const n = asked.length;
-      while (asked.length === n) watch('wind', step(0), 1);
+      while (asked.length === n) watch('wind', after(0), 1);
       pauses.push(Math.round((clock.ms - from) / 1000));
     }
     expect(pauses).toEqual([3, 8, 20, 20]);
     for (const a of asked.slice(-2)) await a.fail();
     const n = asked.length;
-    watch('wind', step(0));
+    watch('wind', after(0));
     expect(asked).toHaveLength(n);
     store.answered();
-    watch('wind', step(0));
+    watch('wind', after(0));
     expect(asked).toHaveLength(n + 2);
   });
 
   test('keeps the last weather on the screen, but does not call it right', async () => {
     const { asked, watch, giveAll } = open();
-    watch('wind', step(0));
+    watch('wind', after(0));
     await giveAll();
-    watch('wind', step(0));
-    watch('wind', step(9));
+    watch('wind', after(0));
+    watch('wind', after(9));
     for (const a of asked.slice(2)) await a.fail();
-    const pair = watch('wind', step(9))!;
+    const pair = watch('wind', after(9))!;
     expect(pair.exact).toBe(false);
     expect(pair.a.time).toBe(step(0));
   });
@@ -288,32 +303,32 @@ describe('a bad connection', () => {
 describe('a saved forecast', () => {
   test('is shown while the server takes long, and makes room for the fresh one', async () => {
     const { asked, watch } = open();
-    watch('wind', step(0));
+    watch('wind', after(0));
     asked[0].early({ run: RUN - 12 * HOUR });
     asked[1].early({ run: RUN - 12 * HOUR });
-    const saved = watch('wind', step(0))!;
+    const saved = watch('wind', after(0))!;
     expect([saved.exact, saved.a.saved, saved.a.run]).toEqual([true, true, RUN - 12 * HOUR]);
     expect(asked).toHaveLength(2);
     await asked[0].give();
     await asked[1].give();
-    expect(watch('wind', step(0))!.a.saved).toBe(false);
+    expect(watch('wind', after(0))!.a.saved).toBe(false);
   });
 
   test('is asked for again now and then, and at once when the server answers', async () => {
     const { store, asked, clock, watch, giveAll } = open();
-    watch('wind', step(0));
+    watch('wind', after(0));
     await giveAll({ saved: true, run: RUN - 24 * HOUR });
-    expect(watch('wind', step(0), 40)!.exact).toBe(true);
+    expect(watch('wind', after(0), 40)!.exact).toBe(true);
     expect(asked).toHaveLength(2);
     clock.ms += 20_000;
-    watch('wind', step(0));
+    watch('wind', after(0));
     expect(asked).toHaveLength(4);
     await giveAll({ saved: true, run: RUN - 24 * HOUR });
     store.answered();
-    watch('wind', step(0));
+    watch('wind', after(0));
     expect(asked).toHaveLength(6);
     await giveAll();
-    expect(watch('wind', step(0))!.a).toMatchObject({ saved: false, run: RUN });
+    expect(watch('wind', after(0))!.a).toMatchObject({ saved: false, run: RUN });
     expect(asked).toHaveLength(6);
   });
 });
@@ -321,22 +336,22 @@ describe('a saved forecast', () => {
 describe('a new forecast', () => {
   test('takes the place of the old one as soon as it is here', async () => {
     const { store, asked, watch, giveAll } = open();
-    watch('wind', step(0));
+    watch('wind', after(0));
     await giveAll();
     store.setRuns(runsFrom(RUN + 6 * HOUR), NOW);
-    const old = watch('wind', step(1))!;
+    const old = watch('wind', after(1))!;
     expect([old.a.run, old.exact]).toEqual([RUN, false]);
     await giveAll({ run: RUN + 6 * HOUR });
-    expect(watch('wind', step(1))!.a.run).toBe(RUN + 6 * HOUR);
+    expect(watch('wind', after(1))!.a.run).toBe(RUN + 6 * HOUR);
     expect(asked.length).toBe(4);
   });
 
   test('is no reason to stop playing: the old one is still right enough', async () => {
     const { store, asked, watch, giveAll } = open();
-    watch('wind', step(3));
+    watch('wind', after(3));
     await giveAll();
     store.setRuns(runsFrom(RUN + 6 * HOUR), NOW);
-    const pair = watch('wind', step(3))!;
+    const pair = watch('wind', after(3))!;
     expect([pair.exact, pair.a.run]).toEqual([true, RUN]);
     expect(asked).toHaveLength(4);
   });
@@ -345,22 +360,22 @@ describe('a new forecast', () => {
 describe('the second opinion', () => {
   test('is asked for when the owner wants it, for the layers that have one', async () => {
     const { store, asked, watch, giveAll } = open();
-    watch('wind', step(0));
+    watch('wind', after(0));
     await giveAll();
-    watch('wind', step(0));
+    watch('wind', after(0));
     store.opinion = 'second';
-    const pair = watch('wind', step(0))!;
+    const pair = watch('wind', after(0))!;
     expect([pair.exact, pair.off, pair.a.model]).toEqual([false, 0, 'ecmwf_ifs025']);
     expect(asked.slice(2).map((a) => a.opinion)).toEqual(['second', 'second']);
     await giveAll({ model: 'ncep_gfs013' });
-    expect(watch('wind', step(0))).toMatchObject({ exact: true, a: { model: 'ncep_gfs013' } });
+    expect(watch('wind', after(0))).toMatchObject({ exact: true, a: { model: 'ncep_gfs013' } });
     // Swell has one source only: nothing new to ask for.
     store.opinion = 'first';
-    watch('swell', step(0));
+    watch('swell', after(0));
     await giveAll();
     const n = asked.length;
     store.opinion = 'second';
-    expect(watch('swell', step(0))!.exact).toBe(true);
+    expect(watch('swell', after(0))!.exact).toBe(true);
     expect(asked).toHaveLength(n);
   });
 });
@@ -368,9 +383,9 @@ describe('the second opinion', () => {
 describe('weather at one place', () => {
   test('uses what the map has', async () => {
     const { store, asked, watch, giveAll } = open();
-    watch('wind', step(0));
+    watch('wind', after(0));
     await giveAll();
-    expect(store.near(20, 20).pair('wind', step(0))).toMatchObject({ exact: true, a: { time: step(0) } });
+    expect(store.near(20, 20).pair('wind', after(0))).toMatchObject({ exact: true, a: { time: step(0) } });
     expect(asked).toHaveLength(2);
   });
 
@@ -378,10 +393,10 @@ describe('weather at one place', () => {
     const { store, asked, clock, giveAll } = open();
     const read = (lon: number, lat: number) => {
       for (let i = 0; i < 6; i++) {
-        store.near(lon, lat).pair('waves', step(0));
+        store.near(lon, lat).pair('waves', after(0));
         clock.ms += 120;
       }
-      return store.near(lon, lat).pair('waves', step(0));
+      return store.near(lon, lat).pair('waves', after(0));
     };
     expect(read(-150.4, 5.2)).toBeNull();
     const [{ box }] = asked;
@@ -400,7 +415,7 @@ describe('weather at one place', () => {
     const { store, asked, clock } = open();
     for (const [lon, lat] of [[179.5, 0], [-179.5, 0], [0, 89.5], [0, -89.5]]) {
       for (let i = 0; i < 6; i++) {
-        store.near(lon, lat).pair('air', step(0));
+        store.near(lon, lat).pair('air', after(0));
         clock.ms += 120;
       }
     }
@@ -412,7 +427,7 @@ describe('weather at one place', () => {
   test('while playing, only what is here already is read', () => {
     const { store, asked, clock } = open();
     for (let i = 0; i < 20; i++) {
-      expect(store.near(-150, 5, false).pair('waves', step(0))).toBeNull();
+      expect(store.near(-150, 5, false).pair('waves', after(0))).toBeNull();
       clock.ms += 120;
     }
     expect(asked).toEqual([]);
@@ -428,13 +443,13 @@ describe('weather at one place', () => {
         clock.ms += 20;
       }
     };
-    look(20.9, 20.5, step(0));
+    look(20.9, 20.5, after(0));
     const early = asked.filter((a) => a.later);
     expect(times(early)).toEqual([2, 3, 4, 5].map(step));
     expect(times(asked.filter((a) => !a.later))).toEqual([step(0), step(1)]);
     await giveAll();
     // One degree further on, the same small windows still serve.
-    look(21.4, 20.6, step(1));
+    look(21.4, 20.6, after(1));
     expect(times(asked.slice(6))).toEqual([step(6)]);
   });
 
@@ -442,19 +457,19 @@ describe('weather at one place', () => {
     const { store, asked, clock, giveAll } = open({ view: THERE });
     const near = store.near(20.9, 20.5);
     for (let i = 0; i < 8; i++) {
-      near.pair('wind', step(0));
+      near.pair('wind', after(0));
       clock.ms += 20;
     }
-    expect(near.failing('wind', step(0))).toBe(false);
+    expect(near.failing('wind', after(0))).toBe(false);
     await asked[0].fail();
-    expect(near.failing('wind', step(0))).toBe(true);
+    expect(near.failing('wind', after(0))).toBe(true);
     clock.ms += 5000;
     for (let i = 0; i < 8; i++) {
-      near.pair('wind', step(0));
+      near.pair('wind', after(0));
       clock.ms += 20;
     }
     await giveAll();
-    expect(near.failing('wind', step(0))).toBe(false);
+    expect(near.failing('wind', after(0))).toBe(false);
   });
 
   test('is failing without any forecast only when the server does not answer', () => {
@@ -467,24 +482,24 @@ describe('weather at one place', () => {
   test('its small window is not drawn on the map', async () => {
     const { store, asked, clock, watch, giveAll } = open();
     for (let i = 0; i < 6; i++) {
-      store.near(20, 20).pair('waves', step(0));
+      store.near(20, 20).pair('waves', after(0));
       clock.ms += 120;
     }
     expect(asked).toHaveLength(2);
     await giveAll();
-    expect(store.near(20, 20).pair('waves', step(0))).not.toBeNull();
-    expect(store.pair('waves', step(0))).toBeNull();
-    watch('waves', step(0));
+    expect(store.near(20, 20).pair('waves', after(0))).not.toBeNull();
+    expect(store.pair('waves', after(0))).toBeNull();
+    watch('waves', after(0));
     await asked[2].give();
-    expect(store.pair('waves', step(0))!.a.grid).toEqual(gridFor(asked[2].box, 4));
+    expect(store.pair('waves', after(0))!.a.grid).toEqual(gridFor(asked[2].box, 4));
   });
 
   test('the coarse weather of the whole planet does not count', async () => {
     const { store, asked, clock, watch, giveAll } = open({ view: { west: -120, south: -60, east: 60, north: 60 } });
-    watch('waves', step(0));
+    watch('waves', after(0));
     await giveAll();
     for (let i = 0; i < 6; i++) {
-      store.near(20, 20).pair('waves', step(0));
+      store.near(20, 20).pair('waves', after(0));
       clock.ms += 120;
     }
     expect(asked).toHaveLength(4);
