@@ -1,12 +1,30 @@
 import { describe, expect, test } from 'vitest';
 import { CLOSEST_ZOOM, journeyFor, planetZoom, VIEWS, zoomFor } from '../../src/map/journey';
-import { around, nearestView, Outlook, sizeFor, viewBox } from '../../src/map/view';
+import { aimBelow, around, isClear, nearestView, Outlook, sizeFor, viewBox } from '../../src/map/view';
 
 const [WIDE, HIGH] = [1280, 700];
 const size = ({ west, south, east, north }: ReturnType<typeof viewBox>) => [east - west, north - south];
 
 /** What the flat map shows at a zoom, in degrees along the equator. */
 const flat = (pixels: number, zoom: number): number => (pixels / (512 * 2 ** zoom)) * 360;
+
+describe('where a place belongs on the map', () => {
+  test('is a little above its middle, because the panel below covers more than the one above', () => {
+    expect(aimBelow(800, null)).toBe(-24);
+  });
+
+  test('is the middle of what an open card leaves free', () => {
+    expect(aimBelow(850, { top: 400, bottom: 700 })).toBe(125);
+    expect(aimBelow(850, { top: 40, bottom: 700 }), 'never higher than without the card').toBe(-25.5);
+  });
+
+  test('is clear of the panels', () => {
+    const clear = (x: number, y: number, free: { top: number; bottom: number } | null = null): boolean => isClear({ x, y }, 400, 850, free);
+    expect([clear(200, 420), clear(200, 100), clear(200, 760), clear(20, 420), clear(350, 420)]).toEqual([true, false, false, false, false]);
+    const open = { top: 400, bottom: 700 };
+    expect([clear(200, 550, open), clear(200, 390, open), clear(200, 690, open)], 'a card is open').toEqual([true, false, false]);
+  });
+});
 
 describe('the part of the world on the screen', () => {
   test('close up, it is what the flat map shows', () => {

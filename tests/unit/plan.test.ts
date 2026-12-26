@@ -40,15 +40,15 @@ describe('what to save', () => {
     const { box, steps, limit } = plan({}, 'low');
     expect([box.east - box.west, box.north - box.south]).toEqual([32, 32]);
     expect(times(plan({}, 'low'), 'wind')).toHaveLength(33);
-    expect(new Set(steps.map((s) => s.layer))).toEqual(new Set(['wind', 'waves', 'swell', 'rain', 'pressure', 'currents']));
+    expect(new Set(steps.map((s) => s.layer))).toEqual(new Set(['wind', 'gusts', 'waves', 'swell', 'rain', 'pressure', 'currents']));
     expect(limit).toBeLessThan(plan().limit);
   });
 
   test('what matters most comes first, each from now on', () => {
     const { steps, first } = plan();
     const [must, rest] = [steps.slice(0, first), steps.slice(first)];
-    expect(new Set(must.map((s) => s.layer))).toEqual(new Set(['wind', 'waves', 'swell', 'rain', 'pressure']));
-    expect(new Set(rest.map((s) => s.layer))).toEqual(new Set(['currents', 'gusts', 'clouds', 'air', 'sea']));
+    expect(new Set(must.map((s) => s.layer))).toEqual(new Set(['wind', 'gusts', 'waves', 'swell', 'rain', 'pressure']));
+    expect(new Set(rest.map((s) => s.layer))).toEqual(new Set(['currents', 'clouds', 'air', 'sea']));
     for (const part of [must, rest]) expect(part.map((s) => s.time)).toEqual(part.map((s) => s.time).sort((a, b) => a - b));
   });
 

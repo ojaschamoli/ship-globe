@@ -204,11 +204,42 @@ describe('the route', () => {
     const { source, tell } = device();
     const watch = new ShipWatch(source);
     await tell({ ship: fix({ speedKn: 0, course: null }) });
-    watch.route = { way: new Way(ROUTE), speedKn: 12 };
+    watch.route = { way: new Way(ROUTE), speedKn: null };
     expect(watch.at(NOW + 20 * HOUR)).toMatchObject({ lon: 0, lat: 0, speedKn: 0, toGo: expect.closeTo(300, 0) });
+    expect(watch.arrival).toBeNull();
     expect(watch.line.at(-1)!.points, 'the line is there all the same').toHaveLength(3);
     await tell({ ship: fix({ speedKn: 11 }), mode: 'ashore', me: fix({ lat: 0.05 }) });
     expect(watch.at(NOW + 20 * HOUR)).toMatchObject({ lon: 0, lat: 0, sure: 'lying' });
+    expect(watch.arrival).toBeNull();
+  });
+
+  test('begins now for a ship at rest whose owner has set a speed', async () => {
+    const { source, tell } = device();
+    const watch = new ShipWatch(source);
+    // It has not been seen since it came to its berth, longer ago than any estimate goes.
+    const berth = fix({ time: NOW - 80 * HOUR, speedKn: 0, course: null });
+    await tell({ ship: berth, heading: 45 });
+    watch.route = { way: new Way(ROUTE), speedKn: 12 };
+    const there = { lon: 0, lat: 0, speedKn: 0, course: 45, sure: 'last-known', toGo: expect.closeTo(300, 0) };
+    expect([watch.at(NOW - HOUR), watch.at(NOW)]).toMatchObject([there, there]);
+    expect(watch.at(NOW + 5 * HOUR)).toMatchObject({ lon: expect.closeTo(1, 2), lat: expect.closeTo(0, 3), speedKn: 12, course: 90, sure: 'estimated', since: berth.time, toGo: expect.closeTo(240, 0) });
+    expect(watch.at(NOW + 100 * HOUR)).toMatchObject({ lon: 2, lat: 3, speedKn: 0, toGo: 0 });
+    expect(watch.arrival).toBeCloseTo(NOW + 25 * HOUR, -5);
+    // Also while its owner is ashore.
+    await tell({ ship: berth, mode: 'ashore' });
+    expect(watch.at(NOW)).toMatchObject({ lon: 0, sure: 'lying' });
+    expect(watch.at(NOW + 5 * HOUR)).toMatchObject({ lon: expect.closeTo(1, 2), sure: 'estimated' });
+  });
+
+  test('ends when the ship arrives', async () => {
+    const { source, tell } = device(sailed(10));
+    const watch = new ShipWatch(source);
+    expect(watch.arrival, 'nobody knows where the ship is').toBeNull();
+    await tell({ ship: fix() });
+    expect(watch.arrival, 'there is no route').toBeNull();
+    watch.route = { way: new Way(ROUTE), speedKn: 10 };
+    expect(watch.arrival! - NOW).toBeCloseTo(30 * HOUR, -5);
+    expect(watch.at(watch.arrival!)!.toGo).toBeCloseTo(0, 3);
   });
 
   test('tells the way of a ship whose speed nobody knows, once it is set', async () => {

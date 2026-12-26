@@ -13,7 +13,7 @@ import { browserSaver, openSaver, type Saving } from './native/saver';
 import { LEVELS, Quality, startRatio } from './quality';
 import { RouteDesk } from './route-desk';
 import { choose, joinShip, leaveShip, settings } from './settings';
-import { typedFix, type ShipNow } from './ship/estimate';
+import { lastFix, typedFix, type ShipNow } from './ship/estimate';
 import { samplePosition } from './ship/sample';
 import { Voyage } from './ship/voyage';
 import { ShipWatch } from './ship/watch';
@@ -23,6 +23,7 @@ import { CALM } from './ship3d/sea-state';
 import { ShipView, type Icon } from './ship3d/view';
 import { testSmoothness } from './smoothness';
 import { aboutText, CREDITS } from './ui/about';
+import { AheadSheet } from './ui/ahead-sheet';
 import { deckText } from './ui/deck-text';
 import { Finder } from './ui/find';
 import { FindSheet } from './ui/find-sheet';
@@ -41,7 +42,8 @@ import { statusLine } from './ui/status';
 import { daylight } from './ui/timeline';
 import { Welcome } from './ui/welcome';
 import type { Runs } from './weather/catalogue';
-import { conditionsAt } from './weather/conditions';
+import { rowsAhead } from './weather/ahead';
+import { knownAt } from './weather/conditions';
 import { Keeper } from './weather/keeper';
 import type { ColorLayerId } from './weather/layers';
 import { LiveWeather, startWorker } from './weather/live';
@@ -173,7 +175,12 @@ export async function start(): Promise<void> {
     join: () => welcome.open(''),
     look: () => shipSheet.open(settings),
     chart: leaveShipView,
+    opened() {
+      const at = place ?? (globe.following ? watch.at(clock.time) : null);
+      if (at && !view.open) globe.uncover(at.lon, at.lat);
+    },
     route: () => desk.open(),
+    ahead: () => ahead.open(),
     sail: () => place && void desk.sailTo(place),
     undoMove: () => desk.undo(),
     moveDone: () => desk.done(),
@@ -191,6 +198,7 @@ export async function start(): Promise<void> {
     ui.setLayer(globe.layer, globe.pressure);
     showBars(screen !== 'red');
   });
+  globe.free = () => ui.free;
   light.look(sunAt(watch.now()));
 
   const positionSheet = new PositionSheet(ui.sheets, (place) => {
@@ -239,6 +247,24 @@ export async function start(): Promise<void> {
       globe.toFound(hit.lon, hit.lat);
     },
   );
+
+  const ahead = new AheadSheet(ui.sheets, {
+    table: () => rowsAhead(range, watch),
+    goal: () => settings.route?.to.name ?? null,
+    rests: () => (lastFix(watch.status)?.speedKn ?? UNDER_WAY) < UNDER_WAY,
+    near: (lon, lat) => store.near(lon, lat),
+    lost: () => lost,
+    source: (run) => statusLine({ lost, loading: false, now: watch.now(), time: watch.now(), from: { name: MODELS[recipeOf('wind', store.opinion).model].name, run }, layerEnd: Infinity }),
+    show(ms) {
+      setPlace(null);
+      clock.seek(ms);
+      const ship = watch.at(clock.time);
+      if (!ship || view.open) return;
+      globe.following = true;
+      globe.toFound(ship.lon, ship.lat, 1);
+    },
+    port: () => void findSheet.open(true),
+  });
 
   const device = inApp ? openDevice() : browserDevice();
   const recorder = new RecorderSheet(ui.sheets, position, device, watch);
@@ -463,8 +489,9 @@ export async function start(): Promise<void> {
 
     // The ship's numbers are asked for on the planet already, so that they are there when the card slides in.
     const wanted = [...ON_CARD, 'clouds', layer, ...(ui.opened ? WHEN_OPEN : [])] as const;
-    const conditions = at && conditionsAt(near!, at.lon, at.lat, time, wanted);
+    const conditions = at && knownAt(near!, at.lon, at.lat, time, wanted);
     desk.write();
+    if (ui.sheets.shown === 'ahead') ahead.look();
     if (deck) ui.setSea(deckText(outlook, ship?.course ?? null));
     if (place) {
       ui.setPlace(place, conditions!, watch.status.mode !== 'left' && !!watch.at(watch.now()));

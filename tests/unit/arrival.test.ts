@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { arrivalAt, averageSpeed, hasArrived, speedAhead } from '../../src/route/arrival';
+import { arrivalAt, averageSpeed, hasArrived, likelyArrival, speedAhead } from '../../src/route/arrival';
 import { sail } from '../../src/ship/rhumb';
 import type { Point } from '../../src/ship/track';
 
@@ -116,5 +116,11 @@ describe('the arrival', () => {
   test('has no time while the ship lies still', () => {
     expect(arrivalAt(120, 0, NOW)).toBeNull();
     expect(arrivalAt(120, 0.4, NOW)).toBeNull();
+  });
+
+  test('has minutes in its last two days only', () => {
+    expect(likelyArrival(NOW + 47.7 * HOUR, NOW)).toBe(NOW + 47.7 * HOUR);
+    expect(likelyArrival(NOW + 90.7 * HOUR, NOW) % HOUR).toBe(0);
+    expect(Math.abs(likelyArrival(NOW + 90.7 * HOUR, NOW) - NOW - 90.7 * HOUR)).toBeLessThanOrEqual(HOUR / 2);
   });
 });

@@ -80,3 +80,9 @@ export function hasArrived(track: Point[], goal: Place & { country: string }, si
 
 /** When the ship arrives, or null while it lies still. */
 export const arrivalAt = (miles: number, kn: number, now: number): number | null => (kn < STILL ? null : now + (miles / kn) * HOUR);
+
+/** An arrival further ahead than this has no minutes. */
+const SOON = 48 * HOUR;
+
+/** The arrival as the app shows it: nobody knows it to the minute when it is still days ahead. */
+export const likelyArrival = (arrival: number, now: number): number => (arrival - now > SOON ? Math.round(arrival / HOUR) * HOUR : arrival);

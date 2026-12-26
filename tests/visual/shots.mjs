@@ -42,7 +42,7 @@ export function serve() {
  * A new page that writes down every error and every request to another site.
  * The recorded weather is from an evening: with the light of the sun every picture would be a red one.
  */
-async function blank(browser, url, screen, problems, light = 'day') {
+export async function blank(browser, url, screen, problems, light = 'day') {
   const context = await browser.newContext({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: screen.deviceScaleFactor, hasTouch: true, reducedMotion: screen.reducedMotion });
   // Longer than anything takes here, and short enough to learn of a failure soon.
   context.setDefaultTimeout(10_000);
@@ -59,7 +59,7 @@ async function blank(browser, url, screen, problems, light = 'day') {
 /** Reads what is on the screen. Hidden words do not count. */
 const reader = (page) => (selector) => page.evaluate((s) => window.seen(s), selector);
 
-const opened = (page) => page.waitForFunction(() => window.shipGlobe?.ready(), null, { timeout: 60_000 });
+export const opened = (page) => page.waitForFunction(() => window.shipGlobe?.ready(), null, { timeout: 60_000 });
 /** Panels have come or gone, also on a busy computer. */
 const still = (page) => page.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running'), null, { timeout: 10_000 });
 /** The words follow the map with the next picture. */
@@ -212,6 +212,15 @@ const shipOnScreen = (page) =>
     return { x: p.x + map.getContainer().offsetLeft, y: p.y, lon: s.lon, lat: s.lat };
   });
 
+/** The map has come to rest, and no panel lies over the ship. */
+async function uncovered(page, problems, what) {
+  await page.waitForTimeout(100);
+  await page.waitForFunction(() => window.shipGlobe.ready() && !window.shipGlobe.map.isMoving(), null, { timeout: 20_000 });
+  const { x, y } = await shipOnScreen(page);
+  const on = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('#map, .card, .console, button')?.className ?? 'nothing', [x, y]);
+  if (!on.includes('map')) problems.push(`${what} the ship is at ${x.toFixed()}, ${y.toFixed()}, under ${on}`);
+}
+
 /** Fingers on the screen, as many as there are ways from one place to another. */
 async function touch(page, ways, { steps = 8, pause = 40 } = {}) {
   const cdp = await page.context().newCDPSession(page);
@@ -256,6 +265,12 @@ async function enterDeck(page) {
 /** The flight is over, and the sea is the one of the forecast. */
 const onDeck = (page) => page.waitForFunction(() => (({ view, outlook }) => view.stage === 'here' && !outlook.waits)(window.shipGlobe), null, { timeout: 45_000 }).then(() => page.waitForTimeout(600));
 const offDeck = (page) => page.waitForFunction(() => !window.shipGlobe.view.active && window.shipGlobe.ready(), null, { timeout: 30_000 });
+/** The owner takes the route away again. */
+const dropRoute = async (page) => {
+  await page.evaluate(() => window.shipGlobe.desk.open());
+  await page.locator('#route').evaluate((e) => (e.scrollTop = 1e4));
+  await page.tap('#route [data-do=remove]');
+};
 /** The closest view of the map, with the ship in the middle. */
 const closest = async (page) => {
   const { lon, lat } = await shipOnScreen(page);
@@ -299,6 +314,9 @@ const STEPS = {
     await look(page, { lon: -52, lat: 42, closer: 2.4 });
     await check('bound');
     await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: -4.2, lat: 36.1, name: 'Puerto de la Luz (Las Palmas) Terminal' }));
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=ahead]');
+    await check('ahead');
     await page.evaluate(() => window.shipGlobe.desk.open());
     await check('route');
     await page.locator('#route').evaluate((e) => (e.scrollTop = 1e4));
@@ -683,6 +701,94 @@ const STEPS = {
     // The browser reports the lost chip, as asked. Our own layers cannot be saved by the map, so the page adds them again.
     problems.splice(0, problems.length, ...problems.filter((p) => !/WebGL context|CONTEXT_LOST|custom layer/i.test(p)));
   },
+  /** The weather that the ship will meet: the table fills up, names the worst moment, and takes the map and Ship view there. */
+  async ahead(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    const complete = () => page.waitForFunction(() => document.querySelector('#ahead').checkVisibility() && !/^(Loading|$)/.test(seen('#ahead .headline')), null, { timeout: 60_000 });
+    const rows = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('#ahead .six')].map((tr) => ({
+          ms: Number(tr.querySelector('button').dataset.ms),
+          mark: tr.querySelector('th small')?.textContent,
+          values: [...tr.querySelectorAll('td b')].map((b) => b.textContent),
+          worst: tr.classList.contains('worst'),
+        })));
+    const show = (ms) => page.locator(`#ahead [data-ms="${ms}"]`).evaluate((b) => b.closest('tr').scrollIntoView({ block: 'center' }));
+
+    // Without a route the way is known for a day.
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=ahead]');
+    await layout('the table while it loads');
+    await complete();
+    await layout('a day');
+    await shot('ahead-day');
+    expect((await rows()).length === 4 && (await text('#ahead .way')) === 'If your ship keeps its course and speed', `without a route there are ${(await rows()).length} rows, "${await text('#ahead .way')}"`);
+    expect(/^ECMWF, 24 Dec \d\d:00 UTC$/.test(await text('#ahead .source-line')), `the table says "${await text('#ahead .source-line')}" about its forecast`);
+    await page.locator('#ahead .wide').scrollIntoViewIfNeeded();
+    await page.tap('#ahead .wide');
+    await page.waitForSelector('#find .hits button');
+    await page.fill('#find input', 'rotterdam');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.shipGlobe.settings.route, null, { timeout: 20_000 });
+    // It flies to where the whole route can be seen.
+    await page.waitForTimeout(300);
+    await page.waitForFunction(() => window.shipGlobe.ready(), null, { timeout: 20_000 });
+
+    // From the card, for the whole way.
+    await look(page, { lon: -54, lat: 42, closer: 2.5 });
+    await shot('ahead-before');
+    await page.tap('.card .fold');
+    await page.waitForTimeout(300);
+    await layout('the open card');
+    await shot('ahead-card');
+    await page.tap('.to-ahead');
+    await complete();
+    await shot('ahead');
+    const all = await rows();
+    const arrival = await page.evaluate(() => window.shipGlobe.watch.arrival);
+    expect(all.length > 25 && all.slice(0, -1).every(({ ms }) => ms % (6 * HOUR) === 0) && all.at(-1).mark === 'arrival' && Math.abs(all.at(-1).ms - arrival) <= HOUR / 2 + 120_000 && all.at(-1).ms % HOUR === 0, `the table has ${all.length} rows and ends at ${new Date(all.at(-1).ms).toISOString()}, "${all.at(-1).mark}", the ship arrives at ${new Date(arrival).toISOString()}`);
+    // There are no waves in the harbour.
+    const open = all.filter(({ values }, i) => !(values.length === 4 && values.every((v, j) => /^\d+(\.\d)?$/.test(v) || (v === '–' && j > 1 && i > all.length - 4))));
+    expect(!open.length, `these rows are not complete: ${open.map(({ ms, values }) => `${new Date(ms).toISOString()} ${values}`).join(', ')}`);
+    const score = ({ values: [wind, , waves] }) => Math.max((parseFloat(waves) || 0) / 4, wind / 34);
+    const [worst, ...more] = all.filter((r) => r.worst);
+    const headline = await text('#ahead .headline');
+    expect(worst && !more.length && all.every((r) => score(r) <= score(worst)), `the worst row is ${JSON.stringify(worst)}`);
+    expect(headline.includes(`waves ${worst.values[2]} m, wind ${worst.values[0]} kn`), `above the table stands "${headline}"`);
+
+    // A tap leads there, and the card says the same.
+    await show(worst.ms);
+    await shot('ahead-worst');
+    const there = await page.locator(`#ahead tr:has([data-ms="${worst.ms}"]) td:nth-child(4) svg`).boundingBox();
+    await page.touchscreen.tap(there.x + there.width / 2, there.y + there.height / 2);
+    await page.waitForFunction((ms) => window.shipGlobe.clock.time === ms && window.shipGlobe.ready(), worst.ms, { timeout: 20_000 });
+    expect(!(await page.isVisible('#ahead')), 'the table stays over the map');
+    await settled(page);
+    await shot('ahead-there');
+    const cells = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.card .cell')].map((e) => [e.querySelector('dt').textContent, e.querySelector('b').textContent])));
+    expect(['Wind', 'Gusts', 'Waves', 'Swell'].every((name, i) => cells[name] === worst.values[i]), `the card says ${JSON.stringify(cells)}, and the table ${worst.values}`);
+    await uncovered(page, problems, 'after a tap on a row');
+    // Also from another place on the map, with the button.
+    await look(page, { lon: -54, lat: 20, closer: 2.5 });
+    await page.tap('.ship-button');
+    await uncovered(page, problems, 'after its button');
+
+    // From Ship view it leads to the sea of that time.
+    await enterDeck(page);
+    await page.tap('.card .fold');
+    await page.waitForTimeout(300);
+    await page.tap('.to-ahead');
+    await complete();
+    await show(all[2].ms);
+    await page.tap(`#ahead [data-ms="${all[2].ms}"]`);
+    await onDeck(page);
+    await shot('ahead-deck');
+    expect((await page.evaluate(() => window.shipGlobe.view.open)) && (await text('.height')) === `Waves ${all[2].values[2]} m`, `Ship view says "${await text('.height')}", and the table ${all[2].values}`);
+    await page.tap('.card .fold');
+    await dropRoute(page);
+  },
   /** The ship follows its route on the slider, the route follows a ship that sails another way, and it ends in the port. */
   async sailing(page, shot, problems) {
     const expect = (ok, what) => ok || problems.push(what);
@@ -774,6 +880,7 @@ const STEPS = {
     const all = await values();
     expect(few < 9 && all.length === 9 && all.every((v) => /^\D+[−\d–]/.test(v)), `the open card shows ${all.join(' | ')}`);
     problems.push(...(await checkLayout(page)).map((p) => `open card: ${p}`));
+    await uncovered(page, problems, 'beside the open card');
     await shot('card-open');
     await page.tap('.fold');
     expect((await values()).length === few, 'the card does not close again');
@@ -973,8 +1080,8 @@ const STEPS = {
     const times = async () => ({ ship: await text('.by-ship'), port: await text('.by-port'), utc: await text('.by-utc') });
     const before = await times();
     expect(/UTC−\d$/.test(before.ship) && /UTC\+4$/.test(before.port) && /:00$/.test(before.utc), `arrival is ${JSON.stringify(before)}`);
-    await page.tap('.stepper [data-do=ahead]');
-    await page.tap('.stepper [data-do=ahead]');
+    await page.tap('.stepper [data-do=later]');
+    await page.tap('.stepper [data-do=later]');
     const later = await times();
     expect(later.ship !== before.ship && later.port === before.port && (await page.evaluate(() => window.shipGlobe.settings.shipTime)) !== null, `an hour later on board the arrival is ${JSON.stringify(later)}`);
     // The average of the made-up voyage, then one that the owner types.
@@ -1139,6 +1246,15 @@ const STEPS = {
     await onlyRed('the route');
     problems.push(...(await dimText(page)));
     await shot('red-route');
+    await page.keyboard.press('Escape');
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=ahead]');
+    await page.waitForFunction(() => /^Worst/.test(seen('#ahead .headline')), null, { timeout: 60_000 });
+    await page.evaluate(() => document.querySelector('#ahead .worst').scrollIntoView({ block: 'center' }));
+    await onlyRed('the weather ahead');
+    problems.push(...(await dimText(page)));
+    await shot('red-ahead');
+    await page.evaluate(() => window.shipGlobe.desk.open());
     await page.locator('#route').evaluate((e) => (e.scrollTop = 1e4));
     await page.tap('#route [data-do=move]');
     await page.waitForFunction(() => document.querySelector('.ring') && window.shipGlobe.ready(), null, { timeout: 20_000 });
@@ -1160,9 +1276,7 @@ const STEPS = {
     await look(page, { lon: -40, lat: 25 });
     await onlyRed('the planet');
     await shot('red-planet');
-    await page.evaluate(() => window.shipGlobe.desk.open());
-    await page.locator('#route').evaluate((e) => (e.scrollTop = 1e4));
-    await page.tap('#route [data-do=remove]');
+    await dropRoute(page);
     await open('Red');
     await pick('day');
     await page.keyboard.press('Escape');
@@ -1415,6 +1529,8 @@ const APP = {
     await page.tap('#welcome .wide');
     const sailing = await page.evaluate(() => ({ gps: 'ok', heading: 284, ship: device.fix() }));
     await page.evaluate((sailing) => ((device.wifi = true), device.tell(sailing)), sailing);
+    // Almost seven days away.
+    await page.evaluate(() => window.shipGlobe.desk.sailTo({ lon: 39.66, lat: -4.05, name: 'Mombasa', country: 'Kenya' }));
     await page.tap('.menu-button');
     await page.tap('[data-do=saved]');
     // A save asks for some thousand small pieces. As slowly as over a ship's link that takes minutes.
@@ -1424,7 +1540,7 @@ const APP = {
     // Near its limit a save leaves out the last hours of the layers that matter less, and says so.
     await page.waitForFunction(() => /^Saved .* (It lasts|pressure last) until/.test(document.querySelector('#saved .saved').textContent) && window.shipGlobe.keeper.share === null, null, { timeout: 100_000 });
     const { until, restUntil } = await page.evaluate(() => window.shipGlobe.keeper.saved);
-    expect(until > at + 6.5 * 24 * HOUR && restUntil > at + 6 * 24 * HOUR, `the save lasts ${((until - at) / 24 / HOUR).toFixed(1)} days, and ${((restUntil - at) / 24 / HOUR).toFixed(1)} for the other layers`);
+    expect(until > at + 6.5 * 24 * HOUR && restUntil > at + 4 * 24 * HOUR, `the save lasts ${((until - at) / 24 / HOUR).toFixed(1)} days, and ${((restUntil - at) / 24 / HOUR).toFixed(1)} for the other layers`);
     const megabytes = (page.link.bytes - before) / 1e6;
     expect(megabytes > 10 && megabytes <= 25, `one save takes ${megabytes.toFixed(1)} MB`);
     await shot('saved');
@@ -1453,8 +1569,10 @@ const APP = {
       await complete(layer);
       await shot(layer);
     }
+    // With a route the box is large, and what matters less ends sooner. The card does not wait for it.
     await page.evaluate((ms) => (window.shipGlobe.setLayer('waves', false), window.shipGlobe.clock.seek(ms)), at + 6 * 86_400_000);
-    await complete('after six days');
+    await complete('after six days', ['Current', 'Air', 'Sea']);
+    await uncovered(page, problems, 'after six days, with the card open');
     await shot('later');
     await page.tap('.now');
     await page.tap('.find-button');
@@ -1464,6 +1582,16 @@ const APP = {
     // The boxes of the wave forecast are 25 km wide, and this one is land.
     await complete('a port that was looked for', ['Waves', 'Swell']);
     await shot('found');
+    // The weather of the whole way comes from the device as well.
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=ahead]');
+    await page.waitForFunction(() => /^(Worst|Waves stay|Part|No)/.test(seen('#ahead .headline')), null, { timeout: 30_000 }).catch(async () => problems.push(`above the table stands "${await text('#ahead .headline')}"`));
+    expect(/^Offline, forecast \d+ h old$/.test(await text('#ahead .source-line')), `the table says "${await text('#ahead .source-line')}"`);
+    const rows = await page.evaluate(() => [...document.querySelectorAll('#ahead .six')].map((tr) => `${tr.querySelector('button').textContent} ${[...tr.querySelectorAll('td b')].map((b) => b.textContent).join(' ')}`));
+    // Only a harbour has no waves.
+    const open = rows.slice(0, -2).filter((row) => !/^\d\d:00( \d+(\.\d)?){4}$/.test(row));
+    expect(rows.length > 26 && /arrival/.test(rows.at(-1)) && !open.length, `offline the table has ${rows.length} rows, the last is "${rows.at(-1)}", and these are not complete: ${open.join(', ')}`);
+    await shot('ahead');
     problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
   },
   /** A dark night at sea: the screen turns red by itself, says why once, and turns back in the morning. */
@@ -1822,7 +1950,7 @@ const APP = {
 
     await page.tap('.menu-button');
     expect((await text('.recording')) === 'Paused', `the menu says that the recorder is "${await text('.recording')}"`);
-    expect((await entries()) === "Route,Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name and look of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
+    expect((await entries()) === "Route,Weather ahead,Record voyage,Saved forecast,Type position,I'm on board,I've left this ship,Name and look of the ship,Light,Device check,Data sources,Credits", `ashore the menu has ${await entries()}`);
     await layout('the menu ashore');
     await shot('menu-ashore');
     await page.tap('[data-do=recorder]');
@@ -2054,11 +2182,11 @@ Object.assign(APP, {
 const PLAN = {
   phone: ['planet', 'rest', 'controls', 'smoothness', 'deck', 'leave', 'paint'],
   fresh: ['lines'],
-  wide: ['planet', 'weather', 'find', 'route', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
+  wide: ['planet', 'weather', 'find', 'route', 'ahead', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
   short: ['layout'],
   small: ['decks', 'resets', 'nothing'],
   tablet: ['planet', 'controls', 'deck', 'leave'],
-  tall: ['planet', 'find', 'route', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
+  tall: ['planet', 'find', 'route', 'ahead', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
   start: Object.keys(STARTS),
   app: Object.keys(APP),
 };

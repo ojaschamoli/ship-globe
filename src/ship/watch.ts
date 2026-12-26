@@ -1,5 +1,5 @@
 import type { PositionSource, Status } from '../native/position';
-import { averageSpeed, speedAhead, STILL, type Speed } from '../route/arrival';
+import { arrivalAt, averageSpeed, speedAhead, STILL, type Speed } from '../route/arrival';
 import type { Way } from '../route/way';
 import { lastFix, onRoute, seaAhead, shipAt, steady, wayAhead, type Ahead, type ShipNow } from './estimate';
 import { TrackLine, type Piece, type Point } from './track';
@@ -19,6 +19,8 @@ export class ShipWatch {
   average: number | null = null;
   /** How the ship goes on from its newest position. */
   private ahead: Ahead | undefined;
+  /** Its route when it lies still, if it leaves now with the speed that the owner has set. */
+  private leaving: Ahead | undefined;
   private isSea: ((lon: number, lat: number) => boolean) | null = null;
   private bound: { way: Way; speedKn: number | null } | null = null;
   private points: Point[] = [];
@@ -55,6 +57,13 @@ export class ShipWatch {
     return speedAhead(this.bound?.speedKn ?? null, this.average, lastFix(this.status)?.speedKn ?? 0);
   }
 
+  /** When the ship comes to the end of its route. Null without one, and while it lies still for all anybody knows. */
+  get arrival(): number | null {
+    const now = this.now();
+    const miles = this.at(now)?.toGo;
+    return miles === undefined ? null : arrivalAt(miles, (this.leaving ?? this.ahead)!.speedKn, now);
+  }
+
   /** The saved positions and the newest one, oldest first. */
   get track(): Point[] {
     const ship = lastFix(this.status);
@@ -74,7 +83,13 @@ export class ShipWatch {
       const was = this.last.at(ms) ?? this.saved.at(ms);
       if (was) return was;
     }
-    const known = shipAt(this.status, this.now(), Math.max(ms, ship.time), this.ahead)!;
+    const now = this.now();
+    if (this.leaving && ms > now) {
+      const rested: Status = { ...this.status, mode: 'aboard', me: null, ship: { ...ship, time: now, speedKn: 0, course: null } };
+      const then = shipAt(rested, now, ms, this.leaving)!;
+      return { ...then, since: ship.time, miles: then.miles + this.last.miles };
+    }
+    const known = shipAt(this.status, now, Math.max(ms, ship.time), this.ahead)!;
     return { ...known, sure: ms < ship.time ? 'unsaved' : known.sure, miles: known.miles + this.last.miles };
   }
 
@@ -99,11 +114,12 @@ export class ShipWatch {
     this.last = new TrackLine(ship && newest && newest.time < ship.time ? [newest, ship] : [], true);
     this.average = ship && averageSpeed(this.track, ship.time);
     let points: Piece['points'] = [];
-    this.ahead = undefined;
+    this.ahead = this.leaving = undefined;
     if (ship && this.bound) {
       const way = this.bound.way.from(ship);
       const still = ship.speedKn !== null && ship.speedKn < STILL;
       this.ahead = onRoute(way, still ? 0 : this.speed.kn);
+      if (still && this.bound.speedKn !== null) this.leaving = onRoute(way, this.bound.speedKn);
       points = way.points;
     } else if (ship) {
       const room = this.isSea ? seaAhead(ship, this.isSea) : Infinity;

@@ -1,7 +1,7 @@
 import { nearestCell, sampleGrid } from './grid';
 import { beaufort } from './layers';
 import type { LayerId } from './sources';
-import type { Frame, PairSource } from './store';
+import type { Frame, NearSource, PairSource } from './store';
 
 const KNOTS = 1.943844;
 const HOUR = 3_600_000;
@@ -83,6 +83,13 @@ export function conditionsAt(source: PairSource, lon: number, lat: number, ms: n
       return [id, value == null ? value : ways[id](value)];
     }),
   );
+}
+
+/** The same, where what cannot be had at the moment is as good as none. */
+export function knownAt(source: NearSource, lon: number, lat: number, ms: number, wanted: readonly (keyof Conditions)[]): Conditions {
+  const here = conditionsAt(source, lon, lat, ms, wanted);
+  for (const id of wanted) if (here[id] === undefined && source.failing(id, ms)) here[id] = null;
+  return here;
 }
 
 const POINTS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];

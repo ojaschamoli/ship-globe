@@ -9,7 +9,7 @@ import { CLOSEST, CLOSEST_ZOOM, FURTHEST_ZOOM, journeyFor, planetZoom, viewAfter
 import { LightLayer } from './map/light-layer';
 import { RouteLayer } from './map/route-layer';
 import { buildStyle, projectionFor } from './map/style';
-import { around, nearestView, Outlook, sizeFor, viewBox, type View } from './map/view';
+import { aimBelow, around, isClear, nearestView, Outlook, sizeFor, viewBox, type Strip, type View } from './map/view';
 import { photoSize, type LEVELS } from './quality';
 import { LAYERS, type ColorLayerId } from './weather/layers';
 import { highsAndLows } from './weather/pressure';
@@ -37,6 +37,9 @@ export class Globe {
 
   /** The map sails along with the ship until the owner pushes it away. */
   following = true;
+
+  /** What an open card leaves free of the map. Null when there is none in the way. */
+  free: () => Strip | null = () => null;
 
   private at?: { lon: number; lat: number };
   private readonly outlook = new Outlook();
@@ -187,12 +190,16 @@ export class Globe {
     this.fly({ lon, lat, zoom: zoomFor(this.journey.fit, lat) }, { duration });
   }
 
+  /** Where a place belongs on the weather map. */
+  private get aim(): [number, number] {
+    return [0, aimBelow(this.box.clientHeight, this.free())];
+  }
+
   /** One view closer to a place, or just back to it if it is out of sight. False when the map has no closer view. */
   toPlace(lon: number, lat: number): boolean {
-    const { size } = this;
+    const { size, aim } = this;
     const view = this.sees(lon, lat) ? viewAfter(size) : Math.max(VIEWS[1], size);
-    // The bottom panel covers more of the map than the top one: aim a little higher.
-    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + (view ?? Math.max(CLOSEST, size)), lat) }, { offset: [0, -this.box.clientHeight * 0.03], duration: 1500 });
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + (view ?? Math.max(CLOSEST, size)), lat) }, { offset: aim, duration: 1500 });
     return view !== null;
   }
 
@@ -204,15 +211,20 @@ export class Globe {
   /** Is a place well on the screen, clear of the panels? */
   sees(lon: number, lat: number): boolean {
     if (this.weather < 0.5) return true;
-    const { clientWidth: w, clientHeight: h } = this.box;
-    const { x, y } = this.map.project([lon, lat]);
-    return x > w * 0.1 && x < w * 0.8 && y > h * 0.2 && y < h * 0.8;
+    const { clientWidth, clientHeight } = this.box;
+    return isClear(this.map.project([lon, lat]), clientWidth, clientHeight, this.free());
   }
 
-  /** The coast around a place that the owner has looked for, or closer if the map is closer already. */
-  toFound(lon: number, lat: number): void {
-    const { size } = this;
-    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + Math.max(VIEWS[2], size), lat) }, { offset: [0, -this.box.clientHeight * 0.03], duration: 2200 });
+  /** The coast around a place that the owner has looked for, or closer if the map is closer already. @param view at least this one of VIEWS */
+  toFound(lon: number, lat: number, view = 2): void {
+    const { size, aim } = this;
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + Math.max(VIEWS[view], size), lat) }, { offset: aim, duration: 2200 });
+  }
+
+  /** Brings a place out from under the card that has been opened over it. */
+  uncover(lon: number, lat: number): void {
+    if (this.weather < 1 || this.map.isMoving() || this.sees(lon, lat)) return;
+    this.map.easeTo({ center: [lon, lat], offset: this.aim, duration: 400 });
   }
 
   /** A whole route: on the planet when it is long, on the weather map when it is short. */
@@ -220,7 +232,7 @@ export class Globe {
     const { lon, lat, radius } = around(line);
     const size = sizeFor(radius);
     this.following = false;
-    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + size, lat) }, { offset: [0, size > VIEWS[1] ? -this.box.clientHeight * 0.03 : 0], duration: 2000 });
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + size, lat) }, { offset: size > VIEWS[1] ? this.aim : [0, 0], duration: 2000 });
   }
 
   /** On the way to a place. */

@@ -8,6 +8,30 @@ export interface View {
   zoom: number;
 }
 
+/** The part of the map between the panels, in pixels from its top. */
+export interface Strip {
+  top: number;
+  bottom: number;
+}
+
+/** The panel below covers more of the map than the one above. */
+const HIGHER = 0.03;
+
+/** How far below the middle of the map a place belongs, in pixels. @param free what an open card leaves of the map */
+export function aimBelow(height: number, free: Strip | null): number {
+  const usual = -HIGHER * height;
+  return free ? Math.max(usual, (free.top + free.bottom) / 2 - height / 2) : usual;
+}
+
+/** Is this point well on the map, clear of the panels? */
+export function isClear({ x, y }: { x: number; y: number }, width: number, height: number, free: Strip | null): boolean {
+  /** The ship itself takes some room. */
+  const edge = 20;
+  const top = free ? free.top + edge : height * 0.2;
+  const bottom = free ? free.bottom - edge : height * 0.8;
+  return x > width * 0.1 && x < width * 0.8 && y > top && y < bottom;
+}
+
 const TILE = 512;
 /** The map draws as if seen from this many screen heights away. */
 const AWAY = 1.5;

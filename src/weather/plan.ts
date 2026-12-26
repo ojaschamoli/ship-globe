@@ -39,10 +39,10 @@ const BEHIND = 8;
 /** Degrees that must be left between the ship and the edge of what is saved. */
 const ROOM = 2;
 /** What a sailor needs first. If time or data run out, the rest is what is missing. */
-export const MUST: LayerId[] = ['wind', 'waves', 'swell', 'rain', 'pressure'];
+export const MUST: LayerId[] = ['wind', 'gusts', 'waves', 'swell', 'rain', 'pressure'];
 /** The limits leave room for the few steps that are still on their way when they are reached. */
 const LEVELS: Record<Level, { degrees: number; days: number; limit: number; rest: LayerId[] }> = {
-  normal: { degrees: 48, days: 7, limit: 24_000_000, rest: ['currents', 'gusts', 'clouds', 'air', 'sea'] },
+  normal: { degrees: 48, days: 7, limit: 24_000_000, rest: ['currents', 'clouds', 'air', 'sea'] },
   low: { degrees: 32, days: 5, limit: 9_500_000, rest: ['currents'] },
 };
 const RAD = Math.PI / 180;

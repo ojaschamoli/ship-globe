@@ -1,4 +1,4 @@
-import { STILL, type Speed } from '../route/arrival';
+import { likelyArrival, STILL, type Speed } from '../route/arrival';
 import { localTime, shipTime, type WallTime } from '../route/clocks';
 import type { Answer, Kept } from '../route/passage';
 import type { Place } from '../ship/rhumb';
@@ -6,9 +6,6 @@ import { ICONS } from './icons';
 import type { Sheets } from './sheets';
 import { formatMoment } from './timeline';
 
-const HOUR = 3_600_000;
-/** An arrival further ahead than this has no minutes. */
-const SOON = 48 * HOUR;
 /** Minutes that a tap moves ship time, and how far it can be from UTC. */
 const STEP = 30;
 const [WEST, EAST] = [-12 * 60, 14 * 60];
@@ -44,12 +41,9 @@ export interface RouteActions {
 
 export const milesText = (miles: number): string => `${miles < 10 ? miles.toFixed(1) : Math.round(miles).toLocaleString('en')} nm`;
 
-/** Nobody knows an arrival days ahead to the minute. */
-const likely = (arrival: number, now: number): number => (arrival - now > SOON ? Math.round(arrival / HOUR) * HOUR : arrival);
-
 /** What the card says about the route, in two parts. */
 export function boundText({ name, miles, arrival }: { name: string; miles: number; arrival: number | null }, now: number): { where: string; when: string } {
-  return { where: `To ${name}, ${milesText(miles)}`, when: arrival === null ? 'No arrival time while it lies still' : `${formatMoment(likely(arrival, now))} UTC` };
+  return { where: `To ${name}, ${milesText(miles)}`, when: arrival === null ? 'No arrival time while it lies still' : `${formatMoment(likelyArrival(arrival, now))} UTC` };
 }
 
 /** Reads the speed that the owner typed. Null stands for the average, and a text says what is wrong. */
@@ -92,7 +86,7 @@ const SHEET = `
 <dl class="arrival">${row('by-ship', 'Ship time')}${row('by-port', 'Port time')}${row('by-utc', 'UTC')}</dl>
 <div class="set"><label for="route-speed">Speed</label><span><input id="route-speed" inputmode="decimal" maxlength="4" /> kn</span></div>
 <p class="by"></p>
-<div class="set"><span id="ship-time">Ship time</span><span class="stepper" role="group" aria-labelledby="ship-time"><button data-do="back" aria-label="Half an hour back">${ICONS.minus}</button><b role="status"></b><button data-do="ahead" aria-label="Half an hour ahead">${ICONS.plus}</button></span></div>
+<div class="set"><span id="ship-time">Ship time</span><span class="stepper" role="group" aria-labelledby="ship-time"><button data-do="earlier" aria-label="Half an hour back">${ICONS.minus}</button><b role="status"></b><button data-do="later" aria-label="Half an hour ahead">${ICONS.plus}</button></span></div>
 <p>Set it to the clocks on board.</p>
 <div class="toggles">${toggle('suez', 'Avoid Suez and the Red Sea')}${toggle('panama', 'Avoid the Panama Canal')}</div>
 <p class="wrong" role="alert"></p>
@@ -141,7 +135,7 @@ export class RouteSheet {
     const facts = this.facts();
     if (!facts || !this.sheet.querySelector('.arrival')) return;
     const { goal, miles, arrival, speed, average, avoid } = facts;
-    const at = arrival === null ? null : likely(arrival, facts.now);
+    const at = arrival === null ? null : likelyArrival(arrival, facts.now);
     this.write('h2', `To ${goal.name}`);
     this.write('.left', miles === null ? 'Nobody knows where your ship is, so there is no arrival time.' : `${milesText(miles)} to go.`);
     this.time('.by-ship', at === null ? null : shipTime(at, facts.shipTime));
@@ -176,8 +170,8 @@ export class RouteSheet {
       sheets.close();
       actions[what]();
     }
-    if (what === 'back' || what === 'ahead') {
-      actions.shipTime(Math.min(EAST, Math.max(WEST, facts.shipTime + (what === 'back' ? -STEP : STEP))));
+    if (what === 'earlier' || what === 'later') {
+      actions.shipTime(Math.min(EAST, Math.max(WEST, facts.shipTime + (what === 'earlier' ? -STEP : STEP))));
       this.look();
     }
   }

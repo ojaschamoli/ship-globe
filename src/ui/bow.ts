@@ -11,6 +11,11 @@ const NEARLY = 7.5;
 /** No forecast knows the direction better. */
 const STEP = 5;
 
+const SIDES = ['ahead', 'stbd bow', 'stbd beam', 'stbd quarter', 'astern', 'port quarter', 'port beam', 'port bow'];
+
+/** The same in two words, where there is little room. */
+export const sideOf = (from: number, course: number): string => SIDES[Math.round((((from - course) % 360) + 360) / 45) % 8];
+
 /**
  * Where wind or waves come from, as seen from the bridge.
  * @param from degrees from north

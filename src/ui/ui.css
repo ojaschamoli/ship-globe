@@ -134,6 +134,8 @@ button:active { filter: brightness(1.25); }
 .opened .card .cell:nth-child(n) { display: block; }
 /* The whole card can be tapped. The arrow only says so. */
 .card { cursor: pointer; }
+.to-ahead { display: none; width: 100%; min-height: 48px; margin-top: 10px; border: 1px solid var(--haze); border-radius: 5px; font-weight: 700; }
+.opened .card[data-kind='ship'] .to-ahead { display: block; }
 .fold { display: grid; place-items: center; width: 100%; height: 20px; margin: 2px 0 -8px; color: var(--haze); }
 .fold svg { width: 20px; height: 20px; transition: transform 0.2s; }
 .opened .fold svg { transform: rotate(180deg); }
@@ -327,6 +329,47 @@ button:active { filter: brightness(1.25); }
 .hits small { grid-area: 2 / 2; color: var(--haze); font-size: 14px; }
 .hits i { grid-area: 1 / 3 / 3 / 4; font-style: normal; white-space: nowrap; }
 
+/* ---- Weather ahead: a table in the colours of the map ---- */
+#ahead .sheet-head { position: sticky; top: -18px; z-index: 2; margin: -18px -18px 0; padding: 14px 18px 0; background: var(--deep); }
+#ahead .sheet-head h2 { line-height: 36px; }
+#ahead .way { color: var(--foam); }
+#ahead p + .source-line { margin-top: 0; }
+#ahead :is(.source-line, .arrows):not(.warn) { color: var(--haze); font-size: 14px; }
+#ahead .headline { margin-top: 10px; color: var(--foam); font-weight: 700; }
+#ahead .headline:empty { display: none; }
+#ahead table { width: calc(100% + 36px); margin: 8px -18px 0; border-collapse: separate; border-spacing: 0 1px; table-layout: fixed; }
+#ahead th { text-align: left; font-weight: 400; }
+#ahead tr > :first-child { width: 20%; padding-left: 18px; }
+#ahead thead :nth-child(2) { width: 27%; }
+#ahead thead :nth-child(3) { width: 16%; }
+#ahead thead th { position: sticky; top: 32px; z-index: 1; padding: 7px 0 7px 8px; background: var(--deep); font-size: 14px; line-height: 17px; }
+#ahead thead span { display: block; color: var(--haze); font-size: 12px; }
+#ahead .day th { padding: 14px 18px 5px; font-weight: 700; }
+#ahead .six { cursor: pointer; }
+#ahead .six:active { filter: brightness(1.2); }
+#ahead .six th { padding: 0; }
+#ahead .six button { display: block; width: 100%; min-height: 50px; padding-left: 18px; font-size: 16px; font-weight: 700; text-align: left; }
+#ahead .six button small { display: block; min-height: 0; color: var(--haze); font-weight: 400; }
+#ahead td { height: 50px; padding: 4px 0 4px 8px; background: var(--fill, none); color: var(--ink, var(--haze)); white-space: nowrap; }
+#ahead td b { font-size: 18px; line-height: 23px; }
+#ahead td i { display: inline-block; margin-right: 5px; vertical-align: -1px; }
+#ahead td svg { width: 14px; height: 14px; }
+#ahead td small { display: block; min-height: 15px; font-size: 12px; line-height: 15px; }
+#ahead .worst { outline: 3px solid var(--lamp); outline-offset: -1px; }
+#ahead .end { margin-top: 14px; }
+#ahead .end:empty, #ahead .arrows:empty { display: none; }
+@container (min-width: 700px) and (min-height: 600px) {
+  #ahead { width: 600px; }
+  #ahead :is(.way, .headline) { font-size: 17px; }
+  #ahead thead th { font-size: 16px; }
+  #ahead thead span { display: inline; }
+  #ahead thead span, #ahead .six small { font-size: 14px; }
+  #ahead .six button { font-size: 18px; }
+  #ahead td { height: 54px; }
+  #ahead td b { font-size: 21px; line-height: 27px; }
+  #ahead td svg { width: 17px; height: 17px; }
+}
+
 /* While the test flies around, hands off. */
 .testing #map, .testing #ui, .testing .tabs { pointer-events: none; }
 .testing #ui button, .testing #ui .card, .testing #ui .console { pointer-events: none; }
@@ -510,6 +553,7 @@ body[data-light='red'] #ship-view canvas { filter: grayscale(1); }
 body[data-light='red'] { --haze: #d4d4d4; --filled: #500; --on-filled: var(--foam); --chosen: #500; --on-chosen: var(--foam); }
 body[data-light='red'] :is(.play, .wide:not(.quiet), .offers button:first-child, .layers:not(.switch) [aria-pressed='true'], .pick :checked + b) { box-shadow: inset 0 0 0 1px var(--lamp); }
 body[data-light='red'] .warn { font-weight: 700; }
+body[data-light='red'] #ahead td[style] { background: var(--red); color: var(--foam); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01s !important; animation-duration: 0.01s !important; }

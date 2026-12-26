@@ -16,8 +16,8 @@ describe('the sheet of the saved forecast', () => {
   });
 
   test('says when some layers end much earlier than the others', () => {
-    expect(text({ saved: { ...saved, restUntil: RUN + 96 * HOUR } }).saved).toBe('Saved Thu 24 Dec, 19:06 UTC. Wind, waves, swell, rain and pressure last until Thu 31 Dec, 18:00 UTC, the other layers until Mon 28 Dec, 18:00 UTC.');
-    expect(text({ saved: { ...saved, restUntil: 0 } }).saved).toBe('Saved Thu 24 Dec, 19:06 UTC. Wind, waves, swell, rain and pressure last until Thu 31 Dec, 18:00 UTC. The other layers are not saved.');
+    expect(text({ saved: { ...saved, restUntil: RUN + 96 * HOUR } }).saved).toBe('Saved Thu 24 Dec, 19:06 UTC. Wind, gusts, waves, swell, rain and pressure last until Thu 31 Dec, 18:00 UTC, the other layers until Mon 28 Dec, 18:00 UTC.');
+    expect(text({ saved: { ...saved, restUntil: 0 } }).saved).toBe('Saved Thu 24 Dec, 19:06 UTC. Wind, gusts, waves, swell, rain and pressure last until Thu 31 Dec, 18:00 UTC. The other layers are not saved.');
   });
 
   test('says what one save costs', () => {

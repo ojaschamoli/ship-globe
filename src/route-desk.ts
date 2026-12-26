@@ -4,7 +4,6 @@ import { Handles } from './map/handles';
 import { GoalMarker } from './map/markers';
 import type { Status } from './native/position';
 import type { LonLat } from './route/arc';
-import { arrivalAt } from './route/arrival';
 import { likelyShipTime } from './route/clocks';
 import { Passage } from './route/passage';
 import { Router } from './route/router';
@@ -157,7 +156,7 @@ export class RouteDesk {
     const ship = watch.at(now);
     const { speed, average } = watch;
     const miles = ship?.toGo ?? null;
-    return { goal: route.to, miles, arrival: miles === null ? null : arrivalAt(miles, speed.kn, now), speed, average, avoid, shipTime: shipTime ?? likelyShipTime((ship ?? route.to).lon), now };
+    return { goal: route.to, miles, arrival: watch.arrival, speed, average, avoid, shipTime: shipTime ?? likelyShipTime((ship ?? route.to).lon), now };
   }
 
   private text(facts: RouteFacts | null): { where: string; when: string } | undefined {

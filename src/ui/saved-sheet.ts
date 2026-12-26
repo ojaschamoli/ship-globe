@@ -22,7 +22,7 @@ export function savedText({ saved, used, share, trouble }: Pick<Keeper, 'saved' 
   let text = 'Nothing is saved yet.';
   if (saved) {
     const { until, restUntil } = saved;
-    const lasts = `Wind, waves, swell, rain and pressure last until ${formatMoment(until)} UTC`;
+    const lasts = `Wind, gusts, waves, swell, rain and pressure last until ${formatMoment(until)} UTC`;
     text = `Saved ${formatMinute(saved.at)} UTC. `;
     if (!restUntil) text += `${lasts}. The other layers are not saved.`;
     else if (restUntil < until - 12 * HOUR) text += `${lasts}, the other layers until ${formatMoment(restUntil)} UTC.`;

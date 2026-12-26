@@ -1,5 +1,6 @@
 import type { Status } from '../native/position';
-import type { ShipNow } from '../ship/estimate';
+import { STILL } from '../route/arrival';
+import { lastFix, type ShipNow } from '../ship/estimate';
 import { between } from '../ship/rhumb';
 import { formatMinute } from './timeline';
 
@@ -63,12 +64,13 @@ function whereabouts({ mode, since, ship, me, open }: Status, now: number): Ship
   return { text: `You're ${metres < 1000 ? `${metres} m` : `${miles.toFixed(1)} nm`} from your ship`, warn: false };
 }
 
-/** What the place of the ship at a later time is based on. */
-function ahead({ sure, speedKn, since, toGo }: ShipNow, now: number): string {
+/** What the place of the ship at a later time is based on. @param rests it lies still at this moment */
+function ahead({ sure, speedKn, since, toGo }: ShipNow, rests: boolean, now: number): string {
   if (sure === 'last-known') return now - since > DAY ? stopped(now - since) : 'The estimate ends after 24 hours';
   if (toGo === 0) return 'Arrived by then';
   if (!speedKn) return 'If it stays here';
-  return toGo === undefined ? 'If it keeps this course and speed' : 'If it keeps to the route';
+  if (toGo === undefined) return 'If it keeps this course and speed';
+  return rests ? 'If it leaves now' : 'If it keeps to the route';
 }
 
 const stopped = (away: number): string => `Estimate stopped, no GPS for ${duration(away)}`;
@@ -86,7 +88,7 @@ export function shipText(ship: ShipNow | null, status: Status, now: number, at: 
   if (ship.sure === 'recorded') return { text: 'Recorded', warn: false };
   if (ship.sure === 'unsaved') return { text: 'Nothing was recorded at this time', warn: true };
   if (at < last.time && ship.sure === 'estimated') return { text: 'Estimated, nothing was recorded', warn: true };
-  if (at - now > 2 * MINUTE) return { text: ahead(ship, now), warn: false };
+  if (at - now > 2 * MINUTE) return { text: ahead(ship, (lastFix(status)?.speedKn ?? STILL) < STILL, now), warn: false };
   if (ship.sure === 'gps') return { text: 'GPS ok', warn: false };
   if (ship.sure === 'typed') return { text: `Typed ${clock(ship.since)}`, warn: false };
   const away = duration(now - ship.since);

@@ -1,4 +1,5 @@
 import './ui.css';
+import type { Strip } from '../map/view';
 import type { Mode } from '../native/position';
 import type { ShipNow } from '../ship/estimate';
 import { formatPosition } from '../ship/voyage';
@@ -42,8 +43,12 @@ export interface Actions {
   look(): void;
   /** Leaves Ship view. */
   chart(): void;
+  /** The card shows all its values now, and covers more of the map. */
+  opened(): void;
   /** Opens the sheet with the route. */
   route(): void;
+  /** Opens the sheet with the weather that the ship will meet. */
+  ahead(): void;
   /** The ship is bound for the place on the card. */
   sail(): void;
   /** Takes back the last move of the route. */
@@ -97,6 +102,7 @@ const LAYOUT = `
     <button class="bound" data-do="route" hidden><span></span><span></span></button>
     <div class="offers"></div>
     <dl class="cells">${cell.repeat(CELLS.length)}</dl>
+    <button class="to-ahead" data-do="ahead">Weather ahead</button>
     <button class="fold" data-do="card" aria-expanded="false" aria-label="More weather values">${ICONS.fold}</button>
   </section>
   <button class="moment" data-do="now"><b></b><span>Back to now</span></button>
@@ -142,6 +148,7 @@ ${button('tab', ICONS.stars, 'Sky', 'data-tab="sky"')}`;
 const MENU = `
 <div class="list">
   <button data-do="route" data-for="aboard ashore sample">Route<span class="bound-for"></span></button>
+  <button data-do="ahead" data-for="aboard ashore sample">Weather ahead</button>
   <button data-do="recorder" data-for="aboard ashore sample">Record voyage<span class="recording"></span></button>
   <button data-do="saved">Saved forecast<span class="reach"></span></button>
   <button data-do="type" data-for="aboard ashore sample">Type position</button>
@@ -225,6 +232,14 @@ export class Ui {
   /** True while the card shows all its values. */
   get opened(): boolean {
     return this.root.classList.contains('opened');
+  }
+
+  /** What the open card leaves free of the map below it. Null when it is small, or beside the middle of the screen. */
+  get free(): Strip | null {
+    const card = this.find('.card');
+    const middle = this.root.offsetWidth / 2;
+    if (!this.opened || card.offsetLeft > middle || card.offsetLeft + card.offsetWidth < middle) return null;
+    return { top: card.offsetTop + card.offsetHeight, bottom: this.find('.console').offsetTop };
   }
 
   setLayer(id: ColorLayerId, pressure: boolean): void {
@@ -458,7 +473,8 @@ export class Ui {
         this.sheets.close();
         return b.dataset.tab! in COMING ? this.sheets.show(b.dataset.tab!) : undefined;
       case 'card':
-        return this.openCard(!this.opened);
+        this.openCard(!this.opened);
+        return this.opened ? actions.opened() : undefined;
       case 'leave':
         return this.sheets.show('leave');
       case 'aboard':
@@ -484,6 +500,7 @@ export class Ui {
       case 'look':
       case 'chart':
       case 'route':
+      case 'ahead':
       case 'sail':
       case 'undoMove':
       case 'moveDone':

@@ -1,4 +1,4 @@
-import { conditionsAt, fieldsAt, type Conditions } from '../weather/conditions';
+import { fieldsAt, knownAt, type Conditions } from '../weather/conditions';
 import type { LayerId } from '../weather/sources';
 import type { NearSource } from '../weather/store';
 import type { Clouds } from './moment';
@@ -35,9 +35,7 @@ export class Outlook {
       return;
     }
     const { lon, lat } = place;
-    const here = conditionsAt(source, lon, lat, ms, WANTED);
-    // What cannot be had is as good as none.
-    for (const id of WANTED) if (here[id] === undefined && source.failing(id, ms)) here[id] = null;
+    const here = knownAt(source, lon, lat, ms, WANTED);
     this.readSky(source, lon, lat, ms);
     if (here.rain !== undefined) this.rain = here.rain ?? 0;
 

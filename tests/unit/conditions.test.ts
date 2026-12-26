@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { compass, conditionsAt } from '../../src/weather/conditions';
+import { compass, conditionsAt, knownAt } from '../../src/weather/conditions';
 import type { LayerId } from '../../src/weather/sources';
 import type { Frame, Pair, PairSource } from '../../src/weather/store';
 
@@ -24,6 +24,12 @@ function store(frames: Partial<Record<LayerId, [Partial<Frame>, Partial<Frame>?]
   };
   return source;
 }
+
+test('what cannot be had at the moment is told from what is on its way', () => {
+  const source = { ...store({ wind: [from(270, 10)] }), ahead: () => {}, failing: (id: LayerId) => id === 'gusts' };
+  const { wind, gusts, rain } = knownAt(source, 20, 30, 0, ['wind', 'gusts', 'rain']);
+  expect([wind!.force, gusts, rain]).toEqual([5, null, undefined]);
+});
 
 describe('weather at a place', () => {
   test('says where the wind comes from, in knots and Beaufort', () => {
