@@ -22,6 +22,8 @@ export function pretendDevice() {
     fault: null,
     /** On a WiFi. Off at first, so that nothing is saved unasked. */
     wifi: false,
+    /** The owner lets the app show notices. */
+    notices: true,
     /** The last time the app saved while it was closed. */
     closed: null,
     /** How it is connected. */
@@ -89,6 +91,7 @@ export function pretendDevice() {
     'Device.facts': () => device.facts,
     'Device.net': () => device.net,
     'Device.unrestrict': () => void (device.facts.unrestricted = true),
+    'Alert.allow': () => ({ allowed: device.notices }),
     'Saver.wifi': () => ({ wifi: device.wifi }),
     'Saver.last': () => ({ last: device.closed }),
     /** Android asks the server itself. The test answers as it does for a page. */
@@ -104,7 +107,7 @@ export function pretendDevice() {
   });
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
   window.Capacitor = {
-    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'trust', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'net', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test'), plugin('Backup', 'held', 'choose', 'write', 'open', 'reopen', 'restore'), plugin('SystemBars', 'show', 'hide'), plugin('CapacitorHttp', 'get')],
+    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'trust', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'net', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test'), plugin('Backup', 'held', 'choose', 'write', 'open', 'reopen', 'restore'), plugin('SystemBars', 'show', 'hide'), plugin('CapacitorHttp', 'get'), plugin('Alert', 'set', 'allow')],
     nativePromise: async (name, method, options) => {
       device.calls.push([`${name}.${method}`, options]);
       return answers[`${name}.${method}`]?.(options);

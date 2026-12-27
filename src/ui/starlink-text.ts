@@ -77,6 +77,12 @@ export function emptyText({ dark, next }: Pick<Found, 'dark'> & { next: number |
   return `None can be seen in the next 5 days: ${dark ? 'they are all in the shadow of the Earth when the sky is dark here' : 'the sky does not get dark enough here'}.`;
 }
 
+/** @param closed the device goes on with it while the app is closed. @param refused by the owner, when Android asked them */
+export function alertText({ on, closed }: { on: boolean; closed: boolean }, refused: boolean): string {
+  if (refused) return "Android does not let this app show notices. Allow them in Android's settings, under Apps and Ship Globe.";
+  return on ? `You get a notice 10 minutes before a train or a bright one${closed ? '' : ', up to 24 hours after you last opened the app'}.` : '';
+}
+
 const TROUBLE: Record<Trouble, string> = {
   'no wifi': 'The list of satellites comes over WiFi, once a day. After the first time, this page also works without internet.',
   refused: 'CelesTrak, which makes the list of satellites, does not give it out right now. The app asks again in a few hours.',

@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import app.shipglobe.MainActivity
 import app.shipglobe.R
+import app.shipglobe.alert.Alerts
 import app.shipglobe.navigator
 
 /** Keeps GPS going with the screen off: for one position every five minutes, and while its owner is ashore only to notice when that ends. */
@@ -177,10 +178,11 @@ class Recorder : Service() {
     }
 }
 
-/** After a restart of the device or an update of the app, only its owner can start the recorder again. This tells them. */
+/** After a restart of the device or an update of the app, only its owner can start the recorder again. This tells them. Alerts are set again. */
 class RestartNotice : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (Recorder.wanted(context)) show(context)
+        Alerts.plan(context)
     }
 
     companion object {

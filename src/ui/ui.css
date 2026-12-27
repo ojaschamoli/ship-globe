@@ -269,6 +269,12 @@ button:active { filter: brightness(1.25); }
 .starlink .ship-button { position: absolute; top: calc(var(--gap) + var(--edge-top)); right: calc(var(--gap) + var(--edge-right)); }
 /* Around the satellite that was tapped. */
 .caught { position: absolute; top: -13px; left: -13px; width: 26px; height: 26px; border: 2px solid var(--foam); border-radius: 50%; box-shadow: 0 0 0 1px rgb(6 18 27 / 0.6); }
+.board header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.bell { position: relative; display: flex; align-items: center; gap: 6px; min-height: 48px; margin: -10px 0 -8px; padding: 0; color: var(--foam); font-weight: 700; }
+.bell svg { width: 20px; height: 20px; }
+.bell[aria-pressed='true'] { color: var(--lamp); }
+.told { color: var(--haze); font-size: 14px; line-height: 19px; }
+.told:empty { display: none; }
 .passes { margin: 0; padding: 0; list-style: none; }
 .passes li { display: grid; grid-template-columns: 64px minmax(0, 1fr); padding: 9px 0; border-bottom: 1px solid var(--line); }
 .when { font-size: 18px; line-height: 23px; }
@@ -282,7 +288,6 @@ button:active { filter: brightness(1.25); }
 .board .tip { margin-top: 10px; }
 .board .age { margin-top: 8px; }
 .board .age.warn { color: var(--lamp); }
-.satellite header { display: flex; align-items: center; justify-content: space-between; }
 .satellite header button { flex: none; display: grid; place-items: center; width: 50px; height: 48px; margin: -12px -14px -8px 0; }
 .facts { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; max-width: 460px; margin: 10px 0; }
 .facts dt { color: var(--haze); font-size: 14px; }

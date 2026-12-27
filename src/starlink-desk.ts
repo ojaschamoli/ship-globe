@@ -1,23 +1,26 @@
 import { skyRotation, sunDirection } from './astro/sun';
 import type { Globe } from './globe';
 import type { Fleet } from './starlink/fleet';
+import { ownerAt, type Owner } from './ship/owner';
+import type { ShipWatch } from './ship/watch';
 import type { Lookout } from './starlink/lookout';
 import { countAbove, type Eye, EARTH_KM, eyeAt, moved, STATE, sunlit, turned } from './starlink/orbit';
 import type { Pass } from './starlink/passes';
 import { listAge, type Supply } from './starlink/supply';
 import { type Row, StarlinkPanel } from './ui/starlink-panel';
-import { aboveText, emptyText, passFacts, passTime, passTitle, satelliteText, troubleText, whereText } from './ui/starlink-text';
+import { aboveText, alertText, emptyText, passFacts, passTime, passTitle, satelliteText, troubleText, whereText } from './ui/starlink-text';
 
 /** Milliseconds between two numbers. Faster ones cannot be read. */
 const READABLE = 1000;
 /** Between two pictures of a planet that stands still. The satellites move by less than a pixel meanwhile. */
 const SMOOTH = 100;
 
-export interface Owner {
-  lon: number;
-  lat: number;
-  /** Where the bow points, or null when they are not on a ship under way. */
-  course: number | null;
+export interface AlertSwitch {
+  readonly on: boolean;
+  /** The device sets them again by itself while the app is closed. */
+  readonly closed: boolean;
+  /** @returns false when the owner does not let the app show notices */
+  turn(on: boolean): Promise<boolean>;
 }
 
 interface Room {
@@ -27,13 +30,15 @@ interface Room {
   fleet: Fleet;
   supply: Supply;
   lookout: Lookout;
-  /** Where the owner is, or will be. Null while nobody knows. */
-  owner(ms: number): Owner | null;
+  watch: ShipWatch;
   /** Percent of the sky. Undefined while the forecast is loading, null without one. */
   clouds(lon: number, lat: number, ms: number): number | null | undefined;
   /** Minutes that the clocks on board are ahead of UTC, if the owner has set them. */
   shipTime(): number | null;
-  now(): number;
+  /** Notices before the easy ones. Null where the device cannot give any. */
+  alert: AlertSwitch | null;
+  /** There is something new to be seen in the next 24 hours. */
+  onnews(): void;
 }
 
 /** The Starlink page: every satellite around the planet, and when the owner can see one. */
@@ -45,6 +50,8 @@ export class StarlinkDesk {
   private chosen: number | null = null;
   private written = 0;
   private drawn = 0;
+  /** Android has said no to the notices. */
+  private refused = false;
   private readonly panel: StarlinkPanel;
 
   constructor(private readonly room: Room) {
@@ -52,6 +59,7 @@ export class StarlinkDesk {
     this.panel = new StarlinkPanel(screen, {
       back: () => this.toOwner(),
       close: () => this.choose(null),
+      alert: () => void this.turnAlert(),
       sized: (covered) => this.on && (globe.covered = covered),
     });
     globe.satellites.onchosen = (place) => this.panel.setRing(place);
@@ -85,9 +93,8 @@ export class StarlinkDesk {
   }
 
   toOwner(): void {
-    const { room } = this;
-    const owner = room.owner(room.now());
-    if (owner) room.globe.toMiddle(owner.lon, owner.lat);
+    const owner = this.owner(this.now());
+    if (owner) this.room.globe.toMiddle(owner.lon, owner.lat);
   }
 
   /**
@@ -98,8 +105,8 @@ export class StarlinkDesk {
   frame(at: number): boolean {
     const { room, panel } = this;
     const { globe, lookout } = room;
-    const now = room.now();
-    const owner = room.owner(now);
+    const now = this.now();
+    const owner = this.owner(now);
     if (!this.begun) {
       this.begun = true;
       globe.beginSatellites(owner?.lon ?? globe.map.getCenter().lng, owner?.lat ?? 12);
@@ -114,7 +121,7 @@ export class StarlinkDesk {
     if (at - this.written > READABLE) {
       this.written = at;
       void lookout.place();
-      void lookout.look();
+      void lookout.look().then((news) => news && room.onnews());
       const eye = owner && eyeAt(owner.lon, owner.lat, now);
       panel.setAbove(aboveText(states && eye && countAbove(states.values, (now - states.at) / 1000, eye)));
       this.writeList(now, owner);
@@ -127,12 +134,22 @@ export class StarlinkDesk {
 
   private shown: Lookout['states'] = null;
 
+  private readonly now = (): number => this.room.watch.now();
+
+  private readonly owner = (ms: number): Owner | null => ownerAt(this.room.watch, ms);
+
+  private async turnAlert(): Promise<void> {
+    const { alert } = this.room;
+    if (alert) this.refused = !(await alert.turn(!alert.on));
+    this.written = 0;
+  }
+
   private choose(satellite: number | null): void {
     const { room, panel } = this;
     this.chosen = satellite;
     room.globe.satellites.choose(satellite);
-    const now = room.now();
-    this.writeSatellite(now, room.owner(now));
+    const now = this.now();
+    this.writeSatellite(now, this.owner(now));
     if (satellite === null) return panel.setRing(null);
     void room.fleet.around(satellite, now).then((line) => this.chosen === satellite && room.globe.satellites.choose(satellite, line));
   }
@@ -152,12 +169,13 @@ export class StarlinkDesk {
           : passes.length
             ? ''
             : emptyText(chances);
+    panel.setAlert(room.alert && { on: room.alert.on, text: alertText(room.alert, this.refused) });
     panel.setRows(passes.map((pass) => this.row(pass, now, age.approximate)), why, { text: age.text, warn: age.approximate });
   }
 
   private row(pass: Pass, now: number, approximate: boolean): Row {
     const { room } = this;
-    const then = room.owner(pass.at);
+    const then = this.owner(pass.at);
     const { time, more } = passTime(pass.at, now, room.shipTime());
     return {
       title: passTitle(pass),

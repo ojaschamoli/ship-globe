@@ -1,6 +1,7 @@
 package app.shipglobe.saver
 
 import android.app.Activity
+import android.app.AlarmManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -25,6 +26,7 @@ import app.shipglobe.navigator
 import app.shipglobe.position.Fix
 import app.shipglobe.position.NoInternetTime
 import app.shipglobe.position.Source
+import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +50,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.lang.reflect.Proxy
+import java.net.InetSocketAddress
 import java.util.concurrent.TimeUnit.MINUTES
 import java.util.concurrent.TimeUnit.SECONDS
 
@@ -146,6 +149,38 @@ class SaveJobTest {
         assertEquals(24_300_000, last!!.getLong("bytes"))
         assertEquals(94.0, last!!.getDouble("seconds"), 2.0)
         assertEquals(context.navigator.time.now().toDouble(), last!!.getDouble("at"), 1000.0)
+    }
+
+    @Test
+    fun `sets the alerts that the page has worked out, before the long saving has ended`() {
+        val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
+        val at = context.navigator.time.now() + 3_600_000
+        val result = run()
+        host.alerts("[{at:$at,until:${at + 900_000},title:'Starlink train',text:'High'}]")
+        assertEquals(1, alarms.scheduledAlarms.size)
+        host.alerts("[]")
+        assertEquals(0, alarms.scheduledAlarms.size)
+        host.done("""{"trouble":null,"bytes":0}""")
+        result.end()
+    }
+
+    @Test
+    fun `gets the list of satellites for the page, which may not read it itself`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        for ((path, status) in listOf("/list" to 200, "/no" to 403)) server.createContext(path) {
+            it.sendResponseHeaders(status, 0)
+            it.responseBody.use { out -> out.write("$status 41° N".toByteArray()) }
+        }
+        server.start()
+        val site = "http://127.0.0.1:${server.address.port}"
+        val result = run()
+        fun get(path: String) = JSONObject(host.get(site + path)).run { getInt("status") to getString("text") }
+        assertEquals(200 to "200 41° N", get("/list"))
+        assertEquals(403, get("/no").first)
+        server.stop(0)
+        assertEquals("nobody answers any more", 0, get("/list").first)
+        host.done("""{"trouble":null,"bytes":0}""")
+        result.end()
     }
 
     @Test

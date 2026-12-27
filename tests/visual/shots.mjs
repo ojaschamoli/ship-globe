@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join, normalize } from 'node:path';
 import { sunAltitude } from '../../src/astro/sun.ts';
-import { LIST, playCelestrak } from './celestrak.mjs';
+import { LIST, playCelestrak, starlinkList } from './celestrak.mjs';
 import { pretendDevice } from './device.mjs';
 import { at, isWeather, playMadeUp, playWeather, recorded, SERVER } from './weather.mjs';
 
@@ -1764,7 +1764,7 @@ const STARTS = {
 /** Opens the page without a screen, as the app's scheduled job does. page.report is what it answers. */
 async function openHidden(page, url, order) {
   await page.exposeFunction('reported', (text) => (page.report = JSON.parse(text)));
-  await page.addInitScript((order) => (window.host = { order: () => JSON.stringify(order), done: (text) => window.reported(text) }), order);
+  await page.addInitScript((order) => (window.host = { order: () => JSON.stringify(order), get: () => JSON.stringify(window.sky ?? { status: 0, text: '' }), alerts: (text) => (window.alertsSet = JSON.parse(text)), done: (text) => window.reported(text) }), order);
   await page.goto(`${url}saver.html`);
 }
 
@@ -1786,15 +1786,21 @@ const APP = {
     // Its ship heads west, but the owner has said that it is bound for Colombo.
     await page.evaluate(() => {
       const route = { to: { lon: 79.85, lat: 6.95, name: 'Colombo', country: 'Sri Lanka' }, since: 0, via: [], speedKn: null, line: [[65.2, 18.7], [71.8, 14], [77.5, 7.6], [79.85, 6.95]] };
-      localStorage.setItem('ship-globe', JSON.stringify({ ...JSON.parse(localStorage.getItem('ship-globe')), route }));
+      localStorage.setItem('ship-globe', JSON.stringify({ ...JSON.parse(localStorage.getItem('ship-globe')), route, alert: true }));
     });
     const hidden = await page.context().newPage();
     hidden.on('pageerror', (e) => problems.push(`crash of the hidden page: ${e.message}`));
     await hidden.clock.setFixedTime(new Date(at));
     const server = await playMadeUp(hidden);
+    // A train comes over the ship after dark on the next evening, when it will be east of here.
+    const comes = { ms: at + 17.8 * HOUR, lon: 68.6, lat: 16.7 };
+    await hidden.addInitScript((text) => (window.sky = { status: 200, text }), starlinkList(comes));
     await openHidden(hidden, url, { status: sailing, level: 'low', again: false });
     await until(() => hidden.report, 'the hidden page has saved', 60);
     expect(hidden.report.trouble === null && hidden.report.bytes > 1e6, `the hidden page says ${JSON.stringify(hidden.report)}`);
+    const alerts = await hidden.evaluate(() => window.alertsSet);
+    expect(alerts?.some(({ at, title }) => /^Starlink train at \d\d:\d\d UTC$/.test(title) && Math.abs(at + 600_000 - comes.ms) < 12 * 60_000), `the hidden page sets the alerts ${JSON.stringify(alerts)}, and the train comes at ${new Date(comes.ms).toISOString()}`);
+    expect(alerts?.every(({ text }) => !/Example|18\.7|65\.2/.test(text)), `an alert gives the ship away: ${JSON.stringify(alerts)}`);
 
     // Without a connection it says so, and does not pretend.
     server.online = false;
@@ -2016,6 +2022,22 @@ const APP = {
     await page.tap('#sources [data-do=closeSheets]');
     await page.tap('[data-tab=starlink]');
     await page.waitForFunction(() => document.querySelectorAll('.passes li').length, null, { timeout: 60_000 });
+    // Notices before the easy ones, if the owner lets the app show any.
+    const set = () => page.evaluate(() => device.calls.findLast(([name]) => name === 'Alert.set')?.[1].alerts);
+    expect(!(await text('.told')) && (await text('.bell')) === 'Alert me', 'alerts are not off at first');
+    await page.evaluate(() => (device.notices = false));
+    await page.tap('.bell');
+    expect(await says(page, '.told', 'Android does not let this app show notices'), `after a no the page says "${await text('.told')}"`);
+    expect((await text('.bell')) === 'Alert me', 'after a no the alerts are on');
+    await page.evaluate(() => (device.notices = true));
+    await page.tap('.bell');
+    expect(await says(page, '.bell', 'Alerts on'), 'the alerts do not go on');
+    expect((await text('.told')) === 'You get a notice 10 minutes before a train or a bright one.', `the alerts say "${await text('.told')}"`);
+    expect(Array.isArray(await set()), 'Android does not hear of the alerts');
+    await layout('alerts-on');
+    await page.tap('.bell');
+    expect(await says(page, '.bell', 'Alert me'), 'the alerts do not go off');
+    expect((await set())?.length === 0, 'Android keeps the alerts');
     expect(/^Satellite list from today$/.test(await text('.age')), `today's list is from "${await text('.age')}"`);
 
     // Six days later, without internet.

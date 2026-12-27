@@ -24,6 +24,7 @@ export const ICONS = {
   /** An anchor. */
   port: icon('<circle cx="12" cy="4.900" r="2.100"/><path d="M12 7v13.600M8.200 10.400h7.600M3.800 13.400c.300 4.400 3.600 7.200 8.200 7.200s7.900-2.800 8.200-7.200M2.500 15.300l1.300-1.900 1.900 1.300M21.500 15.300l-1.300-1.900-1.900 1.300"/>'),
   city: icon('<path d="M2.500 20.500h19M4.500 20.500V10h6.500v10.500M11 20.500V4h8v16.500M7.700 13.500h.1M7.700 17h.1M13.800 8h2.400M13.800 12h2.400M13.800 16h2.400"/>'),
+  bell: icon('<path d="M6 16.800V11a6 6 0 0 1 12 0v5.800l1.800 1.700H4.200Z"/><path d="M10 21h4" stroke-width="2.200"/>'),
   close: icon('<path d="m6 6 12 12M18 6 6 18" stroke-width="2.200"/>'),
   /** For another forecast in place of this one. */
   swap: icon('<path d="M4 8.500h15l-3.700-3.700M20 15.500H5l3.700 3.700" stroke-width="2.200"/>'),

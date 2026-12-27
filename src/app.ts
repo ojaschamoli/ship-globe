@@ -13,6 +13,7 @@ import { seaFrom } from './map/sea';
 import { appVersion, inApp, onBack, showBars } from './native/app';
 import { browserBackup, openBackup } from './native/backup';
 import { browserDevice, openDevice } from './native/device';
+import { openAlerts } from './native/alert';
 import { download } from './native/download';
 import { openPosition } from './native/position';
 import { browserSaver, openSaver, type Saving } from './native/saver';
@@ -23,16 +24,18 @@ import { choose, joinShip, leaveShip, settings } from './settings';
 import { lastFix, typedFix, type ShipNow } from './ship/estimate';
 import { samplePosition } from './ship/sample';
 import { Voyage } from './ship/voyage';
+import { ownerAt, UNDER_WAY } from './ship/owner';
 import { ShipWatch } from './ship/watch';
 import type { Moment } from './ship3d/moment';
 import { Outlook } from './ship3d/outlook';
 import { CALM } from './ship3d/sea-state';
 import { ShipView, type Icon } from './ship3d/view';
 import { testSmoothness } from './smoothness';
+import { alertsFor } from './starlink/alerts';
 import { Fleet } from './starlink/fleet';
 import { Lookout } from './starlink/lookout';
 import { Supply } from './starlink/supply';
-import { StarlinkDesk, type Owner } from './starlink-desk';
+import { StarlinkDesk } from './starlink-desk';
 import { aboutText, CREDITS } from './ui/about';
 import { AheadSheet } from './ui/ahead-sheet';
 import { BackupSheet, type Restarted } from './ui/backup-sheet';
@@ -83,8 +86,6 @@ const SETTLED = 3000;
 const READING = 5000;
 /** Hours of forecast for a second of playing: the map shows how weather moves, Ship view how a sea grows. */
 const PACE = { map: 6, ship: 2 };
-/** Knots. A slower ship is not under way. */
-const UNDER_WAY = 1;
 /** Ashore the recorder looks every ten minutes. After longer than this, GPS has lost the owner. */
 const OWNER_FRESH = 15 * MINUTE;
 
@@ -134,12 +135,22 @@ export async function start(): Promise<void> {
   const vault = new DiskVault(indexedDB);
   const supply = new Supply(vault, download, () => saver.wifi(), () => watch.now());
   void supply.read();
+  const fleet = new Fleet();
+  const lookout = new Lookout(fleet, supply, (ms) => ownerAt(watch, ms), () => watch.now());
+  const alerts = inApp ? openAlerts() : null;
+  /** Android tells the owner of the next satellites, also while the app is closed. */
+  const setAlerts = (): void => {
+    const { chances } = lookout;
+    if (!settings.alert) void alerts?.set([]);
+    else if (chances) void alerts?.set(alertsFor(chances.passes, (ms) => ownerAt(watch, ms)?.course ?? null, settings.shipTime, watch.now()));
+  };
   const keeper = new Keeper(weather, vault, () => saver.wifi(), { saving, ship: () => sailing((ms) => watch.at(ms), watch.now()), now: () => watch.now() });
   /** Without a connection there is nothing to save, but the app may have saved while it was closed. */
   const keep = (): void => {
     keepAt = performance.now() + KEEP;
     void (lost ? keeper.read() : keeper.look());
     if (saving() !== 'asked') void supply.look();
+    if (settings.alert) void lookout.look().then((news) => news && setAlerts());
   };
   void keeper.read();
 
@@ -158,13 +169,6 @@ export async function start(): Promise<void> {
 
   /** Before the first position: somewhere in the time zone that the device is set to. */
   const somewhere: Place = { lon: -new Date().getTimezoneOffset() / 4, lat: 12 };
-  /** Where the owner is: with the ship, or where GPS has seen them last. */
-  const ownerAt = (ms: number): Owner | null => {
-    const { mode, me } = watch.status;
-    if (me) return { lon: me.lon, lat: me.lat, course: null };
-    const ship = mode === 'left' ? null : watch.at(ms);
-    return ship && { lon: ship.lon, lat: ship.lat, course: ship.speedKn >= UNDER_WAY ? ship.course : null };
-  };
   const home = (ms = clock.time): Place => watch.at(ms) ?? watch.status.me ?? somewhere;
   const shipName = (): string => settings.ship || (inApp ? 'My ship' : 'Sample ship');
   const name = (): string => (watch.status.mode === 'left' ? 'No ship' : shipName());
@@ -393,15 +397,26 @@ export async function start(): Promise<void> {
     },
   });
 
-  const fleet = new Fleet();
   const starlink = new StarlinkDesk({
     screen: document.getElementById('screen')!,
-    globe, fleet, supply,
-    lookout: new Lookout(fleet, supply, ownerAt, () => watch.now()),
-    owner: ownerAt,
+    globe, fleet, supply, lookout, watch,
     clouds: (lon, lat, ms) => knownAt(store.near(lon, lat), lon, lat, ms, ['clouds']).clouds,
     shipTime: () => settings.shipTime,
-    now: () => watch.now(),
+    alert: alerts && {
+      get on() {
+        return settings.alert;
+      },
+      get closed() {
+        return saving() !== 'asked';
+      },
+      async turn(on) {
+        const may = !on || (await alerts.allow());
+        choose({ alert: on && may });
+        setAlerts();
+        return may;
+      },
+    },
+    onnews: setAlerts,
   });
 
   /** Turns to another page. What is open on this one goes first. */

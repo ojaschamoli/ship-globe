@@ -17,7 +17,8 @@ const PAGE = `
 <i class="caught" hidden></i>
 <div class="board">
   <div class="next">
-    <h2>Next you can see</h2>
+    <header><h2>Next you can see</h2><button class="bell" data-do="alert" aria-pressed="false" hidden>${ICONS.bell}<span></span></button></header>
+    <p class="told" role="status"></p>
     <p class="why" role="status"></p>
     <ol class="passes"></ol>
     <p class="tip">A fist at arm's length covers 10° of the sky. New satellites change their path every day, so look a few minutes early.</p>
@@ -53,7 +54,7 @@ export class StarlinkPanel {
   private readonly page: HTMLElement;
 
   /** @param sized hears how much of the planet the panel covers */
-  constructor(screen: HTMLElement, { back, close, sized }: { back(): void; close(): void; sized(covered: { bottom: number; right: number }): void }) {
+  constructor(screen: HTMLElement, { back, close, alert, sized }: { back(): void; close(): void; alert(): void; sized(covered: { bottom: number; right: number }): void }) {
     this.page = document.createElement('section');
     this.page.className = 'page starlink';
     this.page.setAttribute('aria-label', 'Starlink');
@@ -61,6 +62,7 @@ export class StarlinkPanel {
     screen.querySelector('#ui')!.after(this.page);
     this.find('[data-do=ship]').addEventListener('click', (event) => (event.stopPropagation(), back()));
     this.find('[data-do=closeSatellite]').addEventListener('click', close);
+    this.find('[data-do=alert]').addEventListener('click', alert);
     const board = this.find('.board');
     new ResizeObserver(() => {
       const { offsetWidth: width, offsetHeight: height } = board;
@@ -76,6 +78,16 @@ export class StarlinkPanel {
     const [number, ...words] = text.split(' ');
     put(this.find('.above b'), number);
     put(this.find('.above span'), words.join(' '));
+  }
+
+  /** Whether the owner gets a notice before the easy ones. Null where the device cannot give any. */
+  setAlert(state: { on: boolean; text: string } | null): void {
+    const button = this.find('[data-do=alert]');
+    button.hidden = !state;
+    if (!state) return;
+    button.setAttribute('aria-pressed', String(state.on));
+    put(button.querySelector('span')!, state.on ? 'Alerts on' : 'Alert me');
+    put(this.find('.told'), state.text);
   }
 
   /** @param why what to say when there are none, or before they are known */
