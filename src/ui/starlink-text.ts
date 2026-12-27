@@ -1,0 +1,73 @@
+import type { Found, Pass, Spot } from '../starlink/passes';
+import { compass } from '../weather/conditions';
+import { offBow } from './bow';
+import { formatMinute } from './timeline';
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** Hours and minutes in UTC. */
+const clock = (ms: number): string => formatMinute(ms).slice(-5);
+
+export function passTitle({ satellites: { length }, train }: Pass): string {
+  return train ? `Train of ${length}` : length > 1 ? `${length} in a row` : 'One satellite';
+}
+
+/** In how long something happens. */
+export function inTime(ms: number): string {
+  const minutes = Math.floor(ms / MINUTE);
+  if (minutes < 1) return 'now';
+  return minutes < 60 ? `in ${minutes} min` : `in ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** @param minutes that the clocks on board are ahead of UTC, if the owner has set them */
+export function passTime(at: number, now: number, minutes: number | null): { time: string; more: string } {
+  const when = at - now >= DAY ? formatMinute(at).slice(0, -7) : inTime(at - now);
+  return { time: clock(at), more: minutes === null ? when : `${when}, ${clock(at + minutes * MINUTE)} ship time` };
+}
+
+/** Higher up, nobody can tell a direction. */
+const OVERHEAD = 80;
+
+const degrees = (azimuth: number): string => `${String(Math.round(azimuth) % 360).padStart(3, '0')}°`;
+
+/** Where to look. @param course of the ship, or null when the owner is not on a ship under way */
+export function whereText({ azimuth, altitude }: Spot, course: number | null): string {
+  if (altitude >= OVERHEAD) return 'Right overhead';
+  const up = `${Math.round(altitude)}° up`;
+  return `${course === null ? `${up} in the ${compass(azimuth)}` : `${up}, ${offBow(azimuth, course).text}`}, bearing ${degrees(azimuth)}`;
+}
+
+export const wayText = ({ from, to }: Pass): string => `From ${compass(from.azimuth)} to ${compass(to.azimuth)}`;
+
+/** How long one waits for the next one of a row. */
+function apart({ satellites, every }: Pass): string {
+  if (satellites.length < 2) return '';
+  if (every < 8 * SECOND) return ', close together';
+  return every < 45 * SECOND ? `, about ${Math.round(every / SECOND / 10) * 10} s apart` : `, about ${Math.round(every / MINUTE)} min apart`;
+}
+
+const CLOUDS: [below: number, text: string][] = [[12, 'Clear sky'], [37, 'A few clouds'], [63, 'Half cloudy'], [88, 'Mostly cloudy'], [Infinity, 'Overcast']];
+
+/** @param percent of the sky */
+export const cloudText = (percent: number): string => CLOUDS.find(([below]) => percent < below)![1];
+
+/** Longer than this, a row goes on for a while after its time. */
+const LONG = 8 * MINUTE;
+
+/** @param clouds percent of the sky, null when nobody knows, undefined while the forecast is loading */
+export function passFacts(pass: Pass, clouds: number | null | undefined): string {
+  const end = pass.until - pass.at > LONG ? `, until ${clock(pass.until)}` : '';
+  const sky = clouds === undefined ? '' : clouds === null ? ' No cloud forecast.' : ` ${cloudText(clouds)}.`;
+  return `${wayText(pass)}${apart(pass)}${end}.${sky}`;
+}
+
+export const aboveText = (count: number | null): string => (count === null ? '' : `${count} above your horizon now`);
+
+/** Why the list is empty. @param next the next chance after the 24 hours of the list */
+export function emptyText({ dark, next }: Pick<Found, 'dark'> & { next: number | null }): string {
+  if (next !== null) return `None in the next 24 hours${dark ? '' : ': the sky does not get dark enough'}. The next chance is on ${formatMinute(next)} UTC.`;
+  return `None can be seen in the next 5 days: ${dark ? 'they are all in the shadow of the Earth when the sky is dark here' : 'the sky does not get dark enough here'}.`;
+}

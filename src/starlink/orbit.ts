@@ -10,6 +10,8 @@ const SHADE = 6390 / EARTH_KM;
 export const PULL = 398_600.4418 / EARTH_KM ** 3;
 const RAD = Math.PI / 180;
 const MINUTE = 60_000;
+/** The Earth turns so far under the stars in a second. */
+export const TURNING = 7.292_115_9e-5;
 /** Numbers of a satellite in the list of states: where it is, and how far it goes in a second. */
 export const STATE = 6;
 
@@ -89,8 +91,9 @@ export interface Eye {
 const FLAT = 0.00669438;
 const EQUATOR = 6378.137 / EARTH_KM;
 
-export function eyeAt(lon: number, lat: number, ms: number): Eye {
-  const angle = lon * RAD + skyRotation(ms);
+/** @param turn how far the Earth has turned under the stars, for those who know it already */
+export function eyeAt(lon: number, lat: number, ms: number, turn = skyRotation(ms)): Eye {
+  const angle = lon * RAD + turn;
   const [sinLat, cosLat] = [Math.sin(lat * RAD), Math.cos(lat * RAD)];
   const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
   const n = EQUATOR / Math.sqrt(1 - FLAT * sinLat * sinLat);
