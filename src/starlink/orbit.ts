@@ -126,6 +126,21 @@ export function lookAt({ at, up, north, east }: Eye, place: Vec3): Sighting {
   };
 }
 
+/** How high something is above the sea, in km. @param place in the axes of the planet, or among the stars */
+export function heightKm(place: Vec3): number {
+  const far = Math.hypot(...place);
+  const up = place[1] / far;
+  return (far - EQUATOR * (1 - (FLAT / 2) * up * up)) * EARTH_KM;
+}
+
+/** How many satellites are above somebody's horizon. @param eye among the stars, like the satellites */
+export function countAbove(states: Float32Array, seconds: number, { at, up }: Pick<Eye, 'at' | 'up'>): number {
+  const level = dot(at, up);
+  let count = 0;
+  for (let i = 0; i < states.length / STATE; i++) if (dot(moved(states, i, seconds), up) > level) count++;
+  return count;
+}
+
 /** Whether the sun shines on a satellite. */
 export function sunlit(place: Vec3, sun: Vec3): boolean {
   const along = dot(place, sun);

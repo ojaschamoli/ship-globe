@@ -91,6 +91,11 @@ export function pretendDevice() {
     'Device.unrestrict': () => void (device.facts.unrestricted = true),
     'Saver.wifi': () => ({ wifi: device.wifi }),
     'Saver.last': () => ({ last: device.closed }),
+    /** Android asks the server itself. The test answers as it does for a page. */
+    'CapacitorHttp.get': async ({ url }) => {
+      const answer = await fetch(url);
+      return { status: answer.status, data: await answer.text(), headers: {}, url };
+    },
     'App.getInfo': () => ({ name: 'Ship Globe', id: 'app.shipglobe', version: '0.1.0', build: '17' }),
   };
   const plugin = (name, ...methods) => ({
@@ -99,7 +104,7 @@ export function pretendDevice() {
   });
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
   window.Capacitor = {
-    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'trust', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'net', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test'), plugin('Backup', 'held', 'choose', 'write', 'open', 'reopen', 'restore'), plugin('SystemBars', 'show', 'hide')],
+    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'trust', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'net', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test'), plugin('Backup', 'held', 'choose', 'write', 'open', 'reopen', 'restore'), plugin('SystemBars', 'show', 'hide'), plugin('CapacitorHttp', 'get')],
     nativePromise: async (name, method, options) => {
       device.calls.push([`${name}.${method}`, options]);
       return answers[`${name}.${method}`]?.(options);

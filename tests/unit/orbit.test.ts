@@ -4,7 +4,7 @@ import { degreesToRadians, ecfToLookAngles, eciToEcf, gstime, json2satrec, propa
 import { describe, expect, test } from 'vitest';
 import { skyRotation, sunDirection } from '../../src/astro/sun';
 import { readList } from '../../src/starlink/list';
-import { EARTH_KM, eyeAt, lookAt, moved, Orbits, sunlit, sunOf, turned } from '../../src/starlink/orbit';
+import { countAbove, EARTH_KM, eyeAt, lookAt, moved, Orbits, sunlit, sunOf, turned } from '../../src/starlink/orbit';
 
 const SATS = readList(readFileSync(new URL('./starlink-sample.csv', import.meta.url), 'utf8'));
 const T = Date.UTC(2026, 11, 27, 18, 0);
@@ -34,6 +34,15 @@ describe('where a satellite is', () => {
         const [a, b] = [moved(states, i, seconds), at(later, i)];
         expect(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * EARTH_KM).toBeLessThan(km);
       }
+    }
+  });
+
+  test('counts those above the horizon, wherever the ship is', () => {
+    const states = orbits.states(T);
+    for (const [lon, lat, seconds] of [[-50, 20, 0], [-50, 20, 2400], [120, -30, 60], [10, 5, 4000]]) {
+      const eye = eyeAt(lon, lat, T + seconds * 1000);
+      const higher = SATS.filter((_, i) => lookAt(eye, moved(states, i, seconds)).altitude > 0).length;
+      expect(countAbove(states, seconds, eye)).toBe(higher);
     }
   });
 

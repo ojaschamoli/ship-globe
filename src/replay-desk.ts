@@ -34,7 +34,7 @@ export class ReplayDesk {
         room.globe.following = true;
       },
       close: () => void this.close(),
-      sized: (height) => (room.globe.covered = height),
+      sized: (height) => (room.globe.covered = { bottom: height, right: 0 }),
     });
     this.ports = [0, 1].map(() => new GoalMarker(room.globe.map, 'goal past'));
   }

@@ -12,8 +12,13 @@ import { OFFERS, type Offer, type ShipText } from './ship-text';
 import type { Line } from './status';
 import { dayTicks, formatMoment, timeToX, xToTime, type Range } from './timeline';
 
+/** The three pages behind the tabs. */
+export type Page = 'ship' | 'starlink' | 'sky';
+
 /** What the owner can do. The page carries it out. */
 export interface Actions {
+  /** Turns to another page, or back to where the page that is open begins. */
+  page(page: Page): void;
   layer(id: ColorLayerId): void;
   pressure(on: boolean): void;
   /** Changes between the usual forecast and the second one. */
@@ -189,7 +194,6 @@ const DOUBT = `
 <p>A careful fake that moves the ship slowly can go unnoticed.</p>`;
 
 const COMING: Record<string, [string, string]> = {
-  starlink: ['Starlink comes in step 4', 'You will see every Starlink satellite moving around the planet, and the next times you can spot one from the deck.'],
   sky: ['Sky comes in step 5', 'You will point your phone or tablet at the sky and see the names and shapes of the constellations.'],
 };
 
@@ -207,15 +211,17 @@ export class Ui {
   private readonly scale: HTMLElement;
   private readonly thumb: HTMLElement;
   private view: View = 'planet';
+  private open: Page = 'ship';
 
   constructor(
-    host: HTMLElement,
+    private readonly host: HTMLElement,
     private range: Range,
     private readonly actions: Actions,
     about: string,
   ) {
     host.insertAdjacentHTML('beforeend', `<div id="ui" data-view="planet">${LAYOUT}</div><nav class="tabs" aria-label="Pages">${TABS}</nav>`);
     this.root = host.querySelector<HTMLElement>('#ui')!;
+    host.dataset.page = this.open;
     this.sheets = new Sheets(host, (open) => this.sheetChanged(open));
     this.menu = this.sheets.add('menu', 'Menu', `${MENU}${about}<button class="wide" data-do="closeSheets">Close</button>`);
     this.sheets.add('leave', 'Leave this ship', LEAVE);
@@ -231,6 +237,16 @@ export class Ui {
     host.addEventListener('click', (event) => this.tapped(event));
     this.scale.addEventListener('pointerdown', (event) => this.drag(event));
     this.scale.addEventListener('keydown', (event) => this.key(event));
+  }
+
+  /** Which page is open. */
+  get page(): Page {
+    return this.open;
+  }
+
+  setPage(page: Page): void {
+    this.host.dataset.page = this.open = page;
+    this.markTab(page);
   }
 
   setView(view: View): void {
@@ -441,7 +457,7 @@ export class Ui {
 
   private sheetChanged(open: string | null): void {
     this.find('.menu-button').setAttribute('aria-expanded', String(open === 'menu'));
-    this.markTab(open && open in COMING ? open : 'ship');
+    this.markTab(open && open in COMING ? open : this.open);
   }
 
   private markTab(name: string): void {
@@ -506,7 +522,7 @@ export class Ui {
         return this.sheets.show('menu');
       case 'tab':
         this.sheets.close();
-        return b.dataset.tab! in COMING ? this.sheets.show(b.dataset.tab!) : undefined;
+        return b.dataset.tab! in COMING ? this.sheets.show(b.dataset.tab!) : actions.page(b.dataset.tab as Page);
       case 'card':
         this.openCard(!this.opened);
         return this.opened ? actions.opened() : undefined;

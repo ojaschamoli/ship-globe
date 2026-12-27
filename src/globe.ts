@@ -1,13 +1,14 @@
 import { LngLat, Map as GlobeMap, setWorkerUrl, type GeoJSONSource, type PaddingOptions } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { morningSky, skyRotation, sunDirection } from './astro/sun';
+import { morningSky, skyRotation, sunDirection, type Vec3 } from './astro/sun';
 import type { LightPictures } from './map/light-layer';
 import { FieldLayer } from './map/field-layer';
 import { FlowLayer } from './map/flow-layer';
 import { CLOSEST, CLOSEST_ZOOM, FURTHEST_ZOOM, journeyFor, planetZoom, viewAfter, viewBefore, VIEWS, weatherAmount, zoomFor, type Journey } from './map/journey';
 import { LightLayer } from './map/light-layer';
 import { RouteLayer } from './map/route-layer';
+import { SatelliteLayer } from './map/satellite-layer';
 import { buildStyle, projectionFor } from './map/style';
 import { aimBelow, around, glide, isClear, nearestView, Outlook, replaySize, sizeFor, viewBox, type Strip, type View } from './map/view';
 import { photoSize, type LEVELS } from './quality';
@@ -24,6 +25,10 @@ const HOUR = 3_600_000;
 const PATIENCE = 1200;
 /** How much of the weather map's dark base lies over the photos in a replay. */
 const VEIL = 0.45;
+/** Among the satellites the map goes no closer than this. Then it is still a planet, with room above it. */
+const AMONG = 2;
+/** At first there is room around the planet for them. */
+const ROOM = -0.12;
 
 /** The planet, its weather and the ship's way on it. */
 export class Globe {
@@ -32,6 +37,7 @@ export class Globe {
   readonly field = new FieldLayer();
   readonly flow: FlowLayer;
   readonly route: RouteLayer;
+  readonly satellites = new SatelliteLayer();
   journey: Journey;
   layer: ColorLayerId = 'wind';
   pressure = true;
@@ -44,8 +50,8 @@ export class Globe {
   /** What an open card leaves free of the map. Null when there is none in the way. */
   free: () => Strip | null = () => null;
 
-  /** How many pixels at the bottom of the map lie under the panel of a replay. */
-  covered = 0;
+  /** How many pixels of the map lie under the panel of another page, or of a replay. */
+  covered = { bottom: 0, right: 0 };
 
   private at?: { lon: number; lat: number };
   private readonly outlook = new Outlook();
@@ -57,7 +63,7 @@ export class Globe {
   private marked: Frame | null = null;
   /** Nothing to draw over the map yet, or no more. */
   private bare = false;
-  /** The view of the present, while a replay runs. */
+  /** The view of the map, while a replay or the satellites take its place. */
   private present: { lon: number; lat: number; size: number; following: boolean } | null = null;
   /** How much closer than the whole planet the replay is. */
   private pastSize = 0;
@@ -78,7 +84,8 @@ export class Globe {
       maxZoom: CLOSEST_ZOOM,
       transformConstrain: ({ lng, lat }, zoom) => {
         const view = nearestView({ lon: lng, lat, zoom }, box.clientHeight, this.journey);
-        return { center: new LngLat(lng, view.lat), zoom: view.zoom };
+        const closest = this.satellites.on ? zoomFor(this.journey.fit + AMONG, view.lat) : Infinity;
+        return { center: new LngLat(lng, view.lat), zoom: Math.min(closest, view.zoom) };
       },
       attributionControl: false,
       dragRotate: false,
@@ -157,11 +164,16 @@ export class Globe {
 
   /** Turns to a voyage of the past: the planet by day, without weather. */
   beginReplay(pieces: Piece[], line: [lon: number, lat: number][]): void {
-    const { lng, lat } = this.map.getCenter();
-    this.present = { lon: lng, lat, size: this.size, following: this.following };
     this.pastSize = replaySize(around(line).radius);
     this.route.setPieces(pieces);
     this.route.past = true;
+    this.leaveMap();
+  }
+
+  /** The planet without weather and clouds takes the place of the map. */
+  private leaveMap(): void {
+    const { lng, lat } = this.map.getCenter();
+    this.present = { lon: lng, lat, size: this.size, following: this.following };
     this.light.clear(true);
     this.field.weather = this.flow.weather = 0;
     if (!this.styled) return;
@@ -185,7 +197,7 @@ export class Globe {
     const { lng: lon, lat } = map.getCenter();
     const next = this.following ? glide({ lon, lat }, ship, seconds) : { lon, lat };
     // The panel can also change its height, when the device is turned.
-    const moves = !map.isMoving() && (this.pixels(next, { lon, lat }) > 0.05 || map.getPadding().bottom !== this.covered);
+    const moves = !map.isMoving() && (this.pixels(next, { lon, lat }) > 0.05 || !this.fits);
     if (moves) this.shift(next.lon, next.lat);
     this.route.sailed = ship.miles;
     this.weather = weatherAmount(planetZoom(map.getZoom(), map.getCenter().lat), this.journey);
@@ -206,6 +218,41 @@ export class Globe {
     this.route.past = false;
     this.light.clear(false);
     if (this.styled) this.orderLand();
+  }
+
+  /** Turns to the satellites around the planet. */
+  beginSatellites(lon: number, lat: number): void {
+    this.leaveMap();
+    this.satellites.on = true;
+    this.route.setPieces([]);
+    this.map.jumpTo({ center: [lon, lat], zoom: zoomFor(this.journey.fit + 0.5, lat), padding: this.padding });
+    this.toMiddle(lon, lat);
+  }
+
+  /** A place in the middle, with the whole planet around it. */
+  toMiddle(lon: number, lat: number): void {
+    this.fly({ lon, lat, zoom: zoomFor(this.journey.fit + ROOM, lat) }, { duration: 1200 });
+  }
+
+  /** The planet as it is now. @param owner their place and what is up there, in the axes of the planet */
+  showSatellites(time: number, owner: { at: Vec3; up: Vec3 } | null): void {
+    const { map, light } = this;
+    if (!map.isMoving() && !this.fits) {
+      const { lng, lat } = map.getCenter();
+      this.shift(lng, lat);
+    }
+    this.weather = light.weather = 0;
+    const [sun, turn] = [sunDirection(time), skyRotation(time)];
+    light.setTime(sun, turn);
+    this.satellites.setTime(time, turn, sun, owner);
+    this.tellStyle();
+  }
+
+  /** Back to the map, as it was. */
+  endSatellites(): void {
+    this.satellites.on = false;
+    this.satellites.choose(null);
+    this.endReplay();
   }
 
   private tellStyle(): void {
@@ -232,9 +279,16 @@ export class Globe {
     map.jumpTo({ center: [lon, lat], zoom: zoomFor(planetZoom(map.getZoom(), map.getCenter().lat), lat), padding: this.padding });
   }
 
-  /** The middle of a replay is the middle of what its panel leaves free. */
+  /** The middle of a replay, or of the satellites, is the middle of what their panel leaves free. */
   private get padding(): PaddingOptions {
-    return { top: 0, right: 0, bottom: this.present ? this.covered : 0, left: 0 };
+    const { bottom, right } = this.present ? this.covered : { bottom: 0, right: 0 };
+    return { top: 0, right, bottom, left: 0 };
+  }
+
+  /** The panel can change its size, also when the device is turned. */
+  private get fits(): boolean {
+    const { bottom, right } = this.map.getPadding();
+    return bottom === this.covered.bottom && right === this.covered.right;
   }
 
   /** About how far apart two places are on the screen. */
@@ -344,6 +398,7 @@ export class Globe {
     map.addLayer(this.field, 'land');
     map.addLayer(this.flow, 'city-point');
     map.addLayer(this.route, 'city-point');
+    map.addLayer(this.satellites);
     this.styled = true;
     this.told = -1;
     this.marked = null;

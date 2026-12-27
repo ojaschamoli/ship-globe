@@ -5,6 +5,8 @@ import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join, normalize } from 'node:path';
+import { sunAltitude } from '../../src/astro/sun.ts';
+import { LIST, playCelestrak } from './celestrak.mjs';
 import { pretendDevice } from './device.mjs';
 import { at, isWeather, playMadeUp, playWeather, recorded, SERVER } from './weather.mjs';
 
@@ -49,8 +51,9 @@ export async function blank(browser, url, screen, problems, light = 'day') {
   const page = await context.newPage();
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|software WebGL|swiftshader/i.test(m.text()) && problems.push(`${m.type()}: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`crash: ${e.message}`));
-  page.on('request', (r) => !r.url().startsWith(url) && !isWeather(r.url()) && !/^(blob|data):/.test(r.url()) && problems.push(`asked another site: ${r.url()}`));
+  page.on('request', (r) => !r.url().startsWith(url) && !isWeather(r.url()) && !LIST.test(r.url()) && !/^(blob|data):/.test(r.url()) && problems.push(`asked another site: ${r.url()}`));
   await playWeather(page);
+  await playCelestrak(page);
   await page.addInitScript(() => (window.seen = (selector) => [...document.querySelectorAll(selector)].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((e) => e.textContent).join()));
   await page.addInitScript((light) => localStorage.getItem('ship-globe') ?? localStorage.setItem('ship-globe', JSON.stringify({ light })), light);
   return page;
@@ -125,7 +128,7 @@ const checkLayout = (page) =>
   page.evaluate(() => {
     const found = [];
     const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.chart-button', '.console', '.mover', '.film', '.tabs', '.hint', '.note:not(:empty)', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
+    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.chart-button', '.console', '.mover', '.film', '.board', '.above', '.starlink .ship-button', '.tabs', '.hint', '.note:not(:empty)', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
     const boxes = panels.map(([name, e]) => [name, e.getBoundingClientRect()]);
     const sheet = document.querySelector('.sheet:not([hidden])');
     const place = sheet?.scrollTop;
@@ -135,7 +138,7 @@ const checkLayout = (page) =>
       if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) found.push(`${name} is cut off`);
       if (!sheet) for (const [other, c] of boxes) if (name < other && b.left < c.right - 0.5 && c.left < b.right - 0.5 && b.top < c.bottom - 0.5 && c.top < b.bottom - 0.5) found.push(`${name} covers ${other}`);
     }
-    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet summary, .sheet input:not([type=radio], [type=checkbox]), .pick label, .choices label, .toggles label' : '#ui button, #ui input, .tabs button, .scale')) {
+    for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet summary, .sheet input:not([type=radio], [type=checkbox]), .pick label, .choices label, .toggles label' : '#ui button, #ui input, .page button, .page input, .tabs button, .scale')) {
       if (!seen(e)) continue;
       if (sheet) e.scrollIntoView({ block: 'nearest' });
       const b = e.getBoundingClientRect();
@@ -154,12 +157,14 @@ const checkLayout = (page) =>
     // Every word must lie inside its own button or panel.
     const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = words.nextNode(); node; node = words.nextNode()) {
-      const home = node.parentElement.closest('button, summary, .card, .console, .mover, .film, .hint, .note, .pick label, .toggles label, .set');
+      const home = node.parentElement.closest('button, summary, .card, .console, .mover, .film, .board, .hint, .note, .pick label, .toggles label, .set');
       if (!home || !node.textContent.trim() || !seen(node.parentElement) || node.parentElement.closest('.days, #map')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       const [b, c] = [range.getBoundingClientRect(), home.getBoundingClientRect()];
-      if (b.left < c.left - 1 || b.right > c.right + 1 || b.top < c.top - 1 || b.bottom > c.bottom + 1) found.push(`"${node.textContent.trim()}" sticks out of its panel`);
+      // What scrolls may go on below its edge.
+      const scrolls = home.className === 'board';
+      if (b.left < c.left - 1 || b.right > c.right + 1 || (!scrolls && (b.top < c.top - 1 || b.bottom > c.bottom + 1))) found.push(`"${node.textContent.trim()}" sticks out of its panel`);
     }
     // The line about the layer stands beside the time where a screen is low.
     const [time, line] = ['.reading b + span', '.key-head > :is(b, button, .status)'].map((s) => [...document.querySelectorAll(s)].filter((e) => seen(e) && e.textContent).map((e) => e.getBoundingClientRect()));
@@ -1511,6 +1516,82 @@ const STEPS = {
     expect((await page.isVisible('#log')) && !(await page.isVisible('.film')), 'Back does not close the replay');
     await page.keyboard.press('Escape');
   },
+  /** Every satellite around the planet, those that the owner can see tonight, and one that is tapped. */
+  async starlink(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    // The train comes when the sun is 9° below the horizon of the ship.
+    const way = await page.evaluate((from) => Array.from({ length: 144 }, (_, i) => from + i * 600_000).map((ms) => ({ ms, ...(({ lon, lat }) => ({ lon, lat }))(window.shipGlobe.watch.at(ms)) })), at);
+    const over = way.find(({ ms, lon, lat }, i) => i && sunAltitude(ms, lon, lat) < -9 && sunAltitude(way[i - 1].ms, way[i - 1].lon, way[i - 1].lat) >= -9);
+    await page.unroute(LIST);
+    await playCelestrak(page, { over });
+    const before = await page.evaluate(() => JSON.stringify([window.shipGlobe.map.getZoom().toFixed(3), ...window.shipGlobe.map.getCenter().toArray().map((n) => n.toFixed(3)), document.querySelector('#ui').dataset.view]));
+    await page.tap('[data-tab=starlink]');
+    await page.waitForFunction(() => /^\d+$/.test(window.seen('.above b')) && document.querySelectorAll('.passes li').length, null, { timeout: 60_000 });
+    await page.waitForFunction(() => !window.shipGlobe.map.isMoving(), null, { timeout: 20_000 });
+    // Clouds come from the forecast, a moment later.
+    await page.waitForFunction(() => [...document.querySelectorAll('.passes .more')].every((e) => /sky|cloud|cloudy|Overcast/.test(e.textContent)), null, { timeout: 30_000 }).catch(() => problems.push('a pass is without its cloud forecast'));
+    await layout('the Starlink page');
+    await shot('starlink');
+    const above = Number(await text('.above b'));
+    expect(above > 250 && above < 800, `${above} satellites are above the horizon`);
+    const train = await page.evaluate(() => [...document.querySelectorAll('.passes li')].map((e) => [...e.querySelectorAll('.when, .what b, .what i, .soon, .place, .more')].map((x) => x.textContent)).find((row) => row[1].startsWith('Train')));
+    expect(train?.[1] === 'Train of 22' && train[2] === 'Easy' && /^in \d+ (h \d+ )?min/.test(train[3]) && /overhead|up, /.test(train[4]) && /^From \w+ to \w+, about \d0 s apart, until \d\d:\d\d\./.test(train[5]), `the train is listed as ${train}`);
+    const soon = Date.parse(`2026-12-24T${train?.[0]}:00Z`);
+    expect(Math.abs(soon - over.ms) < 12 * 60_000, `the train comes at ${train?.[0]} and not at ${new Date(over.ms).toISOString()}`);
+
+    // One satellite, with a ring around it and its way.
+    const spot = await page.evaluate(() => {
+      const { globe, starlink, map } = window.shipGlobe;
+      const here = map.project(map.getCenter());
+      for (let away = 20; away < 90; away += 5) for (let turn = 0; turn < 6; turn++) {
+        const [x, y] = [here.x + away * Math.cos(turn), here.y + away * Math.sin(turn)];
+        if (globe.satellites.hit(x, y) !== null) return { x: x + map.getContainer().getBoundingClientRect().left, y, on: starlink.on };
+      }
+      return null;
+    });
+    await page.touchscreen.tap(spot.x, spot.y);
+    expect(await says(page, '.satellite h2', 'STARLINK-'), 'a tap on a satellite does not show it');
+    await page.waitForTimeout(1200);
+    const facts = await page.evaluate(() => [...document.querySelectorAll('.satellite .facts div')].map((e) => e.innerText.replace(/\s+/g, ' ')));
+    expect(/^Height \d{3} nm \d{3} km$/.test(facts[0]) && /^Speed 1\d,\d{3} kn 2\d,\d{3} km\/h$/.test(facts[1]) && /^Distance [\d,]+ nm [\d,]+ km$/.test(facts[2]), `the satellite has ${facts}`);
+    expect(/^Launched (on|about) \d+ \w{3} 20\d\d$/.test(await text('.satellite .launched')), `it says "${await text('.satellite .launched')}"`);
+    expect(await page.isVisible('.caught'), 'there is no ring around it');
+    await layout('a satellite');
+    await shot('starlink-one');
+    await page.evaluate(() => window.shipGlobe.back());
+    expect((await page.isVisible('.passes')) && !(await page.isVisible('.satellite')) && !(await page.isVisible('.caught')), 'Back does not let go of the satellite');
+
+    // Closer than this it would be a map.
+    const closest = await page.evaluate(() => {
+      const { map, journey, globe } = window.shipGlobe;
+      map.jumpTo({ zoom: 9 });
+      return { size: globe.size, fit: journey.fit };
+    });
+    expect(Math.abs(closest.size - 2) < 0.05, `the page goes ${closest.size.toFixed(2)} closer than the planet`);
+    await page.waitForTimeout(1500);
+    await shot('starlink-close');
+    await page.tap('.starlink .ship-button');
+    await page.waitForFunction(() => !window.shipGlobe.map.isMoving() && window.shipGlobe.globe.size < 0.1, null, { timeout: 10_000 }).catch(() => problems.push('the button does not lead back to the whole planet'));
+
+    // Held sideways, if this is a phone.
+    const size = page.viewportSize();
+    if (size.width < 500) {
+      await page.setViewportSize({ width: size.height, height: size.width });
+      await page.waitForTimeout(1500);
+      await layout('Starlink sideways');
+      await shot('starlink-sideways');
+      await page.setViewportSize(size);
+      await page.waitForTimeout(600);
+    }
+    await page.evaluate(() => window.shipGlobe.back());
+    await settled(page);
+    const after = await page.evaluate(() => JSON.stringify([window.shipGlobe.map.getZoom().toFixed(3), ...window.shipGlobe.map.getCenter().toArray().map((n) => n.toFixed(3)), document.querySelector('#ui').dataset.view]));
+    expect(before === after, `before it was ${before} and after it ${after}`);
+    expect(!(await page.isVisible('.starlink')) && (await page.getAttribute('[data-tab=ship]', 'aria-current')) === 'page', 'Back does not leave the Starlink page');
+    expect(page.sky.asked === 1, `CelesTrak was asked ${page.sky.asked} times`);
+  },
   /** The lines are spread evenly, also right after zooming out from the ship and when a layer opens for the first time. */
   async lines(page, shot, problems) {
     /** How many times more lines there are around the middle of the screen than a fair share. */
@@ -1867,11 +1948,13 @@ const APP = {
     };
     await page.evaluate(() => device.tell({ gps: 'ok', heading: 284, ship: device.fix() }));
     await page.tap('#welcome .wide');
+    await page.evaluate(() => (device.wifi = true));
     await page.tap('.menu-button');
     await page.tap('[data-do=sources]');
     await says('Open-Meteo answers');
     await says('Works, over WiFi');
-    expect((await text()).match(/\d\d Dec, \d\d:00 UTC/g)?.length === 7, 'not every forecast has a time');
+    await says('CelesTrak gave the list');
+    expect((await text()).match(/\d\d Dec, \d\d:00 UTC/g)?.length === 8, 'not every forecast has a time');
     await check('sources');
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
     // Not from a timer: the clock of these tests keeps such errors to itself.
@@ -1897,6 +1980,69 @@ const APP = {
     await page.tap('[data-do=credits]');
     await page.waitForSelector('#credits:visible');
     await check('credits');
+  },
+  /** Without a list of satellites the page says why and what helps. With an old one it goes on, and says how old it is. */
+  async starlink(page, url, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const layout = async (what) => {
+      problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+      await shot(what);
+    };
+    const start = async () => {
+      await page.reload();
+      await opened(page);
+      await page.tap('[data-tab=starlink]');
+    };
+    await page.evaluate(() => device.tell({ gps: 'ok', heading: 284, ship: device.fix() }));
+    await page.tap('#welcome .wide');
+    await page.tap('[data-tab=starlink]');
+    expect(await says(page, '.why', 'The list of satellites comes over WiFi'), `without a WiFi the page says "${await text('.why')}"`);
+    await layout('no-list');
+    expect(page.sky.asked === 0, 'the list is asked for without a WiFi');
+
+    // From here on every start has a WiFi, and the ship is at sea.
+    await page.addInitScript(() => {
+      const known = setInterval(() => window.device && (clearInterval(known), (window.device.wifi = true), window.device.tell({ gps: 'ok', heading: 284, ship: window.device.fix() })), 5);
+    });
+    page.sky.broken = true;
+    await start();
+    expect(await says(page, '.why', 'CelesTrak, which makes the list of satellites, cannot be reached'), `behind a WiFi that blocks CelesTrak the page says "${await text('.why')}"`);
+    await page.evaluate(() => window.shipGlobe.back());
+    page.sky.broken = false;
+    await page.tap('.menu-button');
+    await page.tap('[data-do=sources]');
+    await page.waitForFunction(() => /CelesTrak gave the list/.test(document.querySelector('#sources').innerText), null, { timeout: 15_000 }).catch(() => problems.push('Data sources do not ask CelesTrak again'));
+    await page.tap('#sources [data-do=closeSheets]');
+    await page.tap('[data-tab=starlink]');
+    await page.waitForFunction(() => document.querySelectorAll('.passes li').length, null, { timeout: 60_000 });
+    expect(/^Satellite list from today$/.test(await text('.age')), `today's list is from "${await text('.age')}"`);
+
+    // Six days later, without internet.
+    await page.clock.setFixedTime(new Date(at + 6 * 24 * HOUR));
+    page.sky.broken = true;
+    page.link.online = false;
+    await start();
+    await page.waitForFunction(() => document.querySelectorAll('.passes li').length, null, { timeout: 60_000 });
+    expect((await text('.age')) === 'Satellite list from 24 Dec, 6 days old', `an old list is from "${await text('.age')}"`);
+    expect((await text('.passes li:first-child .soon')).startsWith('Approximate, in '), `with an old list a time is "${await text('.passes li:first-child .soon')}"`);
+    await page.waitForFunction(() => !window.shipGlobe.map.isMoving(), null, { timeout: 20_000 });
+    await page.waitForTimeout(600);
+    await layout('old-list');
+    // Everything on a red screen is red.
+    await page.evaluate(() => window.shipGlobe.back());
+    await page.tap('.menu-button');
+    await page.tap('#menu [data-do=light]');
+    await page.tap('#light .choices label:has([value=red])');
+    await page.tap('#light [data-do=closeSheets]');
+    await page.tap('[data-tab=starlink]');
+    await page.waitForFunction(() => document.querySelectorAll('.passes li').length, null, { timeout: 60_000 });
+    await page.waitForTimeout(1500);
+    const { red, other } = await brightest(page);
+    expect(other <= 2 && red > 100, `on the red screen the brightest red is ${red}, and the brightest green or blue ${other}`);
+    problems.push(...(await dimText(page)));
+    await layout('starlink-red');
+    problems.splice(0, problems.length, ...problems.filter((p) => !/ERR_INTERNET_DISCONNECTED/.test(p)));
   },
   /** The owner chooses how much to save, and watches it. */
   async saved(page, url, shot, problems) {
@@ -2159,14 +2305,14 @@ const APP = {
     await at(await moment('Crossed'), 'date-line', 'Crossed the date line');
     await at(await moment('Lay'), 'stop', 'Lay still for 2 days');
 
-    // Another page over it holds the replay, and Back leads to it again.
+    // A sheet over it holds the replay, and Back leads to it again.
     await page.tap('.film .play');
-    await page.tap('[data-tab=starlink]');
+    await page.tap('[data-tab=sky]');
     const [held, , later] = [await film(page), await page.waitForTimeout(400), await film(page)];
-    expect(held.playing && held.share === later.share, `under another page the replay goes from ${held.share} to ${later.share}`);
+    expect(held.playing && held.share === later.share, `under a sheet the replay goes from ${held.share} to ${later.share}`);
     await page.evaluate(() => device.back());
-    expect(await page.isVisible('.film'), 'Back from another page closes the replay as well');
-    await page.waitForFunction((share) => window.shipGlobe.replay.film.share > share, held.share, { timeout: 3000 }).catch(() => problems.push('the replay does not go on after another page'));
+    expect(await page.isVisible('.film'), 'Back from a sheet closes the replay as well');
+    await page.waitForFunction((share) => window.shipGlobe.replay.film.share > share, held.share, { timeout: 3000 }).catch(() => problems.push('the replay does not go on after a sheet'));
     await pull(page, (await film(page)).share, 0.98);
     await page.waitForFunction(() => (({ replay, map }) => replay.film.share === 1 && !map.isMoving())(window.shipGlobe), null, { timeout: 20_000 });
     await page.waitForTimeout(500);
@@ -2875,13 +3021,13 @@ Object.assign(APP, {
 
 /** Which steps run on which screen, the longest first. Together they cover every step and every screen. */
 const PLAN = {
-  phone: ['planet', 'rest', 'controls', 'smoothness', 'deck', 'leave', 'paint'],
+  phone: ['planet', 'rest', 'controls', 'starlink', 'smoothness', 'deck', 'leave', 'paint'],
   fresh: ['lines'],
-  wide: ['planet', 'weather', 'find', 'route', 'ahead', 'log', 'replay', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
+  wide: ['planet', 'weather', 'find', 'route', 'ahead', 'log', 'replay', 'starlink', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
   short: ['layout', 'layout-bound'],
   small: ['decks', 'resets', 'nothing'],
-  tablet: ['planet', 'controls', 'deck', 'leave'],
-  tall: ['planet', 'find', 'route', 'ahead', 'log', 'backup', 'replay', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
+  tablet: ['planet', 'controls', 'starlink', 'deck', 'leave'],
+  tall: ['planet', 'find', 'route', 'ahead', 'log', 'backup', 'replay', 'starlink', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
   start: Object.keys(STARTS),
   app: Object.keys(APP),
 };

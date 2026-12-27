@@ -22,10 +22,12 @@ export const CREDITS = `
   <dd>© European Union, Eurostat, from ${link('https://github.com/eurostat/searoute', 'SeaRoute')} (${link('https://eupl.eu/', 'EUPL 1.2')}) as shipped with searoute-ts, led around land and with rivers added. Depths: ETOPO1 by NOAA, from Terrain Tiles on AWS</dd>
   <dt>Land and water at the ports</dt>
   <dd>© ${link('https://esa-worldcover.org/', 'ESA WorldCover')} project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, ${CC_BY}, made into land and water only</dd>
+  <dt>Satellites</dt>
+  <dd>${link('https://celestrak.org/', 'CelesTrak')} by T.S. Kelso. Launch days: ${link('https://planet4589.org/', "Jonathan McDowell's space report")}, ${CC_BY}. How bright they are: measured by A. Mallama and others.</dd>
   <dt>Stars</dt>
   <dd>${link('https://github.com/ofrohn/d3-celestial', 'd3-celestial')} by Olaf Frohn, BSD licence</dd>
   <dt>Software</dt>
-  <dd>MapLibre GL JS (BSD), three.js (MIT), Open-Meteo file reader (GPL 2), Astronomy Engine by Don Cross (MIT), Capacitor (MIT), time zones from tz-lookup (CC0)</dd>
+  <dd>MapLibre GL JS (BSD), three.js (MIT), Open-Meteo file reader (GPL 2), Astronomy Engine by Don Cross (MIT), satellite.js (MIT), Capacitor (MIT), time zones from tz-lookup (CC0)</dd>
   <dt>Lettering</dt>
   <dd>B612 by Airbus (SIL Open Font License)</dd>
 </dl>

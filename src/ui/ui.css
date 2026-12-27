@@ -68,9 +68,9 @@ button:active { filter: brightness(1.25); }
   pointer-events: none;
 }
 /* Keeps Android's clock and signs readable on a bright map. */
-#ui::before { content: ''; position: absolute; inset: 0 0 auto; height: calc(var(--edge-top) * 1.6); background: linear-gradient(rgb(2 4 10 / 0.6), transparent); }
+#ui::before, .page::before { content: ''; position: absolute; inset: 0 0 auto; height: calc(var(--edge-top) * 1.6); background: linear-gradient(rgb(2 4 10 / 0.6), transparent); }
 #ui button, #ui .card, #ui .console { pointer-events: auto; }
-#ui, .tabs { user-select: none; -webkit-user-select: none; }
+#ui, .tabs, .page { user-select: none; -webkit-user-select: none; }
 
 /* ---- What slides in with the weather ---- */
 .card, .weather-buttons, .console, .planet-button { transition: opacity 0.25s, transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), visibility 0.3s; }
@@ -251,6 +251,58 @@ button:active { filter: brightness(1.25); }
   .film header button { grid-column: 3; margin: 0; }
   .figures { grid-area: 1 / 2; grid-template-columns: 130px 84px 52px; }
   .run { grid-column: 1 / 4; }
+}
+
+/* ---- Starlink: the planet with its satellites, and a panel below it or beside it ---- */
+#screen:not([data-page='ship']) #ui { visibility: hidden; }
+#screen:not([data-page='ship']) #map :is(.goal, .pin) { display: none; }
+/* A tap goes to the satellites over the ship. */
+#screen:not([data-page='ship']) #map .ship { pointer-events: none !important; }
+.page { position: absolute; inset: 0 0 var(--tabs-bottom) var(--tabs-left); display: none; overflow: hidden; pointer-events: none; }
+#screen[data-page='starlink'] .starlink { display: block; }
+.page button, .board { pointer-events: auto; }
+.board { position: absolute; inset: auto 0 0; max-height: 46%; overflow-y: auto; overscroll-behavior: contain; padding: 12px calc(14px + var(--edge-right)) calc(12px + var(--clear-bottom)) calc(14px + var(--clear-left)); background: var(--glass); }
+.board h2 { margin: 0; font-size: 18px; line-height: 24px; }
+/* The number has the colour of the satellites that it counts. */
+.above { position: absolute; top: calc(var(--gap) + var(--edge-top)); left: calc(14px + var(--clear-left)); display: flex; align-items: baseline; gap: 8px; min-height: 40px; text-shadow: 0 0 6px #02060a, 0 0 3px #02060a, 0 1px 2px #02060a; }
+.above b { color: var(--lamp); font-size: 32px; line-height: 40px; }
+.starlink .ship-button { position: absolute; top: calc(var(--gap) + var(--edge-top)); right: calc(var(--gap) + var(--edge-right)); }
+/* Around the satellite that was tapped. */
+.caught { position: absolute; top: -13px; left: -13px; width: 26px; height: 26px; border: 2px solid var(--foam); border-radius: 50%; box-shadow: 0 0 0 1px rgb(6 18 27 / 0.6); }
+.passes { margin: 0; padding: 0; list-style: none; }
+.passes li { display: grid; grid-template-columns: 64px minmax(0, 1fr); padding: 9px 0; border-bottom: 1px solid var(--line); }
+.when { font-size: 18px; line-height: 23px; }
+.what { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.what b { font-size: 16px; line-height: 23px; }
+.what i { color: var(--haze); font-size: 14px; font-style: normal; }
+.what i.easy { color: var(--lamp); font-weight: 700; }
+.passes :is(.soon, .more), .board :is(.tip, .age, .launched) { color: var(--haze); font-size: 14px; line-height: 19px; }
+.why { margin-top: 4px; }
+.why:empty { display: none; }
+.board .tip { margin-top: 10px; }
+.board .age { margin-top: 8px; }
+.board .age.warn { color: var(--lamp); }
+.satellite header { display: flex; align-items: center; justify-content: space-between; }
+.satellite header button { flex: none; display: grid; place-items: center; width: 50px; height: 48px; margin: -12px -14px -8px 0; }
+.facts { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; max-width: 460px; margin: 10px 0; }
+.facts dt { color: var(--haze); font-size: 14px; }
+.facts b { display: block; font-size: 20px; line-height: 26px; white-space: nowrap; }
+.facts span { color: var(--haze); font-size: 14px; }
+@container (min-width: 700px) and (min-height: 600px) {
+  .board { padding-top: 16px; padding-left: 20px; padding-right: 20px; max-height: 40%; }
+  .passes li { grid-template-columns: 84px minmax(0, 1fr); padding: 12px 0; }
+  .when { font-size: 22px; line-height: 26px; }
+  .what b { font-size: 18px; line-height: 26px; }
+  .above { font-size: 17px; }
+  .above b { font-size: 40px; line-height: 48px; }
+}
+@container (orientation: landscape) {
+  .board { --wide: 330px; inset: 0 0 0 auto; width: calc(var(--wide) + var(--edge-right)); max-height: none; padding-top: calc(14px + var(--edge-top)); padding-left: 14px; }
+  .starlink .ship-button { right: calc(330px + var(--gap) + var(--edge-right)); }
+}
+@container (orientation: landscape) and (min-width: 700px) and (min-height: 600px) {
+  .board { --wide: 400px; padding-left: 20px; }
+  .starlink .ship-button { right: calc(400px + var(--gap) + var(--edge-right)); }
 }
 
 /* ---- Pages ---- */

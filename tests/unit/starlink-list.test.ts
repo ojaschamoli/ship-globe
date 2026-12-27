@@ -128,6 +128,20 @@ describe('getting a new list', () => {
     expect(again.trouble).toBeNull();
   });
 
+  test('asks at once when the owner wants it, but never a server that has refused', async () => {
+    answer = new Error('no connection');
+    const s = supply();
+    await s.look();
+    expect(await s.look()).toBe(false);
+    expect(asked).toHaveLength(1);
+    answer = { status: 403, text: '' };
+    expect(await s.look(true)).toBe(false);
+    expect([asked.length, s.trouble]).toEqual([2, 'refused']);
+    answer = { status: 200, text: SAMPLE };
+    expect(await s.look(true)).toBe(false);
+    expect(asked).toHaveLength(2);
+  });
+
   test('tries again after half an hour when the connection broke, and keeps the old list meanwhile', async () => {
     const s = supply();
     await s.look();

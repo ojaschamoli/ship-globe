@@ -13,6 +13,7 @@ import { seaFrom } from './map/sea';
 import { appVersion, inApp, onBack, showBars } from './native/app';
 import { browserBackup, openBackup } from './native/backup';
 import { browserDevice, openDevice } from './native/device';
+import { download } from './native/download';
 import { openPosition } from './native/position';
 import { browserSaver, openSaver, type Saving } from './native/saver';
 import { LEVELS, Quality, startRatio } from './quality';
@@ -28,6 +29,10 @@ import { Outlook } from './ship3d/outlook';
 import { CALM } from './ship3d/sea-state';
 import { ShipView, type Icon } from './ship3d/view';
 import { testSmoothness } from './smoothness';
+import { Fleet } from './starlink/fleet';
+import { Lookout } from './starlink/lookout';
+import { Supply } from './starlink/supply';
+import { StarlinkDesk, type Owner } from './starlink-desk';
 import { aboutText, CREDITS } from './ui/about';
 import { AheadSheet } from './ui/ahead-sheet';
 import { BackupSheet, type Restarted } from './ui/backup-sheet';
@@ -37,7 +42,7 @@ import { FindSheet } from './ui/find-sheet';
 import { Light, LIGHTS } from './ui/light';
 import { closeLoading } from './ui/loading';
 import { LogSheet } from './ui/log-sheet';
-import { Ui, type Place } from './ui/panels';
+import { Ui, type Page, type Place } from './ui/panels';
 import { PhoneCheck } from './ui/phone-check';
 import { PositionSheet } from './ui/position-sheet';
 import { ON_CARD, readings, WHEN_OPEN } from './ui/readings';
@@ -126,11 +131,15 @@ export async function start(): Promise<void> {
   const saving = (): Saving => settings.saving ?? (inApp ? 'normal' : 'asked');
   // Should Android refuse, the app still saves while it is open.
   saver.plan(saving()).catch(() => {});
-  const keeper = new Keeper(weather, new DiskVault(indexedDB), () => saver.wifi(), { saving, ship: () => sailing((ms) => watch.at(ms), watch.now()), now: () => watch.now() });
+  const vault = new DiskVault(indexedDB);
+  const supply = new Supply(vault, download, () => saver.wifi(), () => watch.now());
+  void supply.read();
+  const keeper = new Keeper(weather, vault, () => saver.wifi(), { saving, ship: () => sailing((ms) => watch.at(ms), watch.now()), now: () => watch.now() });
   /** Without a connection there is nothing to save, but the app may have saved while it was closed. */
   const keep = (): void => {
     keepAt = performance.now() + KEEP;
     void (lost ? keeper.read() : keeper.look());
+    if (saving() !== 'asked') void supply.look();
   };
   void keeper.read();
 
@@ -149,6 +158,13 @@ export async function start(): Promise<void> {
 
   /** Before the first position: somewhere in the time zone that the device is set to. */
   const somewhere: Place = { lon: -new Date().getTimezoneOffset() / 4, lat: 12 };
+  /** Where the owner is: with the ship, or where GPS has seen them last. */
+  const ownerAt = (ms: number): Owner | null => {
+    const { mode, me } = watch.status;
+    if (me) return { lon: me.lon, lat: me.lat, course: null };
+    const ship = mode === 'left' ? null : watch.at(ms);
+    return ship && { lon: ship.lon, lat: ship.lat, course: ship.speedKn >= UNDER_WAY ? ship.course : null };
+  };
   const home = (ms = clock.time): Place => watch.at(ms) ?? watch.status.me ?? somewhere;
   const shipName = (): string => settings.ship || (inApp ? 'My ship' : 'Sample ship');
   const name = (): string => (watch.status.mode === 'left' ? 'No ship' : shipName());
@@ -159,6 +175,7 @@ export async function start(): Promise<void> {
 
   let place: Place | null = null;
   const ui = new Ui(document.getElementById('screen')!, range, {
+    page: turnTo,
     layer(id) {
       globe.setLayer(id);
       ui.setLayer(id, globe.pressure);
@@ -223,7 +240,7 @@ export async function start(): Promise<void> {
       // The map goes to the ship here, so the frame loop need not turn the planet to it.
       known = true;
       daysAt = -Infinity;
-      if (view.open) return;
+      if (view.open || replay.on || starlink.on) return;
       setPlace(null);
       globe.following = true;
       globe.toPlace(place.lon, place.lat);
@@ -333,7 +350,15 @@ export async function start(): Promise<void> {
   });
   const check = new PhoneCheck(ui.sheets, device, position, saver, keeper, watch, appVersion(), () => testSmoothness(globe, clock, home(), quality, { view, enter: goToShip, leave: leaveShipView }), () => fadedAt);
 
-  const sources = new SourcesSheet(ui.sheets, { net: () => device.net(), weather: lookForWeather, runs: () => forecasts, device: check.report, errors: lastErrors });
+  const sources = new SourcesSheet(ui.sheets, {
+    net: () => device.net(),
+    weather: lookForWeather,
+    runs: () => forecasts,
+    satellites: () => ({ at: supply.list?.at ?? null, trouble: supply.trouble }),
+    look: () => supply.look(true),
+    device: check.report,
+    errors: lastErrors,
+  });
   ui.sheets.add('credits', 'Credits', CREDITS);
 
   const marker = new ShipMarker(map, goToShip);
@@ -368,9 +393,36 @@ export async function start(): Promise<void> {
     },
   });
 
+  const fleet = new Fleet();
+  const starlink = new StarlinkDesk({
+    screen: document.getElementById('screen')!,
+    globe, fleet, supply,
+    lookout: new Lookout(fleet, supply, ownerAt, () => watch.now()),
+    owner: ownerAt,
+    clouds: (lon, lat, ms) => knownAt(store.near(lon, lat), lon, lat, ms, ['clouds']).clouds,
+    shipTime: () => settings.shipTime,
+    now: () => watch.now(),
+  });
+
+  /** Turns to another page. What is open on this one goes first. */
+  function turnTo(page: Page): void {
+    if (page === ui.page) return page === 'starlink' ? starlink.toOwner() : undefined;
+    // A replay goes back to the logbook, which is not wanted now.
+    if (replay.close()) ui.sheets.close();
+    desk.done();
+    ui.closeOthers();
+    setPlace(null);
+    if (view.open) leaveShipView();
+    if (starlink.on) starlink.close();
+    // The way of the ship is drawn again.
+    line = null;
+    ui.setPage(page);
+    if (page === 'starlink') starlink.open();
+  }
+
   /** One view closer to the ship. After the closest one on the map comes Ship view. */
   function goToShip(): void {
-    if (desk.moving || replay.on) return;
+    if (desk.moving || replay.on || starlink.on) return;
     const ship = watch.at(clock.time);
     if (!ship) return watch.status.mode === 'left' ? welcome.open('') : positionSheet.open(null);
     setPlace(null);
@@ -415,6 +467,10 @@ export async function start(): Promise<void> {
   /** What lies on top goes first: a sheet, a tapped place, then one view further out. */
   back = () => {
     if (ui.sheets.close() || replay.close() || desk.done() || ui.closeOthers()) return true;
+    if (starlink.on) {
+      if (!starlink.release()) turnTo('ship');
+      return true;
+    }
     if (view.open) {
       leaveShipView();
       return true;
@@ -424,7 +480,8 @@ export async function start(): Promise<void> {
     return true;
   };
 
-  map.on('click', ({ lngLat }) => {
+  map.on('click', ({ lngLat, point }) => {
+    if (starlink.on) return starlink.tapped(point.x, point.y);
     if (globe.weather < 0.5 || desk.moving || replay.on) return;
     const { lng, lat } = lngLat.wrap();
     setPlace({ lon: lng, lat });
@@ -432,7 +489,7 @@ export async function start(): Promise<void> {
 
   // Whoever pinches closer than any view of the map wants to see the ship itself.
   map.on('zoom', ({ originalEvent }) => {
-    const ship = originalEvent && !view.open && !desk.moving && !replay.on && watch.at(clock.time);
+    const ship = originalEvent && !view.open && !desk.moving && !replay.on && !starlink.on && watch.at(clock.time);
     if (!ship || !diving(globe.size, globe.sees(ship.lon, ship.lat), ship.speedKn >= UNDER_WAY)) return;
     // The fingers are still on the map, but it no longer listens to them.
     map.stop();
@@ -478,6 +535,20 @@ export async function start(): Promise<void> {
       light.look(sunAt(watch.now()));
       if (opened && !replay.on) light.explain();
     }
+    const { mode, me, recording, doubt } = watch.status;
+    ui.setDoubt(doubt && doubtText(doubt));
+    /** GPS has seen the owner there a moment ago. */
+    const seen = !!me && watch.now() - me.time < OWNER_FRESH;
+    // The satellites are always those of the present moment.
+    if (starlink.on && !view.active) {
+      const ship = watch.at(watch.now());
+      marker.update(ship, 0);
+      owner.update(me, seen, ship);
+      if (!starlink.frame(now)) return;
+      map.triggerRepaint();
+      if (map.isMoving() && quality.tick(seconds)) globe.setQuality(LEVELS[quality.level]);
+      return;
+    }
     // While the past runs, the clock and everything about the present stand still. Ship view leaves first.
     if (replay.on && !view.active) {
       const moving = replay.frame(seconds);
@@ -491,7 +562,6 @@ export async function start(): Promise<void> {
     const { time } = clock;
     if (Math.abs(time - before) > seconds * MINUTE) ranAt = now;
     const ship = watch.at(time);
-    const { mode, me, recording, doubt } = watch.status;
     const here = ship ?? me;
     if (here && !known) shipFound(here);
     if (!!here !== known || now - daysAt > MINUTE) {
@@ -515,7 +585,7 @@ export async function start(): Promise<void> {
       if (clock.playing) globe.lookAhead(time);
       marker.update(ship, globe.weather);
       // Nobody knows where the owner was or will be at another time.
-      owner.update(clock.live ? me : null, !!me && watch.now() - me.time < OWNER_FRESH, ship);
+      owner.update(clock.live ? me : null, seen, ship);
     }
 
     const shows = view.open ? 'ship' : globe.weather > 0.5 ? 'weather' : 'planet';
@@ -526,7 +596,6 @@ export async function start(): Promise<void> {
     ui.setTime(time, clock.live, clock.playing, watch.now());
     ui.setFollowing(globe.following);
     ui.setMode(inApp ? mode : 'sample');
-    ui.setDoubt(doubt && doubtText(doubt));
     ui.setRecording(recording);
     ui.setSaved(savedText(keeper, saving()).short);
     ui.setLight(LIGHTS[settings.light]);
@@ -607,7 +676,7 @@ export async function start(): Promise<void> {
 
   Object.assign(window, {
     shipGlobe: {
-      map, globe, store, watch, clock, quality, keeper, back, view, outlook, settings, desk, replay,
+      map, globe, store, watch, clock, quality, keeper, back, view, outlook, settings, desk, replay, starlink, supply, fleet,
       get journey() {
         return globe.journey;
       },

@@ -56,21 +56,26 @@ export class Supply {
     if (kept && kept.at > (this.list?.at ?? 0)) this.list = kept;
   }
 
-  /** Gets a new list if it is time for one. True when there is one. */
-  look(): Promise<boolean> {
-    return (this.asking ??= this.ask().finally(() => (this.asking = null)));
+  /**
+   * Gets a new list if it is time for one. True when there is one.
+   * @param wanted by the owner, who may have mended the connection
+   */
+  look(wanted = false): Promise<boolean> {
+    return (this.asking ??= this.ask(wanted).finally(() => (this.asking = null)));
   }
 
-  private async ask(): Promise<boolean> {
-    // The hidden page may have got one meanwhile.
-    await this.read();
+  private async ask(wanted: boolean): Promise<boolean> {
     const now = this.now();
-    if (this.list && now - this.list.at < EVERY) {
+    const due = (): boolean => !this.list || now - this.list.at >= EVERY;
+    // The hidden page may have got one meanwhile.
+    if (due()) await this.read();
+    if (!due()) {
       this.trouble = null;
       return false;
     }
     const rest = await this.vault.note<Rest>('satellites wait');
-    if (rest && now < rest.until && now > rest.until - REFUSED) return this.fail(rest.trouble);
+    const early = wanted && rest?.trouble === 'unreachable';
+    if (rest && !early && now < rest.until && now >= rest.until - REFUSED) return this.fail(rest.trouble);
     if (!(await this.wifi())) return this.fail('no wifi');
     let answer: Awaited<ReturnType<Get>>;
     try {

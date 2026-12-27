@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import { EARTH_KM, eyeAt } from '../../src/starlink/orbit';
 import type { Pass } from '../../src/starlink/passes';
-import { aboveText, cloudText, emptyText, passFacts, passTime, passTitle, wayText, whereText } from '../../src/ui/starlink-text';
+import { aboveText, cloudText, emptyText, passFacts, passTime, passTitle, satelliteText, troubleText, wayText, whereText } from '../../src/ui/starlink-text';
 
 const MINUTE = 60_000;
 const T = Date.UTC(2026, 11, 27, 19, 42, 20);
@@ -61,4 +62,43 @@ describe('the words around the list', () => {
     expect(emptyText({ dark: false, next: T })).toBe('None in the next 24 hours: the sky does not get dark enough. The next chance is on Sun 27 Dec, 19:42 UTC.');
     expect(emptyText({ dark: true, next: T })).toBe('None in the next 24 hours. The next chance is on Sun 27 Dec, 19:42 UTC.');
   });
+});
+
+describe('a satellite that was tapped', () => {
+  const ms = Date.UTC(2026, 11, 27, 12);
+  const sat = { name: 'STARLINK-38234', launch: '2026-292', epoch: ms };
+  /** Somebody at 0 N 0 E, in the axes of the planet, and a satellite over the equator, east of them. */
+  const eye = eyeAt(0, 0, ms, 0);
+  const far = 1 + 550 / EARTH_KM;
+  const at = (lon: number): [number, number, number] => [far * Math.sin((lon * Math.PI) / 180), 0, far * Math.cos((lon * Math.PI) / 180)];
+
+  test('tells its name, launch, height, speed and distance', () => {
+    const text = satelliteText(sat, at(5), 7.6, eye, { lit: true, course: null });
+    expect(text.name).toBe('STARLINK-38234');
+    expect(text.launched).toBe('Launched on 21 Dec 2026');
+    expect(text.figures).toEqual([
+      { label: 'Height', value: '293 nm', more: '543 km' },
+      { label: 'Speed', value: '14,770 kn', more: '27,360 km/h' },
+      { label: 'Distance', value: '429 nm', more: '794 km' },
+    ]);
+    expect(text.where).toBe('41° up in the E, bearing 090°. In sunlight.');
+  });
+
+  test('tells when it is below the horizon, or nobody knows where the owner is', () => {
+    expect(satelliteText(sat, at(60), 7.6, eye, { lit: false, course: null }).where).toBe('Below your horizon. In the shadow of the Earth.');
+    const text = satelliteText(sat, at(60), 7.6, null, { lit: false, course: null });
+    expect(text.figures.map((f) => f.label)).toEqual(['Height', 'Speed']);
+    expect(text.where).toBe('In the shadow of the Earth.');
+  });
+
+  test('says so when the launch day is a guess', () => {
+    expect(satelliteText({ ...sat, launch: '2026-310' }, at(5), 7.6, eye, { lit: true, course: null }).launched).toMatch(/^Launched about /);
+  });
+});
+
+test('why there is no list yet', () => {
+  expect(troubleText(null)).toBe('Getting the list of satellites');
+  expect(troubleText('no wifi')).toContain('WiFi');
+  expect(troubleText('unreachable')).toContain('half hour');
+  expect(troubleText('refused')).toContain('CelesTrak');
 });
