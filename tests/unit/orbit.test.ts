@@ -1,193 +1,80 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { readFileSync } from 'node:fs';
+import { Body, Equator, Horizon, Observer } from 'astronomy-engine';
+import { degreesToRadians, ecfToLookAngles, eciToEcf, gstime, json2satrec, propagate } from 'satellite.js';
 import { describe, expect, test } from 'vitest';
-import { Orbit, type Stand } from '../../src/ship3d/orbit';
+import { skyRotation, sunDirection } from '../../src/astro/sun';
+import { readList } from '../../src/starlink/list';
+import { EARTH_KM, eyeAt, lookAt, moved, Orbits, sunlit, sunOf, turned } from '../../src/starlink/orbit';
 
-const FOV = 40;
-const SHIPS = [{ length: 60, beam: 10 }, { length: 183, beam: 32 }, { length: 333, beam: 60 }];
-/** What is left for the picture above the time slider: phone, small tablet, tablet, tablet on its side, phone on its side. */
-const SCREENS = [[360, 590], [412, 700], [800, 1070], [1280, 610], [800, 270]] as const;
-const of = (ship = SHIPS[1], [width, height]: readonly [number, number] = SCREENS[0]): Orbit => {
-  const orbit = new Orbit(ship);
-  orbit.fit(width / height, FOV);
-  orbit.start('starboard');
-  return orbit;
-};
-/** Degrees from the bow, clockwise as seen from above. */
-const around = ({ eye }: Stand): number => ((Math.atan2(eye[0], eye[2]) * 180) / Math.PI + 360) % 360;
-const away = ({ eye, at }: Stand): number => Math.hypot(...eye.map((v, i) => v - at[i]));
-const rest = (orbit: Orbit): Stand => {
-  orbit.release();
-  for (let i = 0; i < 300; i++) orbit.tick(1 / 60);
-  return orbit.stand;
-};
+const SATS = readList(readFileSync(new URL('./starlink-sample.csv', import.meta.url), 'utf8'));
+const T = Date.UTC(2026, 11, 27, 18, 0);
+const orbits = new Orbits(SATS);
+const at = (states: Float32Array, i: number) => moved(states, i, 0);
+const DEG = Math.PI / 180;
 
-describe('one finger', () => {
-  test('walks the camera around the ship, against the finger', () => {
-    const orbit = of();
-    const before = orbit.stand;
-    // Whoever pushes the ship to the right sees more of its other end: the camera has gone to the left.
-    for (let i = 0; i < 10; i++) orbit.drag(0.02, 0);
-    expect(around(orbit.stand) - around(before)).toBeGreaterThan(20);
-    expect(orbit.stand.eye[1]).toBeCloseTo(before.eye[1], 6);
-  });
-
-  test('goes all the way round, as often as the owner likes', () => {
-    const orbit = of();
-    const seen = new Set<number>();
-    for (let i = 0; i < 200; i++) {
-      orbit.drag(0.03, 0);
-      seen.add(Math.floor(around(orbit.stand) / 30));
-    }
-    expect(seen.size).toBe(12);
-  });
-
-  test('lifts the camera until it looks down on the deck, and never over the top', () => {
-    const orbit = of();
-    const { eye } = orbit.stand;
-    orbit.drag(0, 0.1);
-    expect(orbit.stand.eye[1]).toBeGreaterThan(eye[1] + 5);
-    for (let i = 0; i < 100; i++) orbit.drag(0, 0.1);
-    const { eye: high, at } = orbit.stand;
-    const steep = (Math.atan2(high[1] - at[1], Math.hypot(high[0] - at[0], high[2] - at[2])) * 180) / Math.PI;
-    expect(steep).toBeGreaterThan(65);
-    expect(steep).toBeLessThan(86);
-  });
-
-  test.each([0, 2.1, 8, 14])('never goes under the waves of a %s m sea', (metres) => {
-    const orbit = of();
-    orbit.sea = metres;
-    for (const [out, scale] of [[0, 1], [30, 0.9], [60, 1.1]]) {
-      for (let i = 0; i < out; i++) orbit.pinch(scale);
-      for (let i = 0; i < 100; i++) orbit.drag(0.01, -0.1);
-      // The highest crest of an hour is about as high above still water as the significant height says.
-      expect(orbit.stand.eye[1]).toBeGreaterThan(metres + 1.5);
-      expect(rest(orbit).eye[1]).toBeGreaterThan(metres + 1.5);
+describe('where a satellite is', () => {
+  test('agrees with the library, seen from the deck, wherever the ship is', () => {
+    for (const [i, lon, lat, ms] of [[0, 65.2, 18.7, T], [7, -94.5, 28, T + 5e6], [20, 151, -34, T + 3e7], [23, 5, 61, T - 4e6]] as const) {
+      const states = orbits.states(ms);
+      const mine = lookAt(eyeAt(lon, lat, ms), at(states, i));
+      const date = new Date(ms);
+      const { position } = propagate(json2satrec(SATS[i].omm), date)!;
+      const theirs = ecfToLookAngles({ longitude: degreesToRadians(lon), latitude: degreesToRadians(lat), height: 0 }, eciToEcf(position, gstime(date)));
+      expect(mine.altitude).toBeCloseTo(theirs.elevation / DEG, 1);
+      expect(Math.abs(((mine.azimuth - theirs.azimuth / DEG + 540) % 360) - 180) * Math.cos(theirs.elevation)).toBeLessThan(0.03);
+      expect(Math.abs(mine.range - theirs.rangeSat)).toBeLessThan(2);
     }
   });
 
-  test('lets go gently: the camera glides on a little and comes to rest', () => {
-    const orbit = of();
-    for (let i = 0; i < 10; i++) {
-      orbit.drag(0.01, 0);
-      orbit.tick(1 / 60);
-    }
-    orbit.release();
-    const before = around(orbit.stand);
-    orbit.tick(1 / 60);
-    const first = around(orbit.stand) - before;
-    expect(first).toBeGreaterThan(0.3);
-    const after = around(rest(orbit)) - before;
-    expect(after).toBeGreaterThan(first * 3);
-    expect(after).toBeLessThan(60);
-    const still = around(orbit.stand);
-    orbit.tick(1);
-    expect(around(orbit.stand)).toBeCloseTo(still, 2);
-  });
-
-  test('a finger that stops before it lifts leaves the camera where it is', () => {
-    const orbit = of();
-    for (let i = 0; i < 10; i++) {
-      orbit.drag(0.01, 0);
-      orbit.tick(1 / 60);
-    }
-    for (let i = 0; i < 20; i++) orbit.tick(1 / 60);
-    const before = around(orbit.stand);
-    expect(around(rest(orbit))).toBeCloseTo(before, 1);
-  });
-});
-
-describe('two fingers', () => {
-  test('move the camera closer and further away', () => {
-    const orbit = of();
-    const before = away(orbit.stand);
-    orbit.pinch(1.5);
-    const near = away(orbit.stand);
-    expect(near).toBeLessThan(before * 0.8);
-    orbit.pinch(1 / 1.5);
-    expect(away(orbit.stand)).toBeCloseTo(before, 3);
-  });
-
-  test.each(SHIPS)('never bring the camera into a ship of $length m', (ship) => {
-    const orbit = of(ship);
-    for (let i = 0; i < 40; i++) orbit.pinch(1.2);
-    // The hull with everything on its deck, and the house with its mast at the stern.
-    const boxes = [{ from: -0.5, to: 0.5, high: 0.16 }, { from: -0.5, to: -0.28, high: 0.27 }];
-    for (let turn = 0; turn < 260; turn++) {
-      orbit.drag(4 / 150, 0);
-      for (let i = 0; i < 40; i++) orbit.drag(0, -0.1);
-      for (let rise = 0; rise < 24; rise++) {
-        orbit.drag(0, 0.05);
-        const [x, y, z] = orbit.stand.eye;
-        const { length, beam } = ship;
-        const clear = Math.min(...boxes.map(({ from, to, high }) => Math.hypot(Math.max(0, Math.abs(x) - beam / 2), Math.max(0, y - high * length), Math.max(0, from * length - z, z - to * length))));
-        expect(clear).toBeGreaterThan(4);
+  test('goes on by itself for ten minutes, a kilometre at most from the truth', () => {
+    const states = orbits.states(T);
+    for (const [seconds, km] of [[30, 0.1], [300, 1], [600, 4]]) {
+      const later = orbits.states(T + seconds * 1000);
+      for (let i = 0; i < SATS.length; i++) {
+        const [a, b] = [moved(states, i, seconds), at(later, i)];
+        expect(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * EARTH_KM).toBeLessThan(km);
       }
     }
   });
 
-  test('further out than the last distance ask to leave', () => {
-    const orbit = of();
-    let asked = 0;
-    let far = 0;
-    for (let i = 0; i < 40 && !asked; i++) {
-      if (orbit.pinch(0.93)) asked = i;
-      else far = away(orbit.stand);
-    }
-    expect(asked).toBeGreaterThan(5);
-    // Whoever only goes a little too far does not leave, and comes back to the last distance.
-    const other = of();
-    let last = 0;
-    while (last < far * 0.97) {
-      expect(other.pinch(0.99)).toBe(false);
-      last = away(other.stand);
-    }
-    const back = away(rest(other));
-    expect(back).toBeLessThan(last * 0.98);
-    expect(other.pinch(0.99)).toBe(false);
+  test('gives nothing for one that has come down', () => {
+    const falling = { ...SATS[0], omm: { ...SATS[0].omm, BSTAR: '0.05' } };
+    const states = new Orbits([falling, SATS[1]]).states(T + 4 * 86_400_000);
+    expect(Number.isNaN(states[0])).toBe(true);
+    expect(Number.isNaN(states[6])).toBe(false);
+  });
+
+  test('one time around comes back to where it began', () => {
+    const line = orbits.around(3, T);
+    const [first, last] = [line.slice(0, 3), line.slice(-3)];
+    expect(Math.hypot(first[0] - last[0], first[1] - last[1], first[2] - last[2])).toBeLessThan(0.02);
+    expect(Math.hypot(...first)).toBeCloseTo(at(orbits.states(T), 3).reduce((s, v) => Math.hypot(s, v), 0), 3);
   });
 });
 
-describe('the first look', () => {
-  /** Where a place on the ship is on the screen: -1 to 1 from left to right and from bottom to top. */
-  const seen = ({ eye, at }: Stand, aspect: number, place: number[]): [number, number] => {
-    const camera = new PerspectiveCamera(FOV, aspect, 1, 60_000);
-    camera.position.set(eye[0], eye[1], -eye[2]);
-    camera.lookAt(at[0], at[1], -at[2]);
-    camera.updateMatrixWorld();
-    const { x, y } = new Vector3(place[0], place[1], -place[2]).project(camera);
-    return [x, y];
-  };
-
-  for (const ship of SHIPS) for (const screen of SCREENS) {
-    test(`a ship of ${ship.length} m fills a screen of ${screen.join(' by ')} without being cut off`, () => {
-      const orbit = of(ship, screen);
-      const { length, beam } = ship;
-      const hull = [-1, 1].flatMap((side) => [-0.5, 0.42].map((along) => [side * beam * 0.5, 0.05 * length, along * length]));
-      const corners = [...hull, [0, 0.06 * length, 0.5 * length], [0, 0.24 * length, -0.4 * length]].map((place) => seen(orbit.stand, screen[0] / screen[1], place));
-      const [xs, ys] = [0, 1].map((k) => corners.map((c) => c[k]));
-      for (const v of [...xs, ...ys]) expect(Math.abs(v)).toBeLessThan(0.97);
-      const [wide, high] = [xs, ys].map((v) => (Math.max(...v) - Math.min(...v)) / 2);
-      expect(Math.max(wide, high)).toBeGreaterThan(0.55);
-      // In the middle of the picture, more or less.
-      expect(Math.abs(Math.max(...xs) + Math.min(...xs)) / 2).toBeLessThan(0.16);
-    });
-  }
-
-  test('is at the bow, from the side that the owner is told to stand on', () => {
-    const orbit = of();
-    expect(around(orbit.stand)).toBeGreaterThan(15);
-    expect(around(orbit.stand)).toBeLessThan(60);
-    orbit.start('port');
-    expect(around(orbit.stand)).toBeGreaterThan(300);
-    expect(around(orbit.stand)).toBeLessThan(345);
+describe('the sky that it moves in', () => {
+  test('turns into the axes of the planet with the time', () => {
+    // The sun's place among the stars, turned to the Earth, is where the sun is overhead.
+    const [a, b] = [turned(sunOf(T), skyRotation(T)), sunDirection(T)];
+    a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6));
   });
 
-  test('turning the device keeps the ship on the screen', () => {
-    const orbit = of(SHIPS[1], SCREENS[3]);
-    const before = around(orbit.stand);
-    orbit.fit(SCREENS[2][0] / SCREENS[2][1], FOV);
-    expect(Math.abs(around(orbit.stand) - before)).toBeLessThan(15);
-    const [x] = seen(orbit.stand, SCREENS[2][0] / SCREENS[2][1], [0, 10, 88]);
-    expect(Math.abs(x)).toBeLessThan(0.97);
+  test('has the sun where an almanac has it', () => {
+    const [lon, lat] = [12, 44];
+    const eye = eyeAt(lon, lat, T - 6 * 3_600_000);
+    const sun = sunOf(T - 6 * 3_600_000);
+    const altitude = Math.asin(sun[0] * eye.up[0] + sun[1] * eye.up[1] + sun[2] * eye.up[2]) / DEG;
+    const observer = new Observer(lat, lon, 0);
+    const date = new Date(T - 6 * 3_600_000);
+    const { ra, dec } = Equator(Body.Sun, date, observer, true, true);
+    expect(altitude).toBeCloseTo(Horizon(date, observer, ra, dec).altitude, 1);
+  });
+
+  test('a satellite behind the Earth is dark, and one that looks over its edge is lit', () => {
+    const sun: [number, number, number] = [0, 0, 1];
+    expect(sunlit([0, 0, 1.08], sun)).toBe(true);
+    expect(sunlit([0, 0, -1.08], sun)).toBe(false);
+    expect(sunlit([1.02, 0, -0.35], sun)).toBe(true);
+    expect(sunlit([0.98, 0, -0.45], sun)).toBe(false);
   });
 });
