@@ -18,9 +18,11 @@ export const SEAS = /* glsl */ `
 /** The dark seas of the Moon, as somebody on Earth sees them: east and north on its face, their size and depth. */
 float seasOfMoon(vec2 p) {
   const vec4 SEAS[10] = vec4[10](vec4(-0.24, 0.55, 0.30, 0.9), vec4(0.29, 0.47, 0.20, 0.9), vec4(0.45, 0.14, 0.24, 1.0), vec4(0.80, 0.29, 0.12, 0.9), vec4(0.72, -0.10, 0.17, 0.7), vec4(0.53, -0.26, 0.10, 0.7), vec4(-0.24, -0.34, 0.24, 0.7), vec4(-0.56, -0.40, 0.12, 0.8), vec4(-0.70, 0.22, 0.34, 0.8), vec4(-0.02, 0.83, 0.16, 0.4));
-  float dark = 0.0;
-  for (int i = 0; i < 10; i++) dark = max(dark, SEAS[i].w * (1.0 - smoothstep(SEAS[i].z * 0.6, SEAS[i].z * 1.25, length((p - SEAS[i].xy) * vec2(1.0, 1.15)))));
-  return 1.0 - 0.5 * dark;
+  // Their shores are ragged, and they run into each other.
+  p += 0.03 * vec2(sin(p.y * 11.0 + p.x * 5.0), sin(p.x * 13.0 - p.y * 4.0)) + 0.014 * vec2(sin(p.y * 31.0 - p.x * 9.0), sin(p.x * 27.0 + p.y * 14.0));
+  float bright = 1.0;
+  for (int i = 0; i < 10; i++) bright *= 1.0 - SEAS[i].w * (1.0 - smoothstep(SEAS[i].z * 0.3, SEAS[i].z * 1.4, length((p - SEAS[i].xy) * vec2(1.0, 1.15))));
+  return 0.55 + 0.45 * bright;
 }
 `;
 
