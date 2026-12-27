@@ -25,7 +25,7 @@ export const CREDITS = `
   <dt>Satellites</dt>
   <dd>${link('https://celestrak.org/', 'CelesTrak')} by T.S. Kelso. Launch days: ${link('https://planet4589.org/', "Jonathan McDowell's space report")}, ${CC_BY}. How bright they are: measured by A. Mallama and others.</dd>
   <dt>Stars</dt>
-  <dd>${link('https://github.com/ofrohn/d3-celestial', 'd3-celestial')} by Olaf Frohn, BSD licence</dd>
+  <dd>${link('https://github.com/ofrohn/d3-celestial', 'd3-celestial')} by Olaf Frohn, BSD licence, with the stars of the Hipparcos catalogue (ESA) and the outlines of the Milky Way by Jose R. Vieira</dd>
   <dt>Software</dt>
   <dd>MapLibre GL JS (BSD), three.js (MIT), Open-Meteo file reader (GPL 2), Astronomy Engine by Don Cross (MIT), satellite.js (MIT), Capacitor (MIT), time zones from tz-lookup (CC0)</dd>
   <dt>Lettering</dt>

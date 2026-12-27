@@ -193,10 +193,6 @@ const DOUBT = `
 <button class="wide quiet" data-do="ashore">I'm ashore</button>
 <p>A careful fake that moves the ship slowly can go unnoticed.</p>`;
 
-const COMING: Record<string, [string, string]> = {
-  sky: ['Sky comes in step 5', 'You will point your phone or tablet at the sky and see the names and shapes of the constellations.'],
-};
-
 /** The planet, the weather map, or the ship in its sea. */
 export type View = 'planet' | 'weather' | 'ship';
 
@@ -228,7 +224,6 @@ export class Ui {
     this.doubt = this.sheets.add('doubt', 'GPS looks fake', DOUBT);
     host.insertAdjacentHTML('beforeend', '<button class="alarm" data-do="doubt" hidden><b role="alert"></b><span>Options</span></button>');
     this.alarm = host.querySelector<HTMLElement>('.alarm')!;
-    for (const [name, [title, text]] of Object.entries(COMING)) this.sheets.add(name, title, `<h2>${title}</h2><p>${text}</p><button class="wide" data-do="closeSheets">Back to the ship</button>`);
     // The picture of Ship view ends where the panel with the time begins.
     new ResizeObserver(([{ target }]) => host.style.setProperty('--console', `${(target as HTMLElement).offsetHeight}px`)).observe(this.find('.console'));
     this.scale = this.find('.scale');
@@ -457,7 +452,6 @@ export class Ui {
 
   private sheetChanged(open: string | null): void {
     this.find('.menu-button').setAttribute('aria-expanded', String(open === 'menu'));
-    this.markTab(open && open in COMING ? open : this.open);
   }
 
   private markTab(name: string): void {
@@ -522,7 +516,7 @@ export class Ui {
         return this.sheets.show('menu');
       case 'tab':
         this.sheets.close();
-        return b.dataset.tab! in COMING ? this.sheets.show(b.dataset.tab!) : actions.page(b.dataset.tab as Page);
+        return actions.page(b.dataset.tab as Page);
       case 'card':
         this.openCard(!this.opened);
         return this.opened ? actions.opened() : undefined;

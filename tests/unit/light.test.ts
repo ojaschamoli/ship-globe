@@ -1,7 +1,7 @@
 import { Body, Equator, Horizon, Observer } from 'astronomy-engine';
 import { expect, test } from 'vitest';
 import { sunAltitude } from '../../src/astro/sun';
-import { screenFor, screenNow, type Screen } from '../../src/ui/light';
+import { afterRed, screenFor, screenNow, type LightChoice, type Screen } from '../../src/ui/light';
 import { colorAt, LAYERS, rampColors, type ColorLayerId } from '../../src/weather/layers';
 
 test('the screen follows the sun: day, night, and red when it is dark', () => {
@@ -13,6 +13,16 @@ test('a locked screen stays, whatever the sun does', () => {
   for (const chosen of ['day', 'night', 'red'] as Screen[]) for (const altitude of [70, -6, -60]) expect(screenNow(chosen, altitude)).toBe(chosen);
   expect(screenNow('auto', 70)).toBe('day');
   expect(screenNow('auto', -60)).toBe('red');
+});
+
+test('one button turns the screen red, and back to what fits the sun', () => {
+  const after = (chosen: LightChoice, altitude: number) => afterRed(chosen, altitude);
+  expect(after('auto', 40)).toBe('red');
+  expect(after('night', -40)).toBe('red');
+  expect(after('red', 40)).toBe('auto');
+  // By itself the screen would stay red now.
+  expect(after('red', -40)).toBe('night');
+  expect(after('auto', -40)).toBe('night');
 });
 
 test('knows how high the sun stands over a ship', () => {

@@ -3,7 +3,7 @@ import type { Facts } from '../../src/native/device';
 import type { Status } from '../../src/native/position';
 import { checkDevice, report, type Findings } from '../../src/ui/phone-check';
 
-const facts: Facts = { model: 'samsung SM-X510', android: '16', memoryGb: 5.8, webView: '143.0.7499.34', gps: true, gyroscope: true, rotation: true, camera: true, unrestricted: true };
+const facts: Facts = { model: 'samsung SM-X510', android: '16', memoryGb: 5.8, webView: '143.0.7499.34', gps: true, gyroscope: true, rotation: true, camera: true, lens: 67.4, unrestricted: true };
 const status: Status = {
   mode: 'aboard', since: 0, me: null, open: null, doubt: null, heading: 284, saved: null, recording: true, clockOffset: 0, gps: 'ok', satellites: { seen: 24, used: 15, firstFixMs: 34_200 },
   ship: { time: Date.now(), lat: 18.7017, lon: 65.1733, accuracy: 5, speedKn: 12.6, course: 284, source: 'gps' },
@@ -19,6 +19,8 @@ describe('the device check', () => {
     expect(row('First position').text).toBe('After 34 s');
     expect(row('GPS while recording').text).toBe('281 of 288 tries, longest gap 15 min');
     expect(row('Gyroscope').text).toBe('Works, turning 35° a second');
+    expect(row('Camera').text).toBe('Found, 67° wide');
+    expect(row('Camera', { facts: { ...facts, lens: null } }).text).toBe('Found, but not how wide it sees');
     expect(row('Saved forecast').text).toBe('Until Thu 31 Dec, 18:10 UTC');
     expect(row('Saving while closed').text).toBe('Worked Thu 24 Dec, 19:06 UTC. 24 MB in 94 s');
     expect(row('Start').text).toBe('The planet was there after 3.2 s');

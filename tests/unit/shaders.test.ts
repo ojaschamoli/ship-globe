@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 const onMap = import.meta.glob<string>('../../src/map/*.ts', { query: '?raw', import: 'default', eager: true });
 const inShipView = import.meta.glob<string>('../../src/ship3d/*.ts', { query: '?raw', import: 'default', eager: true });
+const inSky = import.meta.glob<string>('../../src/sky/*.ts', { query: '?raw', import: 'default', eager: true });
 const shadersOf = (sources: Record<string, string>) =>
   Object.entries(sources).flatMap(([file, text]) => [...text.matchAll(/const (\w+) = \/\* glsl \*\/ `([^`]*)`/g)].map(([, name, code]) => ({ name: `${file.split('/').pop()} ${name}`, code })));
 
@@ -26,11 +27,12 @@ const roughly = (expression: string): number =>
  * Computers never do, so this kind of fault cannot be seen while developing.
  */
 describe('shaders on a phone', () => {
-  const map = shadersOf(onMap);
+  const map = [...shadersOf(onMap), ...shadersOf(inSky)];
   const ship = shadersOf(inShipView);
 
   test('are all found', () => {
-    expect(map.length).toBeGreaterThanOrEqual(8);
+    expect(shadersOf(onMap).length).toBeGreaterThanOrEqual(8);
+    expect(shadersOf(inSky).length).toBeGreaterThanOrEqual(6);
     expect(ship.length).toBeGreaterThanOrEqual(6);
   });
 

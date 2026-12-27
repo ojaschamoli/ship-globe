@@ -35,6 +35,7 @@ import { alertsFor } from './starlink/alerts';
 import { Fleet } from './starlink/fleet';
 import { Lookout } from './starlink/lookout';
 import { Supply } from './starlink/supply';
+import { SkyDesk } from './sky-desk';
 import { StarlinkDesk } from './starlink-desk';
 import { aboutText, CREDITS } from './ui/about';
 import { AheadSheet } from './ui/ahead-sheet';
@@ -244,7 +245,7 @@ export async function start(): Promise<void> {
       // The map goes to the ship here, so the frame loop need not turn the planet to it.
       known = true;
       daysAt = -Infinity;
-      if (view.open || replay.on || starlink.on) return;
+      if (view.open || replay.on || starlink.on || sky.on) return;
       setPlace(null);
       globe.following = true;
       globe.toPlace(place.lon, place.lat);
@@ -419,6 +420,14 @@ export async function start(): Promise<void> {
     onnews: setAlerts,
   });
 
+  const sky = new SkyDesk({
+    screen: document.getElementById('screen')!,
+    watch, fleet, lookout, light, calm,
+    stars: () => stars,
+    lens: async () => (await device.facts()).lens,
+    awake: (on) => void device.awake({ on }),
+  });
+
   /** Turns to another page. What is open on this one goes first. */
   function turnTo(page: Page): void {
     if (page === ui.page) return page === 'starlink' ? starlink.toOwner() : undefined;
@@ -429,15 +438,17 @@ export async function start(): Promise<void> {
     setPlace(null);
     if (view.open) leaveShipView();
     if (starlink.on) starlink.close();
+    if (sky.on) sky.close();
     // The way of the ship is drawn again.
     line = null;
     ui.setPage(page);
     if (page === 'starlink') starlink.open();
+    if (page === 'sky') sky.open();
   }
 
   /** One view closer to the ship. After the closest one on the map comes Ship view. */
   function goToShip(): void {
-    if (desk.moving || replay.on || starlink.on) return;
+    if (desk.moving || replay.on || starlink.on || sky.on) return;
     const ship = watch.at(clock.time);
     if (!ship) return watch.status.mode === 'left' ? welcome.open('') : positionSheet.open(null);
     setPlace(null);
@@ -484,6 +495,10 @@ export async function start(): Promise<void> {
     if (ui.sheets.close() || replay.close() || desk.done() || ui.closeOthers()) return true;
     if (starlink.on) {
       if (!starlink.release()) turnTo('ship');
+      return true;
+    }
+    if (sky.on) {
+      if (!sky.release()) turnTo('ship');
       return true;
     }
     if (view.open) {
@@ -564,6 +579,7 @@ export async function start(): Promise<void> {
       if (map.isMoving() && quality.tick(seconds)) globe.setQuality(LEVELS[quality.level]);
       return;
     }
+    if (sky.on && !view.active) return sky.frame(now);
     // While the past runs, the clock and everything about the present stand still. Ship view leaves first.
     if (replay.on && !view.active) {
       const moving = replay.frame(seconds);
@@ -691,7 +707,7 @@ export async function start(): Promise<void> {
 
   Object.assign(window, {
     shipGlobe: {
-      map, globe, store, watch, clock, quality, keeper, back, view, outlook, settings, desk, replay, starlink, supply, fleet,
+      map, globe, store, watch, clock, quality, keeper, back, view, outlook, settings, desk, replay, starlink, sky, supply, fleet,
       get journey() {
         return globe.journey;
       },

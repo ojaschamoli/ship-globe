@@ -1,5 +1,4 @@
-import type { Chances, FleetAnswer, FleetAsk, FleetJob, FleetNews } from './fleet-work';
-import type { Sat } from './list';
+import type { Chances, FleetAnswer, FleetAsk, FleetJob, FleetNews, KnownSat } from './fleet-work';
 import type { Track } from './passes';
 
 interface Waiting {
@@ -10,7 +9,7 @@ interface Waiting {
 /** All satellites. Their orbits are worked out in the background, so the picture never waits for them. */
 export class Fleet {
   /** Who they are, in the order of the list. */
-  sats: Pick<Sat, 'name' | 'launch' | 'epoch'>[] | null = null;
+  sats: KnownSat[] | null = null;
   private worker: Worker | null = null;
   private readonly waiting = new Map<number, Waiting>();
   private jobs = 0;

@@ -1,6 +1,7 @@
 import { addProtocol } from 'maplibre-gl';
 import type { LightPictures } from '../map/light-layer';
 import type { VoyageData } from '../ship/voyage';
+import { type Chart, type ChartFile, readChart } from '../sky/chart';
 import type { Places } from '../ui/find';
 import { downloads } from '../ui/loading';
 import { keepTrying } from './retry';
@@ -49,6 +50,15 @@ export async function loadPictures(): Promise<LightPictures> {
     createImageBitmap(new Blob([await load(name)], { type }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const [lights, water, stars] = await Promise.all([picture('lights.webp', 'image/webp'), picture('water.png', 'image/png'), load('stars.json').then(bytesOf)]);
   return { lights, water, stars: stars.buffer };
+}
+
+/** The star chart and the Milky Way, for the Sky page. */
+export async function loadSky(): Promise<{ chart: Chart; milky: ImageBitmap }> {
+  const [chart, milky] = await Promise.all(['chart.json', 'milky.webp'].map((name) => get(`data/sky/${name}`, () => {})));
+  return {
+    chart: readChart(JSON.parse(new TextDecoder().decode(chart)) as ChartFile),
+    milky: await createImageBitmap(new Blob([milky], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),
+  };
 }
 
 /** The ports and cities of the world, for Find. */

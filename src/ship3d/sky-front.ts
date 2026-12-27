@@ -13,6 +13,17 @@ void main() {
 }
 `;
 
+/** Shared with the Sky page. */
+export const SEAS = /* glsl */ `
+/** The dark seas of the Moon, as somebody on Earth sees them: east and north on its face, their size and depth. */
+float seasOfMoon(vec2 p) {
+  const vec4 SEAS[10] = vec4[10](vec4(-0.24, 0.55, 0.30, 0.9), vec4(0.29, 0.47, 0.20, 0.9), vec4(0.45, 0.14, 0.24, 1.0), vec4(0.80, 0.29, 0.12, 0.9), vec4(0.72, -0.10, 0.17, 0.7), vec4(0.53, -0.26, 0.10, 0.7), vec4(-0.24, -0.34, 0.24, 0.7), vec4(-0.56, -0.40, 0.12, 0.8), vec4(-0.70, 0.22, 0.34, 0.8), vec4(-0.02, 0.83, 0.16, 0.4));
+  float dark = 0.0;
+  for (int i = 0; i < 10; i++) dark = max(dark, SEAS[i].w * (1.0 - smoothstep(SEAS[i].z * 0.6, SEAS[i].z * 1.25, length((p - SEAS[i].xy) * vec2(1.0, 1.15)))));
+  return 1.0 - 0.5 * dark;
+}
+`;
+
 export const DOME = /* glsl */ `
 ${SKY}
 ${TONE}
@@ -30,13 +41,7 @@ vec3 milky(vec3 d) {
   float dust = smoothstep(0.42, 0.72, big.b * 0.55 + small.b * 0.45 + 0.12 * side) * exp(-wavy / 0.075);
   return mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.9, 0.78), side * side) * band * (0.65 + 0.7 * small.b) * (1.0 - 0.8 * dust);
 }
-/** The dark seas of the Moon, as somebody on Earth sees them: east and north on its face, their size and depth. */
-float seasOfMoon(vec2 p) {
-  const vec4 SEAS[10] = vec4[10](vec4(-0.24, 0.55, 0.30, 0.9), vec4(0.29, 0.47, 0.20, 0.9), vec4(0.45, 0.14, 0.24, 1.0), vec4(0.80, 0.29, 0.12, 0.9), vec4(0.72, -0.10, 0.17, 0.7), vec4(0.53, -0.26, 0.10, 0.7), vec4(-0.24, -0.34, 0.24, 0.7), vec4(-0.56, -0.40, 0.12, 0.8), vec4(-0.70, 0.22, 0.34, 0.8), vec4(-0.02, 0.83, 0.16, 0.4));
-  float dark = 0.0;
-  for (int i = 0; i < 10; i++) dark = max(dark, SEAS[i].w * (1.0 - smoothstep(SEAS[i].z * 0.6, SEAS[i].z * 1.25, length((p - SEAS[i].xy) * vec2(1.0, 1.15)))));
-  return 1.0 - 0.5 * dark;
-}
+${SEAS}
 void main() {
   vec3 d = normalize(vDir);
   vec4 sky = skyAt(d, 0.0);

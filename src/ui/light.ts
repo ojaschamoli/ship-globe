@@ -13,6 +13,10 @@ export const screenFor = (sunAltitude: number): Screen => (sunAltitude > 0 ? 'da
 
 export const screenNow = (chosen: LightChoice, sunAltitude: number): Screen => (chosen === 'auto' ? screenFor(sunAltitude) : chosen);
 
+/** The choice after a tap on a button that only knows red. */
+export const afterRed = (chosen: LightChoice, sunAltitude: number): LightChoice =>
+  screenNow(chosen, sunAltitude) !== 'red' ? 'red' : screenFor(sunAltitude) === 'red' ? 'night' : 'auto';
+
 export const LIGHTS: Record<LightChoice, string> = { auto: 'By the sun', day: 'Day', night: 'Night', red: 'Red' };
 
 const SHEET = `
@@ -52,6 +56,15 @@ export class Light {
     this.screen = screen;
     document.body.dataset.light = screen;
     this.changed(screen);
+  }
+
+  get red(): boolean {
+    return this.screen === 'red';
+  }
+
+  turnRed(): void {
+    choose({ light: afterRed(settings.light, this.altitude), redTold: true });
+    this.look(this.altitude);
   }
 
   /** The first time the screen turns red by itself, the owner reads why. */

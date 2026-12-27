@@ -51,6 +51,11 @@ export class Program {
     this.gl.uniformMatrix4fv(this.at(name), false, Float32Array.from(value));
     return this;
   }
+  /** A turn of three rows of three numbers. */
+  rows(name: string, value: ArrayLike<number>): this {
+    this.gl.uniformMatrix3fv(this.at(name), true, Float32Array.from(value));
+    return this;
+  }
   texture(name: string, unit: number, texture: WebGLTexture | null): this {
     this.gl.activeTexture(this.gl.TEXTURE0 + unit);
     this.gl.bindTexture(this.gl.TEXTURE_2D, texture);

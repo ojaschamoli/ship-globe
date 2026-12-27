@@ -310,6 +310,55 @@ button:active { filter: brightness(1.25); }
   .starlink .ship-button { right: calc(400px + var(--gap) + var(--edge-right)); }
 }
 
+/* ---- Sky: the constellations over the picture of the camera, or in a dark sky ---- */
+#screen[data-page='sky'] .sky { display: block; }
+#screen[data-page='sky'] #map { visibility: hidden; }
+.sky { background: #02040a; }
+.sky .view { position: absolute; inset: 0; overflow: hidden; }
+.sky :is(.view, .foot).away { visibility: hidden; }
+.sky :is(video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sky video { object-fit: cover; }
+.sky .names { pointer-events: auto; touch-action: none; cursor: grab; }
+.cross { position: absolute; top: 50%; left: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; pointer-events: none; filter: drop-shadow(0 0 1.5px #02060a); background: linear-gradient(90deg, var(--lamp) 15px, transparent 15px 31px, var(--lamp) 31px) center / 46px 2px no-repeat, linear-gradient(var(--lamp) 15px, transparent 15px 31px, var(--lamp) 31px) center / 2px 46px no-repeat; }
+.lost { position: absolute; inset: 0; display: grid; place-content: center; padding: 0 28px; text-align: center; font-size: 16px; line-height: 24px; }
+.looks, .red-light { position: absolute; top: calc(var(--gap) + var(--edge-top)); background: var(--glass); border-radius: 5px; overflow: hidden; }
+.looks { left: calc(var(--gap) + var(--clear-left)); display: flex; }
+.red-light { right: calc(var(--gap) + var(--edge-right)); }
+.looks button, .red-light { min-height: 50px; padding: 0 16px; font-weight: 700; }
+.looks button + button { border-left: 1px solid var(--line); }
+:is(.looks button, .red-light)[aria-pressed='true'] { background: var(--chosen); color: var(--on-chosen); }
+.looks button:focus-visible { outline-offset: -3px; }
+.foot { position: absolute; inset: auto 0 0; max-height: 46%; overflow-y: auto; overscroll-behavior: contain; padding: 11px calc(14px + var(--edge-right)) calc(11px + var(--clear-bottom)) calc(14px + var(--clear-left)); background: var(--glass); pointer-events: auto; }
+.guide { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.guide .state { flex: 1 1 220px; line-height: 21px; }
+.guide .state.warn { color: var(--foam); }
+.guide .state.warn b { display: block; color: var(--lamp); font-size: 17px; }
+.refused { flex: 1 0 100%; color: var(--lamp); line-height: 21px; }
+.refused:empty { display: none; }
+.targets { flex: 1 0 100%; min-width: 0; width: 0; display: flex; gap: 8px; margin: 0 -14px; padding: 1px 14px; overflow-x: auto; scrollbar-width: none; }
+.targets button { flex: none; display: grid; align-content: center; min-height: 54px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 5px; text-align: left; font-size: 14px; line-height: 19px; }
+.targets b { font-size: 16px; line-height: 21px; }
+.targets span { color: var(--haze); }
+/* It stands as high as the device points now. */
+.targets .near { border-color: var(--lamp); box-shadow: inset 0 0 0 1px var(--lamp); }
+.ways { display: flex; gap: 8px; }
+.ways button { min-height: 48px; padding: 0 16px; border-radius: 5px; background: var(--filled); color: var(--on-filled); font-weight: 700; }
+.story header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.story h2 { margin: 0; font-size: 20px; line-height: 26px; }
+.story header button { flex: none; display: grid; place-items: center; width: 50px; height: 48px; margin: -9px -13px -6px 0; }
+.story p { max-width: 62ch; line-height: 21px; }
+.story p + p { margin-top: 7px; }
+.story :is(.english, .best, .seat) { color: var(--haze); }
+@container (min-width: 700px) and (min-height: 600px) {
+  .foot { padding: 16px 20px; font-size: 16px; }
+  .looks button, .red-light { padding: 0 20px; }
+  .story :is(p, .guide .state) { line-height: 23px; }
+}
+/* Sideways the sky needs the width, so the panel keeps to a corner. */
+@container (orientation: landscape) {
+  .foot { right: auto; width: min(440px, 62%); max-height: 62%; border-radius: 0 5px 0 0; }
+}
+
 /* ---- Pages ---- */
 .tabs { position: absolute; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: var(--tabs-bottom); padding: 0 var(--edge-right) var(--edge-bottom) var(--edge-left); background: var(--deep); border-top: 1px solid var(--line); z-index: 4; }
 .tabs button { display: grid; justify-items: center; align-content: center; gap: 2px; color: var(--haze); font-size: 13px; line-height: 15px; }
@@ -682,7 +731,7 @@ body[data-light='night']::before, body[data-light='red']::before { content: ''; 
 body[data-light='night']::before { background: rgb(0 0 0 / 0.4); }
 body[data-light='red']::before { background: rgb(255 0 0); mix-blend-mode: multiply; }
 /* A blue sea would be black in it. */
-body[data-light='red'] #ship-view canvas { filter: grayscale(1); }
+body[data-light='red'] :is(#ship-view canvas, .sky .view) { filter: grayscale(1); }
 /* Only the red part of a colour is left. Small text gets more of it, and what is filled gets a rim instead, so that nothing glares. */
 body[data-light='red'] { --haze: #d4d4d4; --filled: #500; --on-filled: var(--foam); --chosen: #500; --on-chosen: var(--foam); }
 body[data-light='red'] :is(.play, .wide:not(.quiet), .offers button:first-child, .layers:not(.switch) [aria-pressed='true'], .pick :checked + b) { box-shadow: inset 0 0 0 1px var(--lamp); }

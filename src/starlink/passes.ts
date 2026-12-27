@@ -52,12 +52,12 @@ export interface Found {
 }
 
 /** The sun must be so far down before anybody sees a satellite. */
-const DUSK = -6;
+export const DUSK = -6;
 /** With the sun further down than this, no satellite of this kind gets any light. */
 const DEEP = -42;
 /** A satellite is followed from so high up, but counts only if it climbs higher. */
 const LOW = 10;
-const HIGH = 20;
+export const HIGH = 20;
 
 /** Orbits are worked out once for so long. In between, the satellites go on by themselves. */
 const BLOCK = 10 * MINUTE;
@@ -66,8 +66,8 @@ const STEP = 10_000;
 const HALF = 22;
 
 /** The limits for the naked eye and for binoculars. */
-const EASY = 4;
-const FAINT = 7;
+export const EASY = 4;
+export const FAINT = 7;
 /** A line of lights is easier to notice than a single one. */
 const EASY_TRAIN = 5.5;
 /** Satellites of one launch stay together for so long. */

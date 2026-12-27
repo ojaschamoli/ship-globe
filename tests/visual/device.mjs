@@ -28,7 +28,7 @@ export function pretendDevice() {
     closed: null,
     /** How it is connected. */
     net: { by: 'wifi', internet: true },
-    facts: { model: 'samsung SM-X510', android: '16', memoryGb: 5.8, webView: '143.0.7499.34', gps: true, gyroscope: true, rotation: true, camera: true, unrestricted: false },
+    facts: { model: 'samsung SM-X510', android: '16', memoryGb: 5.8, webView: '143.0.7499.34', gps: true, gyroscope: true, rotation: true, camera: true, lens: 68, unrestricted: false },
     tell(change = {}) {
       Object.assign(device.status, change);
       heard['Position.status']?.(structuredClone(device.status));
@@ -107,7 +107,7 @@ export function pretendDevice() {
   });
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
   window.Capacitor = {
-    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'trust', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'net', 'unrestrict'), plugin('Saver', 'plan', 'wifi', 'last', 'test'), plugin('Backup', 'held', 'choose', 'write', 'open', 'reopen', 'restore'), plugin('SystemBars', 'show', 'hide'), plugin('CapacitorHttp', 'get'), plugin('Alert', 'set', 'allow')],
+    PluginHeaders: [plugin('App', 'minimizeApp', 'getInfo'), plugin('Position', 'status', 'allow', 'type', 'choose', 'notSailed', 'dismiss', 'trust', 'record', 'track', 'cabin'), plugin('Device', 'facts', 'net', 'unrestrict', 'awake'), plugin('Saver', 'plan', 'wifi', 'last', 'test'), plugin('Backup', 'held', 'choose', 'write', 'open', 'reopen', 'restore'), plugin('SystemBars', 'show', 'hide'), plugin('CapacitorHttp', 'get'), plugin('Alert', 'set', 'allow')],
     nativePromise: async (name, method, options) => {
       device.calls.push([`${name}.${method}`, options]);
       return answers[`${name}.${method}`]?.(options);

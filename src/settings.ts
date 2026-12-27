@@ -44,6 +44,8 @@ export interface Settings {
   avoid: { suez: boolean; panama: boolean };
   /** Minutes that the clocks on board are ahead of UTC. Null until the owner has set them. */
   shipTime: number | null;
+  /** What is behind the lines on the Sky page. */
+  sky: 'dark' | 'camera';
   /** The owner wants a notice before a satellite that is easy to see. */
   alert: boolean;
   /** What is on this device was last saved to a file then. */
@@ -65,7 +67,7 @@ function read(): Partial<Settings> {
 const USUAL = { size: USUAL_SIZE, paint: USUAL_PAINT, laden: true };
 
 /** Before the owner has chosen anything. */
-export const FIRST: Settings = { ship: null, joined: 0, ...USUAL, former: [], record: false, saving: null, light: 'auto', redTold: false, walked: false, route: null, avoid: { suez: false, panama: false }, shipTime: null, alert: false, backedUp: null, backupLater: 0 };
+export const FIRST: Settings = { ship: null, joined: 0, ...USUAL, former: [], record: false, saving: null, light: 'auto', redTold: false, walked: false, route: null, avoid: { suez: false, panama: false }, shipTime: null, sky: 'dark', alert: false, backedUp: null, backupLater: 0 };
 
 export const settings: Settings = { ...FIRST, ...read() };
 

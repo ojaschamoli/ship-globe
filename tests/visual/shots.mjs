@@ -5,6 +5,7 @@ import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join, normalize } from 'node:path';
+import { Body, DefineStar, Equator, Horizon, Observer } from 'astronomy-engine';
 import { sunAltitude } from '../../src/astro/sun.ts';
 import { LIST, playCelestrak, starlinkList } from './celestrak.mjs';
 import { pretendDevice } from './device.mjs';
@@ -63,6 +64,21 @@ export async function blank(browser, url, screen, problems, light = 'day') {
 const reader = (page) => (selector) => page.evaluate((s) => window.seen(s), selector);
 
 export const opened = (page) => page.waitForFunction(() => window.shipGlobe?.ready(), null, { timeout: 60_000 });
+const round = (degrees) => (((degrees % 360) + 540) % 360) - 180;
+/** Which way the Sky page looks, and how many degrees it shows over its longer side. */
+const skyAim = (page) => page.evaluate(() => {
+  const { basis: { back }, wide } = window.shipGlobe.sky;
+  return { azimuth: ((Math.atan2(-back[0], back[2]) * 180) / Math.PI + 360) % 360, altitude: (Math.asin(-back[1]) * 180) / Math.PI, wide };
+});
+/** Turns the dark sky somewhere, as a finger would. */
+const skyLook = (page, { azimuth, altitude, wide }) => page.evaluate(([azimuth, altitude, wide]) => {
+  const { sky } = window.shipGlobe;
+  sky.follows = false;
+  sky.aim = { azimuth, altitude, roll: 0 };
+  sky.fov = wide;
+}, [azimuth, altitude, wide]).then(() => page.waitForTimeout(700));
+/** The stars are there, with their names in the right letters. */
+const skyDrawn = (page) => page.waitForFunction(() => window.shipGlobe.sky.key && document.fonts.status === 'loaded', null, { timeout: 30_000 }).then(() => page.waitForTimeout(400));
 /** Panels have come or gone, also on a busy computer. */
 const still = (page) => page.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running'), null, { timeout: 10_000 });
 /** The words follow the map with the next picture. */
@@ -86,7 +102,7 @@ export async function open(browser, url, screen, problems) {
   return page;
 }
 
-export const launch = (args = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']) => chromium.launch({ args });
+export const launch = (args = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']) => chromium.launch({ args });
 
 mkdirSync(OUT, { recursive: true });
 
@@ -128,7 +144,7 @@ const checkLayout = (page) =>
   page.evaluate(() => {
     const found = [];
     const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.chart-button', '.console', '.mover', '.film', '.board', '.above', '.starlink .ship-button', '.tabs', '.hint', '.note:not(:empty)', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
+    const panels = ['.card', '.sheet:not([hidden])', '.menu-button', '.find-button', '.weather-buttons', '.planet-button', '.ship-button', '.chart-button', '.console', '.mover', '.film', '.board', '.above', '.starlink .ship-button', '.looks', '.red-light', '.foot', '.tabs', '.hint', '.note:not(:empty)', '.moment'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && seen(e));
     const boxes = panels.map(([name, e]) => [name, e.getBoundingClientRect()]);
     const sheet = document.querySelector('.sheet:not([hidden])');
     const place = sheet?.scrollTop;
@@ -140,7 +156,7 @@ const checkLayout = (page) =>
     }
     for (const e of document.querySelectorAll(sheet ? '.sheet button, .sheet summary, .sheet input:not([type=radio], [type=checkbox]), .pick label, .choices label, .toggles label' : '#ui button, #ui input, .page button, .page input, .tabs button, .scale')) {
       if (!seen(e)) continue;
-      if (sheet) e.scrollIntoView({ block: 'nearest' });
+      if (sheet || e.closest('.targets, .foot')) e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const b = e.getBoundingClientRect();
       // Feel for the edges, as a thumb would: some targets are larger than they look.
       const target = e.className === 'fold' ? e.closest('.card') : e;
@@ -157,13 +173,13 @@ const checkLayout = (page) =>
     // Every word must lie inside its own button or panel.
     const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = words.nextNode(); node; node = words.nextNode()) {
-      const home = node.parentElement.closest('button, summary, .card, .console, .mover, .film, .board, .hint, .note, .pick label, .toggles label, .set');
+      const home = node.parentElement.closest('button, summary, .card, .console, .mover, .film, .board, .foot, .hint, .note, .pick label, .toggles label, .set');
       if (!home || !node.textContent.trim() || !seen(node.parentElement) || node.parentElement.closest('.days, #map')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       const [b, c] = [range.getBoundingClientRect(), home.getBoundingClientRect()];
       // What scrolls may go on below its edge.
-      const scrolls = home.className === 'board';
+      const scrolls = /^(board|foot)$/.test(home.className);
       if (b.left < c.left - 1 || b.right > c.right + 1 || (!scrolls && (b.top < c.top - 1 || b.bottom > c.bottom + 1))) found.push(`"${node.textContent.trim()}" sticks out of its panel`);
     }
     // The line about the layer stands beside the time where a screen is low.
@@ -1592,6 +1608,109 @@ const STEPS = {
     expect(!(await page.isVisible('.starlink')) && (await page.getAttribute('[data-tab=ship]', 'aria-current')) === 'page', 'Back does not leave the Starlink page');
     expect(page.sky.asked === 1, `CelesTrak was asked ${page.sky.asked} times`);
   },
+  /** The dark sky with its constellations, turned by a finger, and what a tap on it tells. */
+  async sky(page, shot, problems) {
+    const expect = (ok, what) => ok || problems.push(what);
+    const text = reader(page);
+    const layout = async (what) => problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+    const shows = (selector) => page.isVisible(selector);
+    await page.tap('[data-tab=sky]');
+    await skyDrawn(page);
+    await layout('the Sky page');
+    await shot('sky');
+    expect((await text('.foot .state')) === 'Turn the sky with a finger.', `without sensors it says "${await text('.foot .state')}"`);
+    expect(!(await shows('.sky video')) && (await page.getAttribute('[data-do=dark]', 'aria-pressed')) === 'true', 'it does not begin with the dark sky');
+
+    // One finger pulls the sky along, two bring it closer.
+    const { x, y, width, height } = await page.locator('.sky .names').boundingBox();
+    const [mx, my] = [x + width / 2, y + height * 0.45];
+    const before = await skyAim(page);
+    await touch(page, [[[mx, my], [mx - 100, my + 40]]]);
+    const after = await skyAim(page);
+    expect(round(after.azimuth - before.azimuth) > 4 && round(after.azimuth - before.azimuth) < 40 && after.altitude - before.altitude > 1, `a finger turns the sky from ${JSON.stringify(before)} to ${JSON.stringify(after)}`);
+    await touch(page, [-1, 1].map((side) => [[mx + side * 40, my], [mx + side * 90, my]]));
+    const closer = await skyAim(page);
+    expect(closer.wide < before.wide * 0.65, `two fingers go from ${before.wide.toFixed()}° to ${closer.wide.toFixed()}°`);
+    await layout('closer');
+
+    // A constellation, the North Star, and nothing at all.
+    const find = (kind) => page.evaluate((kind) => {
+      const { sky } = window.shipGlobe;
+      const box = document.querySelector('.sky .names').getBoundingClientRect();
+      for (let y = 90; y < box.height * 0.6; y += 7) for (let x = 20; x < box.width - 20; x += 7) {
+        const hit = sky.hit(x, y);
+        if (kind === 'nothing' ? !hit : hit && kind in hit) return { x: x + box.left, y: y + box.top, name: hit && 'shape' in hit ? sky.chart.constellations[hit.shape].name : hit && 'star' in hit ? sky.chart.stars[hit.star].name : '' };
+      }
+      return null;
+    }, kind);
+    const shape = await find('shape');
+    await page.touchscreen.tap(shape.x, shape.y);
+    expect(await says(page, '.story h2', shape.name), `a tap on ${shape.name} shows "${await text('.story')}"`);
+    const told = await Promise.all(['.tale', '.best', '.seat'].map((s) => text(`.story ${s}`)));
+    expect(told[0].length > 50 && /^(Best in|Up every night|Too low|Never up)/.test(told[1]) && /^(\d+° up, |Overhead|Below the horizon)/i.test(told[2]), `${shape.name} is told as ${told}`);
+    await layout('a constellation');
+    await shot('sky-story');
+    const empty = await find('nothing');
+    await page.touchscreen.tap(empty.x, empty.y);
+    await page.waitForFunction(() => !document.querySelector('.story').checkVisibility(), null, { timeout: 5000 }).catch(() => problems.push('a tap beside everything does not close the story'));
+    await skyLook(page, { azimuth: 0, altitude: 30, wide: 60 });
+    const star = await find('star');
+    expect(star?.name === 'Polaris', `the first star with a name in the north is ${star?.name}`);
+    await page.touchscreen.tap(star.x, star.y);
+    expect(await says(page, '.story .tale', 'The North Star.'), `Polaris is told as "${await text('.story')}"`);
+    await page.evaluate(() => window.shipGlobe.back());
+    expect(!(await shows('.story')) && (await shows('.sky')), 'Back does not close the story first');
+
+    // For eyes that are used to the dark.
+    await page.tap('.red-light');
+    await page.waitForFunction(() => document.body.dataset.light === 'red' && document.querySelector('.red-light').getAttribute('aria-pressed') === 'true', null, { timeout: 5000 }).catch(() => problems.push('the Red button does not turn the screen red'));
+    await page.waitForTimeout(400);
+    await shot('sky-red');
+    await page.tap('.red-light');
+    expect((await page.evaluate(() => document.body.dataset.light)) !== 'red', 'the Red button does not turn the red off');
+
+    // The satellites of a train, at their own time.
+    const way = await page.evaluate((from) => Array.from({ length: 144 }, (_, i) => from + i * 600_000).map((ms) => ({ ms, ...(({ lon, lat }) => ({ lon, lat }))(window.shipGlobe.watch.at(ms)) })), at);
+    const over = way.find(({ ms, lon, lat }, i) => i && sunAltitude(ms, lon, lat) < -9 && sunAltitude(way[i - 1].ms, way[i - 1].lon, way[i - 1].lat) >= -9);
+    if (!page.sky.asked) {
+      await page.unroute(LIST);
+      await playCelestrak(page, { over });
+      await page.tap('[data-tab=starlink]');
+      await page.waitForFunction(() => window.shipGlobe.starlink.shown, null, { timeout: 60_000 });
+      await page.tap('[data-tab=sky]');
+    }
+    await page.clock.setFixedTime(new Date(over.ms));
+    await page.waitForFunction(() => window.shipGlobe.sky.glints.length > 10, null, { timeout: 30_000 }).catch(() => problems.push('no satellite of the train can be seen'));
+    const first = await page.evaluate(() => window.shipGlobe.sky.glints[0]);
+    await skyLook(page, { azimuth: first.azimuth, altitude: Math.min(70, first.altitude), wide: 78 });
+    await layout('a train');
+    await shot('sky-train');
+    const satellite = await find('satellite');
+    await page.touchscreen.tap(satellite.x, satellite.y);
+    expect(await says(page, '.story h2', 'STARLINK-'), `a tap on a satellite shows "${await text('.story')}"`);
+    expect(/^Starlink satellite, for (the naked eye|binoculars)$/.test(await text('.story .english')), `the satellite is a "${await text('.story .english')}"`);
+    await page.evaluate(() => window.shipGlobe.back());
+    await page.clock.setFixedTime(new Date(at));
+
+    // Held sideways, if this is a phone.
+    const size = page.viewportSize();
+    if (size.width < 500) {
+      await page.setViewportSize({ width: size.height, height: size.width });
+      await skyLook(page, { azimuth: 90, altitude: 20, wide: 78 });
+      await layout('the sky sideways');
+      const sideways = await find('shape');
+      await page.touchscreen.tap(sideways.x, sideways.y);
+      await says(page, '.story h2', sideways.name);
+      await layout('a story sideways');
+      await shot('sky-sideways');
+      await page.evaluate(() => window.shipGlobe.back());
+      await page.setViewportSize(size);
+      await page.waitForTimeout(600);
+    }
+    await page.evaluate(() => window.shipGlobe.back());
+    await settled(page);
+    expect(!(await shows('.sky')) && (await shows('.menu-button')) && (await page.getAttribute('[data-tab=ship]', 'aria-current')) === 'page', 'Back does not leave the Sky page');
+  },
   /** The lines are spread evenly, also right after zooming out from the ship and when a layer opens for the first time. */
   async lines(page, shot, problems) {
     /** How many times more lines there are around the middle of the screen than a fair share. */
@@ -1777,6 +1896,31 @@ const until = async (test, what, seconds = 40) => {
 };
 
 /** The page inside the app: what the owner sees depends on what the device tells. */
+/** The imitated device lies on board and tells how it is held. Its sensors have a north of their own. */
+async function aboard(page, shot, problems, fix) {
+  const expect = (ok, what) => ok || problems.push(what);
+  await page.tap('#welcome .wide');
+  if (fix) await page.evaluate(() => device.tell({ gps: 'ok', heading: 284, ship: device.fix() }));
+  await page.evaluate(() => {
+    window.hold = { azimuth: 200, altitude: 30, whole: true };
+    setInterval(() => window.hold && dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: (1080 - hold.azimuth - 57) % 360, beta: 90 + hold.altitude, gamma: 0, absolute: !hold.whole })), 30);
+  });
+  return {
+    expect,
+    text: reader(page),
+    async layout(what) {
+      problems.push(...(await checkLayout(page)).map((p) => `${what}: ${p}`));
+      await shot(what);
+    },
+    target: (name) => page.locator('.targets button', { hasText: name }),
+    awake: () => page.evaluate(() => device.calls.filter(([name]) => name === 'Device.awake').map(([, { on }]) => on).join()),
+    async hold(change) {
+      await page.evaluate((change) => Object.assign(window.hold, change), change);
+      await page.waitForTimeout(900);
+    },
+  };
+}
+
 const APP = {
   /** The app has been closed for a day. Its hidden page saves, and then the app opens without internet. */
   async 'hidden-save'(page, url, shot, problems) {
@@ -1986,6 +2130,121 @@ const APP = {
     await page.tap('[data-do=credits]');
     await page.waitForSelector('#credits:visible');
     await check('credits');
+  },
+  /** The sky follows the device as soon as the owner has aligned it, by a star or by the ship. */
+  async sky(page, url, shot, problems) {
+    const { expect, text, layout, target, awake, hold } = await aboard(page, shot, problems, false);
+    await page.tap('[data-tab=sky]');
+    await still(page);
+    expect(await says(page, '.lost', 'The sky looks different from every place'), `without a position it says "${await text('.lost')}"`);
+    await layout('no-place');
+    await page.evaluate(() => device.tell({ gps: 'ok', heading: 284, ship: device.fix() }));
+    await skyDrawn(page);
+    expect(await says(page, '.foot .state', 'Direction not set'), `at first it says "${await text('.foot .state')}"`);
+    const names = await page.evaluate(() => [...document.querySelectorAll('.targets b')].map((e) => e.textContent));
+    expect(names.includes('Sirius') && names.at(-1) === "Ship's side", `one can align with ${names}`);
+    await layout('not-aligned');
+    expect((await awake()) === 'true', 'the screen does not stay on');
+
+    // Sirius, as the almanac has it.
+    DefineStar(Body.Star1, 6.7525, -16.7161, 8.6);
+    const [date, there] = [new Date(at), new Observer(18.7, 65.2, 0)];
+    const { ra, dec } = Equator(Body.Star1, date, there, true, true);
+    const sirius = Horizon(date, there, ra, dec, 'normal');
+    await hold({ azimuth: 20, altitude: sirius.altitude + 1.5 });
+    expect((await target('Sirius').getAttribute('class')) === 'near', 'Sirius is not marked although the height fits');
+    await target('Sirius').tap();
+    expect(await says(page, '.foot .state', 'Aligned by Sirius just now'), `after Align it says "${await text('.foot .state')}"`);
+    await page.waitForTimeout(500);
+    const aligned = await skyAim(page);
+    expect(Math.abs(round(aligned.azimuth - sirius.azimuth)) < 0.2, `aligned with Sirius at ${sirius.azimuth.toFixed(1)}° the sky looks to ${aligned.azimuth.toFixed(1)}°`);
+    await layout('aligned');
+    await hold({ azimuth: 55, altitude: 12 });
+    const later = await skyAim(page);
+    expect(Math.abs(round(later.azimuth - aligned.azimuth) - 35) < 0.3 && Math.abs(later.altitude - 12) < 0.3, `turned by 35° the sky goes from ${JSON.stringify(aligned)} to ${JSON.stringify(later)}`);
+
+    // At another height it cannot be Sirius.
+    await page.tap('[data-do=align]');
+    await target('Sirius').tap();
+    expect(await says(page, '.refused', `Sirius stands ${Math.round(sirius.altitude)}° up, but the cross is 12° up.`), `at the wrong height it says "${await text('.refused')}"`);
+    await layout('refused');
+    await page.tap('[data-do=align]');
+    expect(await says(page, '.foot .state', 'Aligned by Sirius'), 'Cancel does not lead back to the last Align');
+
+    // Along the ship's side, by day or under clouds.
+    await page.tap('[data-do=align]');
+    await hold({ altitude: 2 });
+    await target("Ship's side").tap();
+    expect(await says(page, '.foot .state', "Aligned by the ship's side just now. This can be 10° out"), `along the ship it says "${await text('.foot .state')}"`);
+    expect(Math.abs(round((await skyAim(page)).azimuth - 284)) < 0.3, 'along the ship it does not look to the bow');
+    await layout('ship-side');
+
+    // A finger looks around freely, and one tap follows the device again.
+    await touch(page, [[[180, 400], [80, 400]]]);
+    await page.waitForTimeout(400);
+    expect(Math.abs(round((await skyAim(page)).azimuth - 284)) > 4, 'a finger does not turn the sky');
+    await page.tap('[data-do=follow]');
+    await page.waitForTimeout(500);
+    expect(Math.abs(round((await skyAim(page)).azimuth - 284)) < 0.3, 'the sky does not follow the device again');
+
+    await page.evaluate(() => device.back());
+    expect(!(await page.isVisible('.sky')) && (await page.isVisible('.menu-button')), 'Back does not leave the Sky page');
+    expect((await awake()) === 'true,false', `the screen is kept on: ${await awake()}`);
+  },
+  /** The picture of the camera behind the lines, and what happens without a camera, without news from the sensors and without a gyroscope. */
+  async 'sky-camera'(page, url, shot, problems) {
+    const { expect, text, layout, target, hold } = await aboard(page, shot, problems, true);
+    await page.tap('[data-tab=sky]');
+    await skyDrawn(page);
+    await hold({ altitude: 54 });
+    await target('Sirius').tap();
+    expect(await says(page, '.foot .state', 'Aligned by Sirius'), 'the sky is not aligned');
+
+    // Over the picture of the camera.
+    await page.tap('[data-do=camera]');
+    await page.waitForFunction(() => document.querySelector('.sky video').videoWidth && !document.querySelector('.sky video').hidden, null, { timeout: 15_000 }).catch(() => problems.push('the camera shows no picture'));
+    await hold({ azimuth: 25, altitude: 40 });
+    await layout('camera');
+    const wide = (await skyAim(page)).wide;
+    expect(wide > 40 && wide < 80, `the camera sees ${wide.toFixed()}° over the longer side of the screen`);
+    await touch(page, [-1, 1].map((side) => [[180 + side * 40, 350], [180 + side * 80, 350]]));
+    await page.waitForTimeout(300);
+    const zoomed = await page.evaluate(() => document.querySelector('.sky video').style.transform);
+    expect(/^scale\((1\.[5-9]|2)/.test(zoomed) && (await skyAim(page)).wide < wide * 0.7, `two fingers bring the camera ${zoomed} closer`);
+    const straight = await skyAim(page);
+    await touch(page, [[[180, 400], [80, 400]]]);
+    await page.waitForTimeout(400);
+    expect(Math.abs(round((await skyAim(page)).azimuth - straight.azimuth)) < 0.5, 'a finger moves the lines away from the picture');
+
+    // A quarter of an hour later.
+    await page.clock.setFixedTime(new Date(at + 16 * 60_000));
+    await page.evaluate(() => device.tell({ ship: device.fix() }));
+    expect(await says(page, '.foot .state', 'Align again'), `after 16 minutes it says "${await text('.foot .state')}"`);
+    await layout('drifted');
+
+    // The owner says no to the camera, or the sensors stop.
+    await page.tap('[data-do=dark]');
+    expect(await page.evaluate(() => document.querySelector('.sky video').srcObject === null), 'the camera stays on');
+    await page.evaluate(() => (navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('', 'NotAllowedError'))));
+    await page.tap('[data-do=camera]');
+    expect(await says(page, '.refused', 'Android does not let this app use the camera'), `after a no it says "${await text('.refused')}"`);
+    expect((await page.getAttribute('[data-do=dark]', 'aria-pressed')) === 'true', 'without a camera there is no dark sky');
+    await page.evaluate(() => (window.last = window.hold, window.hold = null));
+    await page.waitForFunction(() => !window.seen('.foot .state').startsWith('Align'), null, { timeout: 8000 }).catch(() => problems.push('the page does not notice that the sensors have stopped'));
+    await page.evaluate(() => (window.hold = window.last));
+    expect(await says(page, '.foot .state', 'Direction not set'), 'after a pause of the sensors the old direction still counts');
+    // Without a gyroscope only the tilt follows.
+    await hold({ whole: false, altitude: 25 });
+    expect(await says(page, '.foot .state', 'This device has no gyroscope'), `without a gyroscope it says "${await text('.foot .state')}"`);
+    const tilted = await skyAim(page);
+    await hold({ azimuth: 200, altitude: 45 });
+    const level = await skyAim(page);
+    expect(Math.abs(round(level.azimuth - tilted.azimuth)) < 0.3 && Math.abs(level.altitude - 45) < 0.5, `without a gyroscope the sky goes from ${JSON.stringify(tilted)} to ${JSON.stringify(level)}`);
+    await touch(page, [[[180, 400], [80, 300]]]);
+    await page.waitForTimeout(400);
+    const pulled = await skyAim(page);
+    expect(round(pulled.azimuth - level.azimuth) > 4 && Math.abs(pulled.altitude - 45) < 0.5, 'without a gyroscope a finger does not turn the sky sideways');
+
   },
   /** Without a list of satellites the page says why and what helps. With an old one it goes on, and says how old it is. */
   async starlink(page, url, shot, problems) {
@@ -2329,11 +2588,16 @@ const APP = {
 
     // A sheet over it holds the replay, and Back leads to it again.
     await page.tap('.film .play');
-    await page.tap('[data-tab=sky]');
+    await page.evaluate(() => {
+      const { time, lat, lon } = device.status.ship;
+      device.tell({ doubt: { why: 'jump', since: time, miles: 140, lat, lon } });
+    });
+    await page.tap('.alarm');
     const [held, , later] = [await film(page), await page.waitForTimeout(400), await film(page)];
     expect(held.playing && held.share === later.share, `under a sheet the replay goes from ${held.share} to ${later.share}`);
     await page.evaluate(() => device.back());
     expect(await page.isVisible('.film'), 'Back from a sheet closes the replay as well');
+    await page.evaluate(() => device.tell({ doubt: null }));
     await page.waitForFunction((share) => window.shipGlobe.replay.film.share > share, held.share, { timeout: 3000 }).catch(() => problems.push('the replay does not go on after a sheet'));
     await pull(page, (await film(page)).share, 0.98);
     await page.waitForFunction(() => (({ replay, map }) => replay.film.share === 1 && !map.isMoving())(window.shipGlobe), null, { timeout: 20_000 });
@@ -3043,13 +3307,13 @@ Object.assign(APP, {
 
 /** Which steps run on which screen, the longest first. Together they cover every step and every screen. */
 const PLAN = {
-  phone: ['planet', 'rest', 'controls', 'starlink', 'smoothness', 'deck', 'leave', 'paint'],
+  phone: ['planet', 'rest', 'controls', 'starlink', 'sky', 'smoothness', 'deck', 'leave', 'paint'],
   fresh: ['lines'],
-  wide: ['planet', 'weather', 'find', 'route', 'ahead', 'log', 'replay', 'starlink', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
+  wide: ['planet', 'weather', 'find', 'route', 'ahead', 'log', 'replay', 'starlink', 'sky', 'light', 'turn', 'offline', 'layers', 'deck', 'leave', 'paint'],
   short: ['layout', 'layout-bound'],
   small: ['decks', 'resets', 'nothing'],
-  tablet: ['planet', 'controls', 'starlink', 'deck', 'leave'],
-  tall: ['planet', 'find', 'route', 'ahead', 'log', 'backup', 'replay', 'starlink', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
+  tablet: ['planet', 'controls', 'starlink', 'sky', 'deck', 'leave'],
+  tall: ['planet', 'find', 'route', 'ahead', 'log', 'backup', 'replay', 'starlink', 'sky', 'sailing', 'light', 'back', 'edges', 'dateline', 'turn', 'lost', 'deck', 'leave'],
   start: Object.keys(STARTS),
   app: Object.keys(APP),
 };

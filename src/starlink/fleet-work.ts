@@ -1,4 +1,4 @@
-import { readList, type Sat } from './list';
+import { readList, type Sat, standard } from './list';
 import { Orbits } from './orbit';
 import { findPasses, type Found, type Track } from './passes';
 
@@ -13,7 +13,9 @@ export type FleetJob = FleetAsk & { id: number };
 /** What can be seen, and when there is nothing for a day, the next chance. */
 export type Chances = Found & { next: number | null };
 
-export type FleetAnswer = Pick<Sat, 'name' | 'launch' | 'epoch'>[] | Float32Array | Chances;
+/** A satellite as the page knows it, with how bright it is from 1,000 km. */
+export type KnownSat = Pick<Sat, 'name' | 'launch' | 'epoch'> & { magnitude: number };
+export type FleetAnswer = KnownSat[] | Float32Array | Chances;
 export type FleetNews = { id: number } & ({ answer: FleetAnswer } | { error: string });
 
 function chances(orbits: Orbits, track: Track, from: number): Chances {
@@ -32,7 +34,7 @@ export function answer(): (job: FleetJob) => FleetNews {
   const work = (job: FleetJob): FleetAnswer => {
     if ('load' in job) {
       orbits = new Orbits(readList(job.load));
-      return orbits.sats.map(({ name, launch, epoch }) => ({ name, launch, epoch }));
+      return orbits.sats.map((sat) => ({ name: sat.name, launch: sat.launch, epoch: sat.epoch, magnitude: standard(sat, sat.epoch) }));
     }
     if (!orbits) throw new Error('There is no list of satellites yet');
     if ('states' in job) return orbits.states(job.states);

@@ -12,6 +12,8 @@ export interface Facts {
   /** Knows how it is held without using the compass. */
   rotation: boolean;
   camera: boolean;
+  /** Degrees over the longer side of the picture of the main camera, or null when Android does not know. */
+  lens: number | null;
   /** False while Android may stop the recorder to save the battery. */
   unrestricted: boolean;
 }
@@ -29,15 +31,18 @@ export interface DeviceSource {
   net(): Promise<Net>;
   /** Opens Android's question about running without battery limits. */
   unrestrict(): Promise<void>;
+  /** Keeps the screen on, or lets it go dark again as usual. */
+  awake(options: { on: boolean }): Promise<void>;
 }
 
 export const openDevice = (): DeviceSource => registerPlugin<DeviceSource>('Device');
 
 /** Stands in for the device when the page runs in a browser. */
 export const browserDevice = (): DeviceSource => ({
-  facts: async () => ({ model: 'Browser', android: 'none', memoryGb: 0, webView: /Chrome\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? 'unknown', gps: true, gyroscope: true, rotation: true, camera: true, unrestricted: true }),
+  facts: async () => ({ model: 'Browser', android: 'none', memoryGb: 0, webView: /Chrome\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? 'unknown', gps: true, gyroscope: true, rotation: true, camera: true, lens: null, unrestricted: true }),
   net: async () => ({ by: navigator.onLine ? 'other' : 'none', internet: navigator.onLine }),
   unrestrict: async () => {},
+  awake: async () => {},
 });
 
 /**

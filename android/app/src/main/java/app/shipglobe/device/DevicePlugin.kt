@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED
 import android.net.NetworkCapabilities.TRANSPORT_CELLULAR
@@ -17,12 +19,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowManager
 import android.webkit.WebView
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import org.json.JSONObject
+import kotlin.math.atan
 
 /** Tells the page what this device can do, for the phone check. */
 @CapacitorPlugin(name = "Device")
@@ -38,6 +43,16 @@ class DevicePlugin : Plugin() {
     fun unrestrict(call: PluginCall) {
         runWithoutLimits(activity)
         call.resolve()
+    }
+
+    /** The Sky page is looked at without a touch. */
+    @PluginMethod
+    fun awake(call: PluginCall) {
+        val on = call.getBoolean("on") == true
+        activity.runOnUiThread {
+            stayAwake(activity, on)
+            call.resolve()
+        }
     }
 }
 
@@ -55,7 +70,26 @@ fun facts(context: Context): JSObject {
         .put("gyroscope", sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null)
         .put("rotation", sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) != null)
         .put("camera", features.hasSystemFeature(PackageManager.FEATURE_CAMERA))
+        .put("lens", lens(context) ?: JSONObject.NULL)
         .put("unrestricted", context.mayAlwaysRun)
+}
+
+/** Degrees that the main camera in the back sees over the longer side of its picture. Null when Android does not know. */
+private fun lens(context: Context): Double? = runCatching {
+    val cameras = context.getSystemService(CameraManager::class.java)
+    cameras.cameraIdList.sorted().map(cameras::getCameraCharacteristics)
+        .firstOrNull { it[CameraCharacteristics.LENS_FACING] == CameraCharacteristics.LENS_FACING_BACK }
+        ?.let {
+            // The size is that of the whole sensor. Its edges are not in the picture.
+            val used = it[CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE]!!.width().toDouble() / it[CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE]!!.width
+            val wide = it[CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE]!!.width * used
+            Math.toDegrees(2 * atan(wide / 2 / it[CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS]!![0]))
+        }
+}.getOrNull()?.takeIf { it in 30.0..120.0 }
+
+/** Keeps the screen on, or lets it go dark again as usual. */
+fun stayAwake(activity: Activity, on: Boolean) = activity.window.run {
+    if (on) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 }
 
 /** How the device is connected. What the page knows as Net, in src/native/device.ts. */
