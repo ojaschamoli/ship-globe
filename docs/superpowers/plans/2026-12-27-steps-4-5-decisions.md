@@ -31,6 +31,12 @@ Each line says what was chosen, why, and what it costs if the choice was wrong.
 
 - A satellite from the Starlink list cannot be shown on the Sky page at its own time. The Sky page always shows now.
 
+## Checked with the real list
+
+- The list of 28 December 2026 has 11,152 satellites, and the app reads all of them.
+- For 62 moments at four places at sea, an independent program (Skyfield) had the satellites in the same directions, at most 0.1° apart.
+- How bright they look is not checked: only eyes can do that.
+
 ## Not tested on a real device
 
 - How well the motion sensor of your tablet keeps the direction while the ship rolls.
