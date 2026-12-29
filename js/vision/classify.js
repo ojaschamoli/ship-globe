@@ -6,7 +6,7 @@ export function odds(v) { H ??= bytes(head); const z = classes.map((_, c) => { l
 /** A canvas no larger than `max`, the right way up. */
 export async function open(file, max = 900) {
   let img; try { img = await createImageBitmap(file); } catch { const u = URL.createObjectURL(file); img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = u; }).finally(() => URL.revokeObjectURL(u)); }
-  const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k) || 1; c.height = Math.round(img.height * k) || 1; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); img.close?.(); return c;
+  const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k) || 1; c.height = Math.round(img.height * k) || 1; const g = c.getContext('2d'); g.fillStyle = '#dcdfe4'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); img.close?.(); return c;
 }
 function crop(src, part) { const c = document.createElement('canvas'); c.width = c.height = 224; const g = c.getContext('2d', { willReadFrequently: true }), s = Math.min(src.width, src.height) * part; g.imageSmoothingQuality = 'high'; g.drawImage(src, (src.width - s) / 2, (src.height - s) / 2, s, s, 0, 0, 224, 224); return g.getImageData(0, 0, 224, 224).data; }
 

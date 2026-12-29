@@ -2,12 +2,15 @@
 
 An interactive tutor for the HiMSEN 6H21/32 generating set (960 kW at 720 rpm). It runs in any modern browser, phone first, and works without internet.
 
-- **Engine and twenty component modules**, each with a 3D model you can turn, cut open, pull apart and run, every part named and explained, a step-by-step account of how it works, how to operate it, limits, upkeep, faults, and an examiner that grills you.
-- **Operate**: checklists for start, load, rounds, stop, blackout, fuel change, running in, low load and standstill.
-- **Faults**: start from the symptom.
-- **Numbers**: shop-test curves at any load, a check of your own readings, alarms, tightening values, calculators, governor simulator.
+- **Ask, offline**: take a photo of a part, or type a question. The answer has the part numbers, tightness, seals, overhaul steps, limits, mistakes and damage pictures. It learns from the photos you confirm. No server is involved.
+- **Overhaul workshop**: 26 jobs stripped and rebuilt in 3D, with every seal in the parts lists, then an exam in which you do the job alone.
+- **Run the engine**: a live set with gauges, alarms and automatic stops. 22 faults grow while you watch, and 11 drills cover emergencies and daily work. Each run ends with a debrief.
+- **Faults**: symptoms, 55 drawings of damage, emergency cards, and 18 cases from accident reports and maker's letters.
+- **Engine and twenty component modules**: 3D models, how each one works, limits, upkeep, and an examiner that grills you.
+- **Numbers**: shop-test curves at any load, a check of your own readings, alarms, tightening values, calculators.
 - **Quiz**: mixed questions, a review pile of wrong answers, and an oral exam.
-- **Ask**: search across everything. Inside claude.ai, Claude also answers questions and judges oral answers.
+
+Inside claude.ai, Claude also answers questions, judges oral answers and looks at photos of damage.
 
 ## Use it
 
@@ -26,12 +29,17 @@ There is no build step and nothing to install. Put the folder on any static host
 | `js/models/` | The 3D models, built in code with `js/three/kit.js`. |
 | `js/three/stage.js` | Orbiting, section cuts, pull-apart, labels, flow arrows. |
 | `js/pages/`, `js/bench.js` | The screens and the shared 3D bench. |
+| `js/jobs/` | Overhaul jobs: steps, tightness, checks, mistakes, and the 3D rig with its part numbers. `node tools/build-jobparts.mjs` refreshes the part list. |
+| `js/sim/` | The live engine: `plant.js` is the model, `faults.js` what can break, `drills.js` the controls and drills, `session.js` the marking. |
+| `js/chat/`, `js/vision/` | The offline assistant and the part recogniser. `tools/vision/` holds the training scripts. |
+| `js/damage/`, `js/content/damage.js` | Damage drawings and what they mean. |
 | `js/calc.js` | Calculators, tested against the worked examples in the manual. |
 
 ```
 npm test                               # lessons, search and calculators
 npm run models                         # geometry of every model
 npm run smoke -- engine governor       # walks modules in a real browser (needs Playwright)
+npm run smoke:advanced                 # walks jobs, drills, damage pages and the assistant in a browser
 npm run files                          # after adding files or renaming parts
 ```
 
@@ -39,4 +47,4 @@ npm run files                          # after adding files or renaming parts
 
 Facts carry the manual sheet they come from. The models are not to scale; valve timing and pressure curves are illustrative. On board, the ship's own manuals, set points and permits to work come first.
 
-three.js is MIT licensed, the Barlow fonts are under the SIL Open Font License; both licences are in the folders.
+The photo reader uses EfficientNet-Lite0 (Copyright Google, Apache License 2.0) and was trained with photographs from Open Images (CC BY 2.0, listed in `tools/vision/photos.json`). three.js is MIT licensed, the Barlow fonts are under the SIL Open Font License; the licences are in the folders.

@@ -10,6 +10,7 @@
     "models": "node tools/check-models.mjs",
     "offline": "node tools/build-files.mjs && node tools/build-offline.mjs",
     "smoke": "node tools/smoke.mjs",
+    "smoke:advanced": "node tools/smoke-advanced.mjs",
     "files": "node tools/build-names.mjs && node tools/build-files.mjs"
   }
 }

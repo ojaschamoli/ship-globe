@@ -43,12 +43,13 @@ export default function modulePage(id) {
     }
     show(step); return [h('div.player', null, count, title, text, h('div.row', null, back, next)), id === 'governor' && governorSim(), h('h2.sub', null, 'All steps'), all];
   }
+  const jobLinks = mod => { const box = h('ul.links'); import('../jobs/index.js').then(({ jobs }) => box.append(...jobs.filter(j => j.mod === mod).map(j => h('li', null, h('a.big', { href: '#overhaul-' + j.id }, 'Overhaul: ' + j.title))))); return box; };
   const panes = {
     '': () => [m.intro.map(t => h('p', null, t)), h('h2', null, 'Think of it like this'), h('p', null, m.like), id === 'engine' && systems(), id === 'engine' && loadPanel('home'), h('h2', null, 'Main figures'), h('dl.specs', null, m.specs.map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b)))), h('p.note', null, 'Manual sheets: ', m.refs.join(', '))],
     parts: () => [h('p', null, 'Tap a part on the model, or a name here. The numbers match the labels on the model.'), h('ul.parts', null, parts.map(partRow))],
     how, operate: () => [['before', 'Before you start'], ['running', 'While it runs'], ['stop', 'When you stop'], ['never', 'Never']].map(([k, t]) => [h('h2', null, t), list(m.operate[k], k === 'never' ? 'never' : '')]).concat(id === 'engine' ? [h('p', null, h('a.big', { href: '#operate' }, 'Step-by-step checklists for start, load, stop, blackout and fuel change'))] : []),
     limits: () => [table(['What', 'Normal', 'Alarm', 'Trip', 'Sheet'], m.limits), h('p.note', null, 'Set points on your own panel and alarm list come first.')],
-    upkeep: () => [h('dl.jobs', null, m.maint.map(([a, b, r]) => h('div', null, h('dt', null, a), h('dd', null, b, ' ', ref(r)))))],
+    upkeep: () => [jobLinks(id), h('dl.jobs', null, m.maint.map(([a, b, r]) => h('div', null, h('dt', null, a), h('dd', null, b, ' ', ref(r)))))],
     faults: () => m.faults.map(faultRow),
     quiz: () => { const q = quizStart(m, ready); el.quiz = q; return q.el; },
   };
