@@ -7,7 +7,9 @@ export function words(s, query) {
   let w = s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z]+\d*|\d+(?:\.\d+)?/g) || [];
   if (query) w = w.filter(x => !STOP.has(x)).flatMap(x => SYN[x] ? [x, ...SYN[x].split(' ')] : [x]); return w.map(stem);
 }
-let docs, df, avg;
+let docs, df, avg; const extra = [];
+/** More documents, from pages that load later. */
+export function extend(list) { extra.push(...list); docs = null; }
 export function docsAll() {
   if (docs) return docs; docs = []; const add = (kind, mod, title, text, to, ref) => docs.push({ kind, mod, title, text, to, ref });
   for (const m of modules) {
@@ -21,7 +23,7 @@ export function docsAll() {
   for (const p of procedures) add('Procedure', 'Operate', p.title, [p.note, ...p.steps.map((s, i) => `${i + 1}. ${s.join(' ')}`)].filter(Boolean).join(' '), 'operate-' + p.id, p.ref);
   alarms.forEach(a => add('Limit', 'Numbers', a[0], `Normal ${a[1]}, alarm ${a[2]}, trip ${a[3]}`, 'numbers-limits', 'G01400')); hydraulic.forEach(a => add('Tightening', 'Numbers', a[0], `Hydraulic: tighten at ${a[2]} bar, loosen at ${a[3]} bar`, 'numbers-tightening', 'G09400'));
   torques.forEach(a => add('Tightening', 'Numbers', a[0], `${a[1] === '–' ? '' : a[1] + ' '}${a[2]} Nm, tighten with a torque wrench. ${a[3]}`, 'numbers-tightening', a[4])); replace.forEach(a => add('Upkeep', 'Numbers', `Renew at ${a[0]} hours`, a[1], 'numbers-hours', 'G09101')); manhours.forEach(a => add('Upkeep', 'Numbers', `Time to overhaul: ${a[0]}`, `${a[1]} ${a[1] > 1 ? 'people' : 'person'}, ${a[2]} h`, 'numbers-hours', 'G09110'));
-  df = new Map(); let sum = 0; for (const d of docs) { d.tf = new Map(); const tw = words(d.title), bw = words(d.text), mw = words(d.mod); for (const [ws, k] of [[tw, 3], [bw, 1], [mw, 1.5]]) for (const w of ws) d.tf.set(w, (d.tf.get(w) || 0) + k); d.len = tw.length * 3 + bw.length + mw.length; sum += d.len; for (const w of d.tf.keys()) df.set(w, (df.get(w) || 0) + 1); } avg = sum / docs.length; return docs;
+  docs.push(...extra.map(d => ({ ...d }))); df = new Map(); let sum = 0; for (const d of docs) { d.tf = new Map(); const tw = words(d.title), bw = words(d.text), mw = words(d.mod); for (const [ws, k] of [[tw, 3], [bw, 1], [mw, 1.5]]) for (const w of ws) d.tf.set(w, (d.tf.get(w) || 0) + k); d.len = tw.length * 3 + bw.length + mw.length; sum += d.len; for (const w of d.tf.keys()) df.set(w, (df.get(w) || 0) + 1); } avg = sum / docs.length; return docs;
 }
 /** Best matches for a question. only: keep one kind, such as 'Fault'. */
 export function search(q, limit = 20, only) {

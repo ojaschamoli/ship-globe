@@ -1,0 +1,10 @@
+// The first page: what do you need right now?
+import { h, store } from '../ui.js'; import emergencies from '../content/emergencies.js'; import { jobs } from '../jobs/index.js'; import damage from '../content/damage.js'; import cases from '../content/cases.js';
+const pic = id => h('img', { src: globalThis.PICS?.[id] || `img/${id}.webp`, alt: '', width: 400, height: 300 });
+export default function homePage() {
+  const best = store.get('jobs', {}), n = Object.values(best).filter(x => x >= 85).length, row = (to, img, t, d, e) => h('li', null, h('a', { href: to }, pic(img), h('span', null, h('b', null, t), h('small', null, d), e && h('em', null, e))));
+  return h('article.plain.home', null, h('header.title', null, h('div.wrap', null, h('h1', { tabindex: -1 }, 'What do you need?'), h('p.line', null, 'HiMSEN 6H21/32, 960 kW at 720 rpm. Works without internet.'))), h('section.pane.wrap', null,
+    h('div.asknow', null, h('a.go', { href: '#ask' }, 'Photo of a part, or a question'), h('p', null, 'Get part numbers, tightness and overhaul steps.')),
+    h('h2', null, 'Something is wrong now'), h('div.chips', null, emergencies.map(e => h('a', { href: '#emergency-' + e.id }, e.short)), h('a', { href: '#faults' }, 'Other symptom')),
+    h('ul.cards.top1', null, row('#overhaul', 'job-bigend', 'Overhaul workshop', `${jobs.length} jobs, every seal, every step in 3D. Then you do it alone and are marked.`, n ? `${n} of ${jobs.length} passed` : ''), row('#run', 'control', 'Run the engine', 'A live engine with gauges and alarms. It breaks, you find out why.', ''), row('#damage', 'job-mains', 'Damage pictures', `${damage.length} drawings. What went wrong, why, and what to do.`, ''), row('#cases', 'job-turbo', 'Real cases', `${cases.length} cases from other ships and from the maker’s letters.`, ''), row('#engine', 'engine', 'How it works', 'The complete engine in 3D, then twenty components in detail.', ''), row('#quiz', 'governor', 'Examine me', 'Mixed questions and an oral exam.', ''))));
+}

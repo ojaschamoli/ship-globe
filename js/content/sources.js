@@ -1,0 +1,22 @@
+// Where facts outside the engine manual come from. Keys are used by damage pictures, cases and the About page.
+export default {
+  bearings: ['Motorservice: Damage to engine bearings', 'https://www.ms-motorservice.com/MediaAssets/damage-to-engine-bearings_861097.pdf'],
+  pistons: ['Motorservice: Piston damage, recognising and rectifying', 'https://www.ms-motorservice.com/MediaAssets/piston-damage-recognising-and-rectifying_51730.pdf'],
+  corrosion: ['Marine Insight: Hot and cold corrosion', 'https://www.marineinsight.com/understanding-hot-cold-corrosion-marine-engines/'],
+  sticking: ['Maker’s letter HHI-HSM-SL-17-003: sticking of the injection pump', 'https://winkong-pic.oss-cn-qingdao.aliyuncs.com/pic/prod/winkong/2021/06/25/Recommendation%20to%20Avoid%20Sticking%20of%20Fuel%20Injection%20Pump(1).pdf'],
+  lowsulphur: ['Maker’s letter HGS-HSM-SL-20-001: low sulphur fuel', 'https://winkong-pic.oss-cn-qingdao.aliyuncs.com/pic/prod/winkong/2021/06/25/HiMSEN%20Engine%20Operation%20with%20Low%20Sulphur%20Fuel-2020.pdf'],
+  coldnozzle: ['Maker’s letter HHI-HSM-SL-12-006: cold corrosion on the nozzle', 'https://www.scribd.com/document/479184407/'],
+  readjust: ['Maker’s letter HHI-HSM-SL-10-005: re-adjusting the injection valve', 'https://www.scribd.com/document/481409678/'],
+  filterstud: ['Maker’s letter HHI-HSM-SL-12-008: fuel filter cover stud', 'https://www.scribd.com/document/479183873/'],
+  startfail: ['Maker’s letter HHI-HSM-SL-13-003: starting failure', 'https://www.scribd.com/document/479184323/'],
+  condensate: ['Maker’s letter HHI-HSM-SL-12-009: condensate drain', 'https://www.scribd.com/document/744837195/'],
+  headcover: ['Maker’s letter HGS-HSM-SL-19-016: cylinder head closing cover leakage', 'https://www.scribd.com/document/500288800/'],
+  rack: ['Maker’s letter HGS-HSM-SL-18-001: setting the fuel rack', 'https://www.scribd.com/document/500288836/'],
+  pistonhistory: ['Maker’s letter HHI-HSM-SL-14-004: piston design history', 'https://www.scribd.com/document/369856844/Piston-service-letter-pdf'],
+  swedish: ['The Swedish Club: Auxiliary engine damage', 'https://www.swedishclub.com/uploads/2023/12/Aux-Engine-Damage-WEB-2020-2023-1.pdf'],
+  chirp: ['CHIRP Maritime: auxiliary engine maintenance', 'https://chirp.co.uk/report/auxiliary-engine-maintenance/'],
+  man: ['MAN Diesel & Turbo SL2015-606: connecting rod', 'https://www.man-es.com/docs/default-source/service-letters/sl2015-606.pdf'],
+  navigator: ['NTSB MIR-25-13: engine room fire, Ocean Navigator', 'https://www.ntsb.gov/investigations/AccidentReports/Reports/MIR2513.pdf'],
+  reddawn: ['NTSB findings: generator failure, Red Dawn', 'https://safety4sea.com/21179808-2/'],
+  whitemetal: ['Info Marine: HiMSEN 5H21/32 vibration', 'https://www.info-marine.com/himsen-auxiliary-engine-vibration/'],
+};
