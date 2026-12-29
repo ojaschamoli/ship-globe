@@ -19,7 +19,7 @@ const PAINT = {
   blue: [0x5069a6, 0.1, 0.5], blueDark: [0x3a4f88, 0.1, 0.52], white: [0xf3f4f5, 0.05, 0.42], grey: [0xaab0b6, 0.2, 0.5],
   orange: [0xee7a1a, 0.1, 0.42], red: [0xc8372d, 0.1, 0.45], yellow: [0xe9b51f, 0.1, 0.45], green: [0x3f9a5b, 0.1, 0.5],
   black: [0x2b2f34, 0.2, 0.55], hot: [0x8d5b45, 0.7, 0.45], paper: [0xe9dcc0, 0, 0.9], winding: [0xb5642c, 0.6, 0.45],
-  laminate: [0x8f979f, 0.6, 0.55], screen: [0x15323a, 0.1, 0.2], glass: [0xbfe0ea, 0, 0.08], wax: [0xe6c36a, 0, 0.6],
+  laminate: [0x8f979f, 0.6, 0.55], screen: [0x15323a, 0.1, 0.2], glass: [0xbfe0ea, 0, 0.08], wax: [0xe6c36a, 0, 0.6], seal: [0xff6a13, 0, 0.55],
 };
 export function mat(key, over = {}) {
   const [color, metalness, roughness] = PAINT[key] || PAINT.steel;

@@ -4,6 +4,7 @@ import { OrbitControls } from '../../vendor/three/addons/OrbitControls.js';
 import { RoomEnvironment } from '../../vendor/three/addons/RoomEnvironment.js';
 
 const ACCENT = new THREE.Color(0xff6a13);
+const MOVE = new THREE.Color(0x2f6bff);
 const css = (el, v) => getComputedStyle(el).getPropertyValue(v).trim();
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -12,6 +13,14 @@ function hatch(flip) {
   x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64); x.strokeStyle = 'rgba(20,24,40,.5)'; x.lineWidth = 4;
   for (let i = -64; i <= 64; i += 32) { x.beginPath(); flip ? (x.moveTo(i, 0), x.lineTo(i + 64, 64)) : (x.moveTo(i, 64), x.lineTo(i + 64, 0)); x.stroke(); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+const ease = t => t * t * (3 - 2 * t);
+/** Set a part between home (0) and pulled off (1). `via` is a first leg, so that a part can lift clear before it goes aside. */
+function place(p, t) {
+  const g = p.group.position.copy(p.home); if (!t) return;
+  if (!p.via) { g.addScaledVector(p.explode, p.strip ? ease(t) : t); return; }
+  t < 0.5 ? g.addScaledVector(p.via, ease(t * 2)) : g.add(p.via).addScaledVector(p.explode.clone().sub(p.via), ease(t * 2 - 1));
 }
 
 export class Stage {
@@ -57,7 +66,7 @@ export class Stage {
     const sec = model.section || {}; this.plane.normal.set(...(sec.n || [0, 0, -1])).normalize();
     model.parts.forEach((p, i) => {
       this.root.add(p.group); this.parts.set(p.id, p); p.meshes = []; p.index = i;
-      p.anim.traverse(o => { if (o.isMesh) { o.userData.part = p.id; p.meshes.push(o); o.material.userData.base = { color: o.material.color.clone(), opacity: o.material.opacity, transparent: o.material.transparent, depthWrite: o.material.depthWrite }; } });
+      p.k = p.kTo = p.wait = 0; p.anim.traverse(o => { if (o.isMesh) { o.userData.part = p.id; p.meshes.push(o); o.material.userData.base = { color: o.material.color.clone(), opacity: o.material.opacity, transparent: o.material.transparent, depthWrite: o.material.depthWrite }; } });
     });
     this.root.updateMatrixWorld(true);
     const b = this.bounds = new THREE.Box3().setFromObject(this.root), size = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); this.R = size.length() / 2;
@@ -87,20 +96,22 @@ export class Stage {
   /* ---- camera ---- */
   frame(now, ids) {
     const m = this.model; if (!m) return; const b = new THREE.Box3();
-    const list = (ids || []).map(i => this.parts.get(i)).filter(Boolean), pose = k => { for (const p of m.parts) p.group.position.copy(p.home).addScaledVector(p.explode, k); this.root.updateMatrixWorld(true); }; pose(this.explodeTo); // fit where the parts will end up
-    if (list.length) list.forEach(p => p.meshes.forEach(o => b.expandByObject(o))); else m.parts.filter(p => p.cap !== false && (!m.fit || this.explodeTo || m.fit.includes(p.id))).forEach(p => p.meshes.forEach(o => b.expandByObject(o)));
-    pose(this.explodeT);
-    const c = b.getCenter(new THREE.Vector3()), dir = list.length ? this.camera.position.clone().sub(this.controls.target).normalize() : new THREE.Vector3(...(this.section && m.sectionView || m.view || [1, 0.6, 1.5])).normalize();
+    const list = (ids || []).map(i => this.parts.get(i)).filter(Boolean), pose = end => { for (const p of m.parts) place(p, m.strip ? (end ? p.kTo : p.k) : (end ? this.explodeTo : this.explodeT)); this.root.updateMatrixWorld(true); }; pose(true); // fit where the parts will end up
+    if (list.length) { list.forEach(p => p.meshes.forEach(o => b.expandByObject(o))); if (m.strip) for (const e of [0, 1]) { list.forEach(p => place(p, e)); this.root.updateMatrixWorld(true); list.forEach(p => p.meshes.forEach(o => b.expandByObject(o))); } } else m.parts.filter(p => p.cap !== false && (!m.fit || this.explodeTo || m.fit.includes(p.id))).forEach(p => p.meshes.forEach(o => b.expandByObject(o)));
+    pose(false);
+    const c = b.getCenter(new THREE.Vector3()), dir = list.length && !m.strip ? this.camera.position.clone().sub(this.controls.target).normalize() : new THREE.Vector3(...(this.section && m.sectionView || m.view || [1, 0.6, 1.5])).normalize();
     // fit the eight corners
     const cam = this.camera, up = new THREE.Vector3(0, 1, 0), z = dir, x = up.clone().cross(z).normalize(), y = z.clone().cross(x), t = Math.tan(cam.fov * Math.PI / 360); let d = 0;
     for (let i = 0; i < 8; i++) { const v = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).sub(c); d = Math.max(d, v.dot(z) + Math.max(Math.abs(v.dot(y)) / t, Math.abs(v.dot(x)) / (t * cam.aspect))); }
-    const pad = list.length ? 2.1 : (this.labelsOn && this.w > 620 ? 1.32 : 1.08), pos = c.clone().add(dir.multiplyScalar(Math.max(d * pad, this.R * 0.25)));
+    const pad = list.length ? (m.strip ? 1.18 : 2.1) : (this.labelsOn && this.w > 620 ? 1.32 : 1.08), pos = c.clone().add(dir.multiplyScalar(Math.max(d * pad, this.R * 0.25)));
     cam.near = this.R / 60; cam.far = this.R * 30; cam.updateProjectionMatrix(); this.controls.minDistance = this.R * 0.2; this.controls.maxDistance = this.R * 9;
     if (now || matchMedia('(prefers-reduced-motion: reduce)').matches) { cam.position.copy(pos); this.controls.target.copy(c); this.controls.update(); } else this.fly = { t: 0, a: cam.position.clone(), b: pos, c: this.controls.target.clone(), d: c };
     this.kick();
   }
   /* ---- options ---- */
   setExplode(v) { this.explodeTo = v; this.kick(); }
+  /** Strip-down models: send parts off (1) or home (0), one after the other. */
+  move(ids, to, { gap = 0.16, now = false } = {}) { let w = 0; for (const id of ids) { const p = this.parts.get(id); if (!p || p.kTo === to) continue; p.kTo = to; p.wait = now ? 0 : w; if (now) p.k = to; w += gap; } this.moving = new Set(ids); this.applyLook(); this.shadowDirty = true; this.kick(); }
   setSection(on) { this.section = on; this.applyLook(); this.shadowDirty = true; this.kick(); }
   setSectionPos(v) { this.sectionPos = v; const n = this.plane.normal, c = this.bounds.getCenter(new THREE.Vector3()), base = this.model.section?.through ? new THREE.Vector3(...this.model.section.through) : c; this.plane.constant = -base.dot(n) + v * this.R * 0.9; this.shadowDirty = true; this.kick(); }
   setRunning(v) { this.running = v; this.kick(); }
@@ -117,7 +128,7 @@ export class Stage {
       for (const m of p.meshes) {
         const t = m.material, b = t.userData.base; t.clippingPlanes = this.section && p.clip !== false ? [this.plane] : null; t.clipShadows = true;
         const tr = ghost || b.transparent; if (t.transparent !== tr) { t.transparent = tr; t.needsUpdate = true; } t.opacity = ghost ? 0.07 : b.opacity; t.depthWrite = ghost ? false : b.depthWrite; m.castShadow = !ghost;
-        t.emissive.copy(sel ? ACCENT : new THREE.Color(0)); t.emissiveIntensity = sel ? 0.42 : 0;
+        const mv = !sel && this.model.strip && this.moving?.has(p.id) && !p.seal; t.emissive.copy(sel ? (p.seal ? MOVE : ACCENT) : mv ? MOVE : new THREE.Color(0)); t.emissiveIntensity = sel ? 0.42 : mv ? 0.05 : 0;
       }
       if (p.capMesh) { p.capMesh.visible = cut; p.capMesh.material.emissive.copy(sel ? ACCENT : new THREE.Color(0)); p.capMesh.material.emissiveIntensity = sel ? 0.5 : 0; }
     }
@@ -171,11 +182,12 @@ export class Stage {
   /* ---- frame loop ---- */
   tick(dt) {
     const m = this.model; if (this.running) this.time += dt; m.update?.(this.time, dt, this.state, this);
-    for (const p of m.parts) p.group.position.copy(p.home).addScaledVector(p.explode, this.explodeT);
+    for (const p of m.parts) place(p, m.strip ? p.k : this.explodeT);
   }
   loop() {
     this.raf = 0; if (this.dead || !this.model || !this.w) return; const dt = Math.min(this.clock.getDelta(), 0.05); let more = false;
     if (Math.abs(this.explodeTo - this.explodeT) > 0.002) { this.explodeT += (this.explodeTo - this.explodeT) * Math.min(1, dt * 7); this.shadowDirty = more = true; } else this.explodeT = this.explodeTo;
+    if (this.model.strip) for (const p of this.model.parts) if (p.k !== p.kTo) { this.shadowDirty = more = true; if (p.wait > 0) { p.wait -= dt; continue; } const s = Math.sign(p.kTo - p.k); p.k += s * dt * 0.95; if ((p.kTo - p.k) * s <= 0) p.k = p.kTo; }
     if (this.fly) { const f = this.fly; f.t = Math.min(1, f.t + dt * 1.7); const e = 1 - (1 - f.t) ** 3; this.camera.position.lerpVectors(f.a, f.b, e); this.controls.target.lerpVectors(f.c, f.d, e); if (f.t >= 1) this.fly = null; more = true; }
     this.tick(dt); if (this.running || this.state.live) more = true;
     if (this.section) for (const c of this.caps) if (c.visible) { this.plane.coplanarPoint(c.position); c.lookAt(c.position.clone().sub(this.plane.normal)); }

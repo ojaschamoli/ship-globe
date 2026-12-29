@@ -1,0 +1,68 @@
+// Cylinder head off and on. Sheets M21100, A21100, A15000, A52300, A78000.
+export default {
+  id: 'head', title: 'Cylinder head off and on', mod: 'cylinderhead', group: 'Cylinder', scope: 'one cylinder', ref: 'M21100', time: [2, 1], kg: 165,
+  line: 'Four hydraulic nuts hold it. The seals under it decide whether the job lasts.',
+  stop: ['Stop, cool down, press Blocking and tag the panel. Shut the starting air to this engine and bleed the line.', 'Shut and drain HT water until it is below the head. Shut fuel in and out and drain the feed pipe.', 'Stop the prelubricating pump and drain the oil line, or oil runs into the cylinder when the head lifts.', 'Have the head seal kit in your hand before you open. The count is on the Parts list tab.'],
+  tools: [['91.400, 91.490, 91.510', 'Hydraulic jacks, spacers and turning pins for the M39 nuts'], ['91.110', 'Lifting tool, on the injector studs'], ['91.140', 'Grinding tool for sealing faces'], ['–', 'Torque wrench 10 to 180 Nm, tape, clean rags, Copaslip']],
+  strip: [
+    { t: 'Rocker cover off', off: ['covernut', 'coverseal', 'cover', 'coverring'], do: ['Take off the side cover first, then the nut, sealing ring, cover and its big O-ring.'], ref: 'M21100' },
+    { t: 'High-pressure pipe and block off', off: ['pipe', 'pipering', 'block', 'blockring'], do: ['Wrap rags round the block. Loosen the two nuts and two bolts, draw the injection pipe out of the head, then lift the block off the pump.', 'Tape the pump outlet at once.'], why: 'One grain of dirt in the open pump scratches a plunger that has only microns of clearance.', trap: ['leave the pump outlet open', 'Dirt falls into the delivery valve. The pump sticks or the injector dribbles days later.'], ref: 'M21100' },
+    { t: 'Free the pipes', off: ['conn', 'connrings', 'clampgasket'], do: ['Slide the water connection pieces along towards the driving end until they clear this head.', 'Take the insulation and V-clamp off the exhaust branch. Pull the thermocouple. Lift out the exhaust gasket.'], ref: 'M21100' },
+    { t: 'Loosen the four head nuts', off: ['caps', 'nuts'], do: ['Take off the protective caps and clean the threads.', 'Fit four jacks. Screw the pistons right down, then turn each back half a turn, or the nut cannot loosen.', 'Pump all four together to 1,120 bar. Never above 1,155 bar. Turn the nuts back with the pin, then release.'], tq: 'Loosen at 1,120 bar, limit 1,155 bar', why: 'All four together keeps the head level. One at a time bends it and marks the sealing ring.', trap: ['forget to turn the jack pistons back half a turn', 'The jack locks solid on the stud when you release pressure. You must pump again, higher than before, to free it.'], ref: 'M21100, G09400' },
+    { t: 'Lift the head', off: ['head'], do: ['Put the cover stud back, fit lifting tool 91.110 on the injector studs and take the weight: 165 kg with rockers.', 'Lift slowly and level. Watch the push rods and the oil and water connection pieces come free.', 'Set it down on wood, never on the valve faces.'], why: 'The oil and water connection pieces are short tubes with O-rings. A tilted lift jams them and tears the rings.', ref: 'M21100' },
+    { t: 'Take every seal off the top of the cylinder', off: ['h903', 'r903', 'r932', 'oilpiece', 'r922', 'waterpiece', 'r923', 'r901', 'r192', 's191'], do: ['Count them onto a rag: sealing ring, liner O-ring, air-passage O-ring, two push-rod O-rings, oil piece with two, water piece with two, and the ring in the head.', 'Cover the bore and the push-rod holes.'], why: 'If your count is short, the missing ring is in an oil or water hole. Find it before anything goes back.', trap: ['assume a missing O-ring was thrown away', 'It is in a passage. It blocks oil to the rockers or water to this cylinder.'], ref: 'A21100, A15000' },
+  ],
+  checks: [
+    { part: 'head', t: 'Bottom face of the head', how: 'Clean, straight edge, dye check between the valve seats and round the injector hole.', ok: 'No crack, no gas track across the sealing face', bad: 'A black track across the face is a gas leak. Grind with 91.140, or change the head if it is cracked.', ref: 'M15100' },
+    { part: 'liner', t: 'Liner bore, top reading', how: 'Bore gauge at three heights, along and across the engine, gauge and liner at the same temperature.', new: 210, limit: 210.4, unit: 'mm', up: 1, ref: 'G09200' },
+    { part: 'nuts', t: 'Head stud pre-tightening', how: 'Try each stud with a torque wrench.', ok: '50 Nm, Loctite 243', bad: 'A stud that turns is loose in the block. Take it out, clean both threads, refit with Loctite 243 at 50 Nm.', ref: 'M15000' },
+  ],
+  build: [
+    { t: 'New seals on the cylinder', on: ['s191', 'r192', 'r901', 'r923', 'waterpiece', 'r922', 'oilpiece', 'r932', 'r903', 'h903'], do: ['Clean the ring seat until it shines. Coat the sealing ring thinly with Copaslip.', 'Grease every O-ring. Fit the oil and water pieces with their new rings.', 'Look through each oil and water hole with a torch, then take the tape off.'], why: 'Grease holds the rings in their grooves while the head comes down over them.', trap: ['reuse the sealing ring because it looks good', 'It has already been crushed to shape. The gas finds the old mark and cuts the face.'], ref: 'M21100' },
+    { t: 'Lower the head', on: ['head'], do: ['First screw both rocker adjusting screws right back.', 'Lower level over the studs, guiding the oil and water pieces and the push rods.', 'Look all round: the gap to the jacket must be even.'], why: 'With the crank anywhere, one cam is up. If the rockers are not backed off, the head lands on a valve spring and will not seat.', trap: ['leave the rocker screws set', 'The head sits on an open valve. You tighten 1,100 bar onto a bent push rod.'], ref: 'M15000' },
+    { t: 'Tighten the four nuts', on: ['nuts', 'caps'], do: ['Oil-free threads, nuts down by hand.', 'All four jacks together to 1,100 bar. Turn the nuts tight, release, and do it three times in all.', 'Clean the caps and fit them.'], tq: 'Tighten at 1,100 bar, 3 times', why: 'The first pull flattens the seal and the threads. The nut still turns a little on the second pull; by the third it should not.', trap: ['pull once and stop', 'The seals settle in the first hours and the stud force drops. Gas starts to leak past the ring.'], ref: 'M15000, G09400' },
+    { t: 'Pipes and exhaust', on: ['clampgasket', 'connrings', 'conn'], do: ['New exhaust gasket, V-clamp and insulation. Refit the thermocouple.', 'New greased O-rings on the water pieces, slide them home and fit the stop pieces.'], trap: ['leave insulation off to save time', 'Fuel spray on a bare exhaust branch is how engine-room fires start.'], ref: 'M15000' },
+    { t: 'High-pressure block and pipe', on: ['blockring', 'block', 'pipering', 'pipe'], do: ['Take the tape off the pump. New O-rings.', 'Three rounds: 10 Nm in the order P1, P2, H2, H1, then 30 Nm in the order P2, P1, H1, H2, then 60 Nm in the first order again.'], tq: '10, 30, 60 Nm', why: 'P are the pump nuts, H the head bolts. Pulling one side down first tilts the pipe cone and it leaks at injection pressure.', ref: 'M52300' },
+    { t: 'Set the valves, then the cover', on: ['coverring', 'cover', 'coverseal', 'covernut'], do: ['Balance the yokes, then set 0.5 mm cold at firing TDC (see Rockers and valve clearance).', 'Run the prelubricating pump and see oil at the rocker arms before you close the cover.', 'New cover O-ring and sealing ring.'], why: 'Oil at the rockers proves that no ring is blocking the passage.', ref: 'M21210, M15000' },
+  ],
+  after: ['Open water, vent the HT line, and look at the leak-off hole between head and jacket. Gas or water there means stop at once.', 'Turn the engine two full turns with the indicator valves open. Nothing may come out.', 'After the first run, check all connections warm. Check the valve clearance again at about 50 hours.', 'Confirm the head nuts at 200 hours: pump to 1,100 bar and tighten if they turn. Never loosen.'],
+  slips: [
+    ['Head nuts pulled one at a time', 'The head tilts, the sealing ring is pinched on one side, and gas blows across within a day.', 'Four jacks on one pump, all pistons rising together.'],
+    ['Hydraulic pump gauge not checked for a year', 'At a gauge error of 5% the studs are 50 bar out, and nobody knows in which direction.', 'Compare the gauge with a calibrated one before each overhaul. The tool must be right within 5 bar.'],
+    ['Water drained but the air vent forgotten', 'Water stays trapped in the head and runs into the cylinder when it lifts. The rings rust while you work.', 'Open the vent first and see air going in while it drains.'],
+    ['Thermocouples swapped between two cylinders', 'The panel shows cylinder 3 hot, the fault is on 4, and the wrong injector gets changed.', 'Tag each cable with its cylinder number before you pull it.'],
+  ],
+  rig(R, k, S) {
+    const { add, ghost, oring, flat, nut, P } = R, { at, join, lathe, ring, cyl, pin, pipe, stud, cap, rbox, slab, onX, hex } = k, { STUDS } = S;
+    ghost('jacket', 'Water jacket', S.jacket(), 'blue'); ghost('liner', 'Cylinder liner', S.liner(), 'iron', { at: [0, 0.02, 0] });
+    ghost('studs', 'Head studs (M39x2)', STUDS.map(([x, z]) => at(pin(0.195, 5.8, 20), [x, 0.35, z])), 'steel', { clip: false });
+    ghost('pump', 'Fuel injection pump', at(join(cyl(0.72, 2.2, 32), at(cyl(0.5, 0.5, 28), [0, 1.3, 0])), [0, -0.9, 3.55]), 'blueDark');
+    add('s191', 'A15000-191', flat(2.3, 2.62, 0.07, 0.06), null, { name: 'Sealing ring on the liner (191)', out: [0, 1.5, 0] });
+    add('r192', 'A15000-192', oring(3.02, 0.07, 0.02), null, { name: 'O-ring, liner top (192)', out: [0, 1.0, 0] });
+    const mini = (d, x, z, y = 0.03) => at(oring(d, 0.075), [x, y, z]);
+    add('r901', 'A15000-901', mini(0.86, -0.62, -2.12), null, { name: 'O-ring, air passage (901)', out: [-1.0, 1.4, -0.9] });
+    add('waterpiece', 'A15000-921', at(ring(0.13, 0.2, 0.5), [-1.25, 0.05, -1.95]), 'brass', { out: [-1.7, 1.6, 0] });
+    add('r923', 'A15000-923', mini(0.44, -1.25, -1.95, -0.1), null, { name: 'O-ring, water piece, lower (923)', out: [-1.7, 1.1, 0] });
+    add('r922', 'A15000-922', mini(0.44, -1.25, -1.95, 0.2), null, { name: 'O-ring, water piece, upper (922)', out: [-1.7, 2.3, 0] });
+    add('oilpiece', 'A15000-931', at(ring(0.09, 0.16, 0.5), [1.3, 0.05, 2.05]), 'brass', { name: 'Connection piece for oil (931)', out: [1.6, 1.6, 0.4] });
+    add('r932', 'A15000-932', [mini(0.35, 1.3, 2.05, -0.1), mini(0.35, 1.3, 2.05, 0.2)], null, { name: 'O-rings on the oil piece (932)', out: [1.6, 2.3, 0.4] });
+    add('r903', 'A15000-903', [mini(0.5, -0.5, 2.42), mini(0.5, 0.5, 2.42)], null, { name: 'O-rings, push-rod passages (903)', out: [0, 1.4, 1.2] });
+    add('head', 'A21100-100', join(S.headCasting()), 'blue', { name: 'Cylinder head with valves', via: [0, 3.2, 0], out: [0, 5.2, 0] });
+    add('h903', 'A21100-903', at(oring(0.7, 0.08), [0, 0.04, 0]), null, { name: 'O-ring in the head (A21100-903)', out: [0, 2.3, 0] });
+    add('nuts', 'A13000-312', STUDS.map(([x, z]) => at(nut(0.39, 0.4), [x, 2.32, z])), 'steel', { name: 'Head nuts M39x2 (312)', n: 4, out: [0, 7.0, 0] });
+    add('caps', 'A13000-925', STUDS.map(([x, z]) => at(lathe([[0, 0.5], [0.24, 0.5], [0.24, -0.35], [0.31, -0.35], [0.31, 0.58], [0, 0.58]], 24), [x, 3.1, z])), 'red', { name: 'Protective caps (925)', n: 4, out: [0, 7.8, 0] });
+    add('conn', 'A78000-711', [-1, 1].map(s => at(join(onX(ring(0.2, 0.28, 0.7), 0), onX(ring(0.28, 0.34, 0.12), 0)), [s * 1.9, 1.7, -1.6])), 'brass', { name: 'Water connection pieces (711)', n: 2, out: [0, 1.4, -2.6] });
+    add('connrings', 'A78000-712', [-1, 1].flatMap(s => [-0.22, 0.22].map(d => at(oring(0.57, 0.08), [s * 1.9 + d, 1.7, -1.6], [0, 0, Math.PI / 2]))), null, { name: 'O-rings on the connection pieces (712)', n: 4, out: [0, 2.6, -2.6] });
+    add('clampgasket', 'A82000-287', at(ring(0.34, 0.62, 0.06), [0.48, 1.12, -3.02], [Math.PI / 2, 0, 0]), null, { name: 'Exhaust gasket (287)', n: 1, out: [1.6, 0, -2.0] });
+    add('block', 'A52300-200', at(join(rbox(0.95, 0.85, 1.5, 0.12), at(cyl(0.3, 0.4, 24), [0, -0.5, 0.2])), [0, 1.4, 3.4]), 'orange', { name: 'High-pressure block (200)', out: [0, 1.6, 3.4] });
+    add('blockring', 'A52300-117', [at(oring(0.6, 0.07), [0, 0.7, 3.6]), at(oring(0.5, 0.07), [0, 1.4, 2.62], [Math.PI / 2, 0, 0])], null, { name: 'O-rings, block (117)', out: [-1.4, 1.0, 3.2] });
+    add('pipe', 'A52300-105', pipe([[0, 1.4, 0.4], [0, 1.4, 2.7]], 0.12, { ri: 0.04 }), 'steel', { name: 'Injection pipe (105)', out: [1.4, 1.6, 4.0] });
+    add('pipering', 'A52300-116', at(oring(0.3, 0.07), [0, 1.4, 2.3], [Math.PI / 2, 0, 0]), null, { name: 'O-ring, injection pipe (116)', out: [1.4, 2.4, 3.6] });
+    const cy = 6.2;
+    add('coverring', 'A21100-803', slab(k.rrect(3.0, 4.3, 0.36, []), 0.02), null, { name: 'Cover O-ring (803)', rot: [Math.PI / 2, 0, 0], at: [0, 2.34, 0.6], out: [0, 6.6, 0] });
+    add('cover', 'A21100-801', join(at(slab(k.rrect(3.1, 4.5, 0.4), 0.12, 0), [0, cy, 0.6], [Math.PI / 2, 0, 0]), S.plateAt(2.36, cy, [{ w: 2.86, h: 4.24, y: -0.6, r: 0.3 }], 3.1, -1.65, 2.85, 0.4), at(pipe([[-0.6, cy, 1.4], [-0.6, cy + 0.4, 1.4], [0.6, cy + 0.4, 1.4], [0.6, cy, 1.4]], 0.07))), 'white', { name: 'Rocker cover with handle (801, 802)', out: [0, 7.4, 0] });
+    add('coverseal', 'A21100-805', at(flat(0.2, 0.5, 0.06), [0, cy + 0.1, 0]), null, { name: 'Sealing ring under the cover nut (805)', out: [0, 8.6, 0] });
+    add('covernut', 'A21100-804', at(nut(0.26, 0.26), [0, cy + 0.14, 0]), 'steel', { name: 'Cover nut (804)', out: [0, 9.4, 0] });
+    return { view: [-0.8, 0.55, 1.4] };
+  },
+};

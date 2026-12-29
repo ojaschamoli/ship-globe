@@ -2,8 +2,8 @@
 <div id=s></div>
 <script>if(!location.search.includes("clear"))document.documentElement.style.background="#fff"</script><script type=module>
 import * as K from '../js/three/kit.js'; import {Stage} from '../js/three/stage.js';
-const q=new URLSearchParams(location.search);const m=(await import('../js/models/'+q.get('m')+'.js')).default(K);
+const q=new URLSearchParams(location.search);let m;if(q.get('job')){const{jobModel}=await import('../js/three/rig.js');const j=(await import('../js/jobs/'+q.get('job')+'.js')).default;m=await jobModel(j,K)}else m=(await import('../js/models/'+q.get('m')+'.js')).default(K);
 const st=window.st=new Stage(s,{onPick(id){st.select(id)}});if(q.get('sec'))st.section=true;st.load(m);if(q.get('sec'))st.setSectionPos(+q.get('pos')||0);
-if(q.get('clear'))st.floor.visible=false;if(q.get('ex')){st.explodeTo=st.explodeT=+q.get('ex');st.tick(0);st.frame(true)}if(q.get('lab')){st.setLabels(true);st.frame(true)}if(q.get('flow'))st.setFlow(true);if(q.get('t')){st.running=true;st.time=+q.get('t');}
+if(q.get('off')){const l=[...st.parts.values()].filter(p=>!p.base).map(p=>p.id);st.move(q.get('off')=='all'?l:q.get('off').split(','),1,{now:true});st.tick(0);st.frame(true)}if(q.get('clear'))st.floor.visible=false;if(q.get('ex')){st.explodeTo=st.explodeT=+q.get('ex');st.tick(0);st.frame(true)}if(q.get('lab')){st.setLabels(true);st.frame(true)}if(q.get('flow'))st.setFlow(true);if(q.get('t')){st.running=true;st.time=+q.get('t');}
 let tri=0;m.parts.forEach(p=>p.meshes.forEach(o=>tri+=o.geometry.attributes.position.count/3));document.title='tri '+tri+' parts '+m.parts.length;setTimeout(()=>{window.ready=1},700)
 </script>

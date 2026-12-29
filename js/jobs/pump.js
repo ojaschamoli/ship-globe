@@ -1,0 +1,80 @@
+// Fuel injection pump: off, full strip, limits, back. Sheets M51000, M51101, A51000, A52300.
+export default {
+  id: 'pump', title: 'Injection pump: strip and rebuild', mod: 'fuelpump', group: 'Fuel', scope: 'one cylinder', ref: 'M51000', time: [1, 3], kg: 32,
+  line: 'Sticking can be cleaned. Seizing cannot. Your hands decide which one you have.',
+  stop: ['Change to diesel oil well before you stop. Cold heavy fuel glues the plunger.', 'Shut fuel in and out, drain, lay rags. Shut the stop-air pipe and take it off.', 'Work on a clean bench with paper, not cloth. Have clean filtered fuel in a tray.'],
+  tools: [['–', 'Holding fixture that turns the pump upside down'], ['–', 'Torque wrench 10 to 170 Nm, hexagon sockets'], ['–', 'Soft-metal drift for the barrel'], ['–', 'Kerosene, filtered fuel oil, Vaseline, Molykote']],
+  strip: [
+    { t: 'Off the engine', off: ['hpring', 'studnuts', 'engrings'], do: ['Take off the drain pipe, the rack pin, the feed block and the high-pressure block.', 'Fit two M8 bolts from the pump to the jacket. Turn the engine until the roller is at the bottom of the cam.', 'Undo the four nuts, then ease the M8 bolts out together and lift: 32 kg.'], why: 'The plunger spring pushes the pump up. The M8 bolts hold it until you let it rise under control.', trap: ['undo the four nuts without the M8 bolts', 'The pump jumps up on its spring and bends the high-pressure pipe, or your fingers.'], ref: 'M51000' },
+    { t: 'Upside down: roller tappet out', off: ['pinbolt', 'tappetpin', 'tappet', 'lowbolts', 'thrust', 'shim'], do: ['Press the roller down in the fixture, take out the small bolt and the stop pin, release slowly.', 'Lift out the tappet. Keep the thrust plate with this pump.'], why: 'The thickness of the thrust plate sets the start of injection. 0.1 mm thicker raises the cylinder pressure about 2 bar.', trap: ['swap thrust plates between pumps', 'Two cylinders now fire at the wrong time. One knocks, one runs hot.'], ref: 'M51000, M51101' },
+    { t: 'Plunger and spring out', off: ['lowseat', 'plunger', 'spring', 'upseat', 'sleeve'], do: ['Draw the plunger out straight, with the lower spring seat, and lay it on paper.', 'Then the spring, the upper seat and the control sleeve.'], trap: ['touch the lapped surface with dry fingers', 'Skin acid rusts it overnight. Hold it by the vane only.'], ref: 'M51000' },
+    { t: 'Rack out', off: ['pointer', 'rackshim', 'rack', 'rackseal'], do: ['Note where the pointer stands. Take off pointer and shim, slide the rack out, take out its seal ring.'], ref: 'M51000' },
+    { t: 'Right way up: delivery valve out', off: ['casebolts', 'case', 'dvspring', 'dvalve', 'retspring', 'retvalve', 'caseseal'], do: ['Loosen the six bolts evenly and lift the case.', 'Take out the delivery valve and the small return valve with their springs. Lay them out in order.'], why: 'The return valve holds a constant pressure in the pipe between shots. If it leaks, the nozzle drips.', ref: 'M51000' },
+    { t: 'Deflectors out', off: ['deflector', 'deflgask', 'plug', 'plugseal', 'plugring'], do: ['Unscrew the two deflectors opposite the barrel ports, and the plug.', 'Look at the deflector tip: that hole is worn by fuel hammer, not by dirt.'], why: 'Spill fuel hits them like a jet at the end of each shot. They wear so that the housing does not.', ref: 'M51000' },
+    { t: 'Barrel out', off: ['barrelbolts', 'barrel', 'barrelring', 'barrelorings', 'barrelseal'], do: ['Undo the four bolts from below. Tap the barrel up and out with soft metal.', 'Scrap all O-rings and seal rings now, so none is used again by mistake.'], ref: 'M51000' },
+  ],
+  checks: [
+    { part: 'plunger', t: 'Stuck or seized?', how: 'Wipe with kerosene and a soft cloth. Drag a fingernail along the marks.', ok: 'Brown film comes off, nail feels nothing: sticking. Clean and use again', bad: 'The nail catches on hard scratches: seizing. Change plunger and barrel together.', ref: 'Letter 17-003' },
+    { part: 'plunger', t: 'Dent from plunger foot and thrust plate, together', how: 'Straight edge and feeler, or depth gauge.', new: 0.05, limit: 0.25, unit: 'mm', up: 1, act: 'Change both. The start of injection has moved.', ref: 'M51000' },
+    { part: 'plunger', t: 'Erosion at the control edge, depth', how: 'Magnifier and depth gauge.', new: 0, limit: 0.7, unit: 'mm', up: 1, act: 'Change plunger and barrel. The same if it comes within 0.8 mm of the notch.', ref: 'M51000' },
+    { part: 'barrel', t: 'Erosion at the ports, depth', how: 'Magnifier and torch.', new: 0, limit: 0.5, unit: 'mm', up: 1, act: 'Change plunger and barrel together.', ref: 'M51000' },
+    { part: 'barrel', t: 'Plunger clearance', how: 'Maker’s gauge, or an exact copy of the drop test on a new pump.', new: 8, limit: 15, unit: 'µm', up: 1, act: 'Change the pair.', ref: 'M51000' },
+    { part: 'deflector', t: 'Hole eaten into the deflector', how: 'Vernier across the crater.', new: 1, limit: 3.5, unit: 'mm', up: 1, act: 'Change both deflectors. After that the housing itself erodes.', ref: 'M51000' },
+    { part: 'rack', t: 'Rack play with the sleeve held', how: 'Dial gauge on the rack end.', new: 0.1, limit: 0.2, unit: 'mm', up: 1, act: 'Change rack or sleeve. With the plunger held instead, the limit is 0.5 mm.', ref: 'M51000' },
+  ],
+  build: [
+    { t: 'Clean, dip, count', on: [], do: ['Wash all parts in kerosene, blow dry, dip in filtered fuel.', 'Lay out the new seals and tick them off: 11 kinds, 16 pieces with the pump-top rings.'], ref: 'M51000' },
+    { t: 'Barrel in', on: ['barrelseal', 'barrelorings', 'barrelring', 'barrel', 'barrelbolts'], do: ['Seal ring first, then the O-rings with Vaseline.', 'Turn the barrel until the dowel pin drops into its hole. Press it home by hand.', 'Four bolts with Molykote, crosswise in steps to 100 Nm.'], tq: '100 Nm in steps', why: 'The dowel pin lines the ports up with the deflectors. If the barrel feels springy, the pin is not in.', trap: ['pull the barrel down with the bolts because it will not seat', 'An O-ring is sheared or the pin is bent. Fuel leaks into the lube oil and thins it.'], ref: 'M51000' },
+    { t: 'Rack and sleeve on their marks', on: ['rackseal', 'rack', 'plugring', 'plugseal', 'plug', 'sleeve'], do: ['New rack seal ring, then the rack. Plug with a new gasket.', 'Set the marked tooth of the sleeve into the marked gap of the rack.'], why: 'One tooth out means this cylinder gets more or less fuel than its rack shows, at every load.', trap: ['ignore the marks because the rack moves freely', 'At stop, the pump still delivers. The engine will not shut down on the racks, or it overspeeds.'], ref: 'M51000' },
+    { t: 'Seat, spring, plunger, tappet', on: ['upseat', 'spring', 'lowseat', 'plunger', 'shim', 'thrust', 'lowbolts', 'tappet', 'tappetpin', 'pinbolt'], do: ['Upper seat, spring, then the plunger with its vanes into the slots of the sleeve.', 'Shim and the same thrust plate as before. Tappet in, press down, stop pin and bolt.'], trap: ['force the plunger in when the vane is off its slot', 'The lapped surface is scored. You have just made a seized pump on the bench.'], ref: 'M51000' },
+    { t: 'Delivery valve and case', on: ['caseseal', 'retvalve', 'retspring', 'dvalve', 'dvspring', 'case', 'casebolts'], do: ['Wipe the flat faces with a clean finger. Return valve and spring, delivery valve and spring.', 'Case down, six bolts crosswise to 100 Nm in steps.'], tq: '100 Nm in steps', ref: 'M51000' },
+    { t: 'Deflectors and pointer', on: ['deflgask', 'deflector', 'rackshim', 'pointer'], do: ['New gaskets, deflectors to 160 Nm.', 'Pointer and shim back. Slide the rack from stop to full: it must move with one finger, all the way.'], tq: '160 Nm', why: 'A rack that drags anywhere will hold the fuel on when the governor wants it off.', ref: 'M51000' },
+    { t: 'Back on the engine', on: ['engrings', 'studnuts', 'hpring'], do: ['Grease the three O-rings. Roller at the bottom of the cam, lower the pump.', 'Four nuts crosswise in steps to 170 Nm with Molykote.', 'High-pressure block 10, 30, 60 Nm. Feed block 40 Nm. Rack pin in, and move the whole linkage by hand.'], tq: '170 Nm; 10, 30, 60 Nm; 40 Nm', ref: 'M51000, M52300' },
+  ],
+  after: ['Turn the engine with the indicator valves open, then start on diesel oil.', 'A new pump gives more fuel than the worn ones beside it. Compare maximum pressure and exhaust temperature and adjust the linkage lever if needed.', 'Check the timing after any change of thrust plate, plunger or pump (see Timing gears).'],
+  slips: [
+    ['Rack not at zero with the engine stopped', 'The maker traced overspeeds to this. The governor pulls to stop, but one or more pumps still inject.', 'With the governor at stop, every rack pointer must read 0. Check it after every pump job.'],
+    ['Heavy fuel left standing in the pump over a long stop', 'Lacquer glues the plunger. The next start bends the rack linkage or one cylinder does not fire.', 'Change to diesel before a long stop. Move all racks by hand before the next start.'],
+    ['Pump room drain left blocked', 'Leaked fuel climbs up to the tappet and gets into the sump. The oil thins and the bearings pay for it.', 'Pour a little diesel in the drain and see it come out, at every pump job.'],
+  ],
+  rig(R, k, S) {
+    const { add, ghost, oring, flat, nut, two, four } = R, { at, join, lathe, revolve, cyl, ring, pin, ball, cap, spring, hex, rbox, slab, pipe, gear, around, box, onX, rrect, shape } = k, PI = Math.PI, H = PI / 2, r = 0.36;
+    ghost('housing', 'Pump housing (101)', [revolve(() => [[0.76, 0.9], [1.05, 0.9], [1.05, 2.35], [0.76, 2.35]], { from: H, to: H + PI, seg: 40 }), revolve(() => [[1.0, -2.6], [1.16, -2.6], [1.16, -0.3], [1.05, 0.9], [0.8, 0.9], [0.8, -0.1], [1.0, -0.12]], { from: H, to: H + PI, seg: 40 })], 'blue', { rot: [0, -H, 0] });
+    add('barrel', 'A51000-115', [lathe([[0.365, -0.15], [0.66, -0.15], [0.66, 0.85], [0.7, 0.9], [0.7, 2.5], [0.365, 2.5]])], 'steel', { name: 'Barrel, matched to the plunger (115)', out: [0, 3.4, 0] });
+    add('barrelbolts', 'A51000-119', four(0.8, 0.5, at(cap(0.13, 0.5), [0, 0.78, 0], [PI, 0, 0])), 'steel', { name: 'Barrel bolts (119)', out: [2.6, -1.0, 0] });
+    add('barrelseal', 'A51000-116', at(flat(1.32, 1.5, 0.05), [0, 0.92, 0]), null, { name: 'Seal ring, barrel (116)', out: [0, 1.7, 0] });
+    add('barrelring', 'A51000-117', at(oring(1.46, 0.07), [0, 2.3, 0]), null, { name: 'Seal ring, barrel top (117)', out: [0, 2.0, 0] });
+    add('barrelorings', 'A51000-118', [at(oring(1.44, 0.07), [0, 1.1, 0]), at(oring(1.44, 0.07), [0, 2.05, 0])], null, { name: 'O-rings, barrel (118)', out: [-2.2, 2.6, 0] });
+    add('plunger', 'A51000-115', [lathe([[0, 1.5], [r, 1.5], [r, 1.1], [r * 0.74, 1.05], [r * 0.74, 0.5], [r, 0.5], [r, -1.35], [0.2, -1.38], [0.2, -1.6], [0.34, -1.62], [0.34, -1.78], [0, -1.78]], 40), ...[-1, 1].map(s => at(rbox(0.32, 0.28, 0.14, 0.03), [s * 0.42, -1.05, 0]))], 'polished', { name: 'Plunger (115)', out: [0, -4.6, 0], clip: false });
+    add('sleeve', 'A51000-122', [lathe([[0.56, -1.0], [0.74, -1.0], [0.74, 0.6], [0.68, 0.6], [0.68, -0.16], [0.56, -0.2]]), at(gear(0.82, 0.3, 36, 0.735), [0, 0.35, 0], [H, 0, 0])], 'brass', { name: 'Control sleeve (122)', out: [-2.2, -1.6, 0] });
+    add('rack', 'A51000-120', [at(pin(0.16, 4.2, 20), [0.5, 0.35, 1.02], [0, 0, H]), ...Array.from({ length: 16 }, (_, i) => at(box(0.07, 0.24, 0.1), [-0.62 + i * 0.143, 0.35, 0.86]))], 'steel', { name: 'Control rack (120)', out: [3.0, 0, 0.8], clip: false });
+    add('rackseal', 'A51000-121', at(oring(0.4, 0.09), [1.2, 0.35, 1.02], [0, 0, H]), null, { name: 'Seal ring, rack (121)', out: [0.6, 0, 1.9] });
+    add('pointer', 'A51000-123', at(box(0.06, 0.5, 0.18), [2.2, 0.55, 1.02]), 'red', { name: 'Pointer (123)', out: [1.4, 1.2, 1.2] });
+    add('rackshim', 'A51000-124', at(ring(0.17, 0.28, 0.04), [2.1, 0.35, 1.02], [0, 0, H]), 'brass', { name: 'Shim, pointer (124)', out: [1.0, 1.0, 1.6] });
+    add('plug', 'A51000-127', at(cyl(0.2, 0.3, 24), [-1.4, 0.35, 1.02], [0, 0, H]), 'steel', { name: 'Plug (127)', out: [-2.0, 0, 1.0] });
+    add('plugseal', 'A51000-128', at(ring(0.14, 0.24, 0.05), [-1.22, 0.35, 1.02], [0, 0, H]), null, { name: 'Gasket, plug (128)', out: [-1.5, 0, 1.0] });
+    add('plugring', 'A51000-126', at(oring(0.44, 0.08), [-1.1, 0.35, 1.02], [0, 0, H]), null, { name: 'Seal ring (126)', out: [-0.9, 0, 1.6] });
+    add('upseat', 'A51000-131', at(ring(0.76, 0.98, 0.1), [0, -0.16, 0]), 'dark', { name: 'Upper spring seat (131)', out: [0, -2.2, 0] });
+    add('spring', 'A51000-132', at(spring(0.86, 0.085, 5, 1.4, 12), [0, -0.92, 0]), 'steel', { name: 'Plunger spring (132)', out: [0, -2.9, 0], clip: false });
+    add('lowseat', 'A51000-133', at(ring(0.24, 0.98, 0.1), [0, -1.66, 0]), 'dark', { name: 'Lower spring seat (133)', out: [0, -5.0, 0] });
+    add('shim', 'A51000-138', at(cyl(0.5, 0.04, 32), [0, -1.78, 0]), 'brass', { name: 'Shim (138)', out: [0, -5.5, 0] });
+    add('thrust', 'A51000-134', at(cyl(0.56, 0.1, 40), [0, -1.86, 0]), 'dark', { name: 'Thrust plate, sets the timing (134)', out: [0, -5.8, 0] });
+    add('lowbolts', 'A51000-125', two(0.72, at(cap(0.08, 0.26), [0, -1.66, 0])), 'steel', { name: 'Bolts, lower seat (125)', out: [2.0, -5.0, 0] });
+    add('tappet', 'A51000-135', [lathe([[0, -1.93], [0.84, -1.93], [0.84, -2.35], [0, -2.35]]), ...[-1, 1].map(s => at(slab(shape([[-0.6, 0.6], [0.6, 0.6], [0.5, -0.4], [-0.5, -0.4]]), 0.22, 0), [s * 0.42, -2.75, 0], [0, H, 0])), at(cyl(0.46, 0.5, 40), [0, -2.75, 0], [0, 0, H])], 'ductile', { name: 'Tappet with roller (135)', out: [0, -6.4, 0] });
+    add('tappetpin', 'A51000-136', at(pin(0.09, 0.5, 16), [0, -2.2, 1.0], [H, 0, 0]), 'steel', { name: 'Tappet stop pin (136)', out: [0, 0, 2.2] });
+    add('pinbolt', 'A51000-137', at(cap(0.08, 0.3), [0.3, -2.2, 1.2], [H, 0, 0]), 'steel', { name: 'Bolt, stop pin (137)', out: [0.4, 0, 2.6] });
+    add('caseseal', 'A51000-103', at(flat(0.72, 1.36, 0.04), [0, 2.53, 0]), null, { name: 'Gasket, valve case (103)', out: [0, 3.7, 0] });
+    add('dvalve', 'A51000-182', lathe([[0.1, 2.6], [0.24, 2.6], [0.3, 2.7], [0.3, 2.82], [0.16, 2.88], [0.16, 3.0], [0.1, 3.0]], 32), 'brass', { name: 'Delivery valve (182)', out: [0, 4.4, 0] });
+    add('dvspring', 'A51000-183', at(spring(0.24, 0.035, 5, 0.5), [0, 3.2, 0]), 'steel', { name: 'Delivery valve spring (183)', out: [0, 5.0, 0], clip: false });
+    add('retvalve', 'A51000-184', at(ball(0.085), [0, 2.62, 0]), 'copper', { name: 'Return valve, constant pressure (184)', out: [-1.4, 3.7, 0], clip: false });
+    add('retspring', 'A51000-185', at(spring(0.06, 0.014, 5, 0.26, 8), [0, 2.8, 0]), 'steel', { name: 'Return valve spring (185)', out: [-1.4, 4.1, 0], clip: false });
+    add('case', 'A51000-181', lathe([[0.36, 2.56], [1.05, 2.56], [1.05, 2.95], [0.72, 3.0], [0.72, 3.85], [0.14, 3.85], [0.14, 3.6], [0.36, 3.45]]), 'ductile', { name: 'Delivery valve case (181)', out: [0, 5.8, 0] });
+    add('casebolts', 'A51000-114', around(6, at(cap(0.14, 0.5), [0.89, 2.96, 0])), 'steel', { name: 'Case bolts M14 (114)', out: [0, 7.4, 0], clip: false });
+    add('deflector', 'A51000-129', [-1, 1].map(s => join(at(hex(0.62, 0.24), [s * 1.66, 1.55, 0], [0, 0, H]), at(cyl(0.2, 0.62, 24), [s * 1.24, 1.55, 0], [0, 0, H]))), 'steel', { name: 'Deflectors, 160 Nm (129)', out: [0, 0.2, 3.0] });
+    add('deflgask', 'A51000-130', [-1, 1].map(s => at(ring(0.22, 0.32, 0.06), [s * 1.48, 1.55, 0], [0, 0, H])), null, { name: 'Gaskets, deflectors (130)', out: [0, 0.2, 2.2] });
+    add('engrings', 'A51000-106', [-0.45, -1.2, -2.0].map(y => at(oring(2.36, 0.09), [0, y, 0])), null, { name: 'O-rings, pump to block (106)', out: [-3.2, -1.2, 0] });
+    add('studnuts', 'A51000-912', four(1.3, 1.3, at(nut(0.2, 0.2), [0, -0.3, 0])), 'steel', { name: 'Nuts M16, 170 Nm (912)', out: [3.4, 1.4, 0] });
+    add('hpring', 'A52300-117', at(oring(1.0, 0.08), [0, 3.95, 0]), null, { name: 'O-ring, pump to block (117)', n: 1, out: [0, 6.8, 0] });
+    return { view: [0.6, 0.25, 1.5], state: {} };
+  },
+};
