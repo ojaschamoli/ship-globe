@@ -182,3 +182,16 @@ div.hit{padding-top:12px}div.hit .crumb{margin:0}div.hit .fault{border-top:0}
 .foot{background:var(--zone);margin-top:20px}.foot .wrap{padding-block:20px}.foot p{margin:0;font-size:15px;max-width:none}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 @media print{.top,.slot,.tabs,.foot,.menu{display:none}}
+
+/* overhaul workshop */
+.tq{display:flex;flex-wrap:wrap;gap:4px 26px;padding:10px 14px;background:var(--zone);max-width:none;font-size:17px}.tq b{font:600 25px/1.2 var(--head)}.tq span b{display:block}
+.trap,.why{padding-left:0}.trap b{color:var(--act)}
+.pieces{list-style:none;padding:0;margin:0 0 14px;border-top:1px solid var(--hair)}.pieces li{margin:0;border-bottom:1px solid var(--hair)}.pieces button{display:grid;gap:1px;width:100%;border:0;border-radius:0;background:none;text-align:left;padding:7px 4px 7px 24px;position:relative}.pieces button::before{content:"";position:absolute;left:4px;top:14px;width:10px;height:10px;border-radius:2px;background:var(--line)}.pieces .seal button::before{border-radius:50%;background:none;border:3px solid var(--hot);width:12px;height:12px;left:3px;top:13px}
+.tools2{list-style:none;padding:0}.tools2 b{font:600 18px/1.3 var(--head)}
+.jump{margin-top:18px;max-width:420px}
+.check,.slip{padding:4px 0 14px;border-top:1px solid var(--line)}.check h3,.slip h3{margin:12px 0 4px}.check p,.slip p{margin-bottom:8px}
+button.link{min-height:0;border:0;background:none;padding:0;color:var(--link);text-decoration:underline;text-underline-offset:3px;text-align:left;font:inherit}
+.gen{border-style:dashed}
+.ticks .miss{background:var(--zone)}.ticks .miss small{display:block;color:var(--act);padding-left:44px}
+@media(max-width:899px){[data-tab=joblimits] .slot,[data-tab=jobmistakes] .slot{display:none}.job .row.stick{position:sticky;bottom:calc(56px + env(safe-area-inset-bottom,0px));background:var(--bg);margin:0;padding:10px 0;z-index:2}}
+@media(max-width:899px) and (min-width:760px){.job .row.stick{bottom:0}}

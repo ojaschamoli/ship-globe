@@ -5,7 +5,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 export const bench = h('section.bench', { 'aria-label': '3D model' });
 const cap = h('p.caption', { hidden: true }), hud = h('canvas.hud', { hidden: true, 'aria-hidden': 'true' }), wait = h('p.wait', { role: 'status' }), tools = h('div.tools', { role: 'group', 'aria-label': 'Model controls' }), bar = h('div.bar');
 host = h('div.stage', { role: 'group', 'aria-label': 'Interactive 3D model. Every part is also listed under Parts.' }, wait, hud, cap); bench.append(host, tools, bar);
-export const cur = { id: null, model: null, onPick: null, mode: null };
+export const cur = { id: null, model: null, onPick: null, mode: null, look: null };
 let live = null;
 
 async function engine() { if (!Stage) { [K, { Stage }] = await Promise.all([import('./three/kit.js'), import('./three/stage.js')]); } stage ??= new Stage(host, { onPick: id => cur.onPick ? cur.onPick(id) : stage.select(id) }); return stage; }
@@ -13,12 +13,12 @@ const btn = (label, on, press, pressed) => h('button', { type: 'button', 'aria-p
 
 /** Put the bench in `slot` and load a module's model. Resolves to the stage, or null without WebGL. */
 export async function show(slot, id, { onPick, controls = true } = {}) {
-  slot.append(bench); cur.onPick = onPick; bench.classList.toggle('bare', !controls); const job = ++built;
+  slot.append(bench); cur.onPick = onPick; cur.look = null; bench.classList.toggle('bare', !controls); const job = ++built;
   if (cur.id === id && stage) { reset(); stage.resize(); return stage; }
   wait.textContent = Stage ? 'Building the model…' : 'Loading the 3D model…'; wait.hidden = false; cap.hidden = hud.hidden = true; tools.textContent = bar.textContent = '';
   try {
-    const [s, mod] = await Promise.all([engine(), import(`./models/${id}.js`)]); await new Promise(r => setTimeout(r, 30)); if (job !== built) return null;
-    const model = mod.default(K); cur.model = model; cur.id = id; cur.mode = null; stage.section = false; stage.labelsOn = false; stage.flowOn = false; stage.stepFlows = null; host.classList.remove('labelled'); stage.load(model); wait.hidden = true; reset(); stage.onFrame = frame; return s;
+    const strip = id.startsWith('job-') && id.slice(4), [s, mod, rig] = await Promise.all([engine(), strip ? import(`./jobs/${strip}.js`) : import(`./models/${id}.js`), strip && import('./three/rig.js')]); await new Promise(r => setTimeout(r, 30)); if (job !== built) return null;
+    const model = strip ? await rig.jobModel(mod.default, K) : mod.default(K); if (job !== built) return null; cur.model = model; cur.id = id; cur.mode = null; stage.section = false; stage.labelsOn = false; stage.flowOn = false; stage.stepFlows = null; host.classList.remove('labelled'); stage.load(model); wait.hidden = true; reset(); stage.onFrame = frame; return s;
   } catch (e) { console.error(e); wait.textContent = 'This device cannot show the 3D model. All text, numbers and quizzes work without it.'; cur.id = null; return null; }
 }
 export const theStage = () => stage;
@@ -27,6 +27,7 @@ export function reset() { if (!stage?.model) return; stage.focus(null, null); st
 function paint() {
   const m = cur.model, s = stage; tools.textContent = '';
   const tog = (label, on, set, slider) => tools.append(btn(label, on, () => { set(!on); cur.mode = !on ? slider : cur.mode === slider ? null : cur.mode; paint(); }, on));
+  if (m.strip) { tog('Names', s.labelsOn, v => s.setLabels(v)); tools.append(btn('Look again', null, () => { s.touched = false; cur.look ? cur.look() : s.frame(); })); bar.textContent = ''; bar.hidden = true; live = null; return; }
   if (m.section) tog('Cut open', s.section, v => { s.setSection(v); if (!s.touched) s.frame(); }, 'cut');
   tog('Pull apart', s.explodeTo > 0, v => { s.setExplode(v ? 1 : 0); s.touched = false; s.frame(); }, 'apart');
   tog('Names', s.labelsOn, v => s.setLabels(v)); if (m.flows?.length) tog('Flow', s.flowOn, v => { s.stepFlows = null; s.setFlow(v); });
